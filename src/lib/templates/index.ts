@@ -117,15 +117,18 @@ export interface RenderResult {
   unresolvedImports: UnresolvedImport[];
 }
 
-/** Combines template-owned files with validated AI files into a full repository. */
-export function renderProject(input: RenderInput): RenderResult {
-  const { template, slug, spec } = input;
+function buildTemplateFiles(
+  template: AppTemplate,
+  slug: string,
+  spec: AppSpec,
+  requestedLibraries: string[],
+): { templateFiles: GeneratedFile[]; warnings: string[] } {
   const needsBackend = spec.needsBackend;
   const allowed = ALLOWED_LIBRARIES[template];
   const warnings: string[] = [];
 
   const dependencies: Record<string, string> = {};
-  for (const name of input.requestedLibraries) {
+  for (const name of requestedLibraries) {
     if (allowed[name]) dependencies[name] = allowed[name];
     else warnings.push(`کتابخانه خارج از فهرست مجاز حذف شد: ${name}`);
   }
@@ -154,6 +157,25 @@ export function renderProject(input: RenderInput): RenderResult {
     { path: ".gitignore", content: SHARED_GITIGNORE },
     { path: "README.md", content: projectReadme(spec, template) },
   ];
+
+  return { templateFiles, warnings };
+}
+
+/** Paths owned by the template before any AI code is rendered, so specialists fence them from round 0. */
+export function templateLockedPaths(
+  template: AppTemplate,
+  slug: string,
+  spec: AppSpec,
+  requestedLibraries: string[] = [],
+): string[] {
+  return buildTemplateFiles(template, slug, spec, requestedLibraries).templateFiles.map((file) => file.path);
+}
+
+/** Combines template-owned files with validated AI files into a full repository. */
+export function renderProject(input: RenderInput): RenderResult {
+  const { template, slug, spec } = input;
+  const needsBackend = spec.needsBackend;
+  const { templateFiles, warnings } = buildTemplateFiles(template, slug, spec, input.requestedLibraries);
 
   const locked = new Set(templateFiles.map((f) => f.path));
   const sanitized = sanitizeAiFiles(template, input.aiFiles, needsBackend, locked);

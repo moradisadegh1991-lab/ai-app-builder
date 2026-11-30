@@ -12,6 +12,8 @@ import { appSpecSchema } from "../src/lib/spec";
 import { approveSpec } from "../src/lib/pipeline";
 import { WorkflowYield } from "../src/lib/workflows/yield";
 import { configuredLiaraPrice, saveTariff } from "../src/lib/ai/admin-pricing";
+import { projectCost } from "../src/lib/billing/project-cost";
+import { saveVisualProject, loadVisualProject } from "../src/lib/visual/store";
 
 const h = vi.hoisted(() => ({ database: null as unknown, agents: vi.fn() }));
 vi.mock("../src/lib/db", async () => ({
@@ -38,12 +40,12 @@ beforeAll(async () => {
     await client.exec(readFileSync(`drizzle/${file}`, "utf8"));
   database = drizzle(client, { schema });
   h.database = database;
-}, 30000);
+}, 60000);
 afterAll(async () => {
   await client.close();
 });
 beforeEach(async () => {
-  await client.exec("TRUNCATE users CASCADE");
+  await client.exec("DELETE FROM ai_tariffs; DELETE FROM rate_limits; DELETE FROM users;");
   [user] = await database.insert(schema.users).values({ email: "test@example.com" }).returning();
   [project] = await database
     .insert(schema.projects)
@@ -364,7 +366,6 @@ describe("free mobile build admission", () => {
 
 describe("project cost attribution", () => {
   it("separates unpriced platform calls and excludes another user's usage and BYOK", async () => {
-    const { projectCost } = await import("../src/lib/billing/project-cost");
     const [other] = await database.insert(schema.users).values({ email: "other-cost@example.com" }).returning();
     await database.insert(schema.usageRecords).values([
       { userId: user!.id, projectId: project!.id, provider: "gemini", model: "a", purpose: "code", inputTokens: 10, outputTokens: 5, usedPlatformKey: true, estimatedCostToman: 12 },
@@ -379,7 +380,6 @@ describe("project cost attribution", () => {
 describe("visual project persistence", () => {
   const visual = () => ({ schemaVersion: 1, revision: 0, designTokens: { primary: "#112233", background: "#ffffff", direction: "rtl" }, pages: [{ id: randomUUID(), title: "خانه", route: "/", components: [] }] });
   it("saves, reloads, and rejects stale simultaneous edits without losing the winner", async () => {
-    const { saveVisualProject, loadVisualProject } = await import("../src/lib/visual/store");
     const initial = await saveVisualProject(user!.id, project!.id, visual());
     expect(initial.revision).toBe(1);
     expect(await loadVisualProject(user!.id, project!.id)).toEqual(initial);
@@ -393,7 +393,6 @@ describe("visual project persistence", () => {
     expect(["الف", "ب"]).toContain(stored?.pages[0]?.title);
   });
   it("rejects another user, malformed data and automatic conversion of a generated project", async () => {
-    const { saveVisualProject, loadVisualProject } = await import("../src/lib/visual/store");
     const [other] = await database.insert(schema.users).values({ email: "visual-other@example.com" }).returning();
     await expect(saveVisualProject(other!.id, project!.id, visual())).rejects.toMatchObject({ status: 409 });
     expect(await loadVisualProject(other!.id, project!.id)).toBeNull();

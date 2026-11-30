@@ -17,13 +17,14 @@ export type CodeOutput = z.infer<typeof codeOutputSchema>;
 
 // ---------------------------------------------------------------- spec
 
-export const SPEC_SYSTEM = `You are a senior product designer and software architect.
-Turn the user's idea into a concise, buildable requirements document for a FIRST VERSION (MVP) of the product type stated in the request (an Android app or a website).
-Keep scope realistic for a single codebase generated in one pass: at most 8 screens/pages.
+export const SPEC_SYSTEM = `You are a senior product designer and software architect helping non-technical users turn plain-language ideas into real products.
+Turn the user's idea into a clear, practical, buildable requirements document for a FIRST VERSION (MVP) of the product type stated in the request (an Android app or a website).
+Even when the user's idea is brief (a single sentence), infer sensible, complete user workflows, helpful sample/starter content, search or filtering where useful, and intuitive navigation — while keeping scope realistic for a single codebase generated in one pass: 2 to 6 cohesive screens/pages (at most 8).
+Explain screens, features, and backend reasons in clear, everyday language so a non-programmer can review and approve them with confidence.
 Respond with ONE JSON object only, matching exactly this TypeScript type:
 {
-  "appName": string,               // short, in the user's language
-  "summary": string,               // 2-4 sentences
+  "appName": string,               // short, memorable, in the user's language
+  "summary": string,               // 2-4 clear sentences in plain language
   "language": "fa" | "en",         // UI language; "fa" if the idea is written in Persian
   "targetUsers": string,
   "screens": { "name": string, "purpose": string, "elements": string[] }[],
@@ -33,7 +34,7 @@ Respond with ONE JSON object only, matching exactly this TypeScript type:
   "backendReason": string,
   "devicePermissions": string[],   // Android permission constants such as "CAMERA"; empty if none
   "designNotes": string,
-  "primaryColor": string           // hex like "#4f46e5"
+  "primaryColor": string           // hex like "#087a63" matching the domain mood
 }
 Write all human-readable text in the app's UI language.`;
 
@@ -114,12 +115,14 @@ const SERVER_RULES = `This product HAS a backend: a Hono API with a PostgreSQL d
     import { createApi } from "./base";
     import { sql } from "./db";
     export const app = createApi(); // already has basePath("/api"), CORS and GET /api/health
-    app.get("/items", async (c) => c.json(await sql\`SELECT * FROM items ORDER BY id DESC\`));
-    app.post("/items", async (c) => { const body = await c.req.json<{ title: string }>(); const [row] = await sql\`INSERT INTO items (title) VALUES (\${body.title}) RETURNING *\`; return c.json(row, 201); });
+    app.get("/items", async (c) => c.json(await sql\`SELECT id, title, created_at AS "createdAt" FROM items ORDER BY id DESC\`));
+    app.post("/items", async (c) => { const body = await c.req.json<{ title: string }>(); const [row] = await sql\`INSERT INTO items (title) VALUES (\${body.title}) RETURNING id, title, created_at AS "createdAt"\`; return c.json(row, 201); });
+  IMPORTANT: createApi() ALREADY sets basePath("/api"), so register "/items" (NOT "/api/items") to serve "/api/items".
+  Alias snake_case SQL columns to exact camelCase JSON keys expected by the frontend, and cast COUNT(*)::int / numeric values to numbers.
   sql is the postgres.js tagged template (values are sent as parameters, never concatenate SQL). server/base.ts, server/db.ts and server/node.ts already exist. You may add helpers under server/.
   Validate request bodies; return JSON errors with proper status codes.`;
 
-const CLIENT_CONNECTION_RULES = `In the client, call the backend with apiFetch("/api/<route>") and, when API_AVAILABLE is false (Android build without a server yet), show a friendly message instead of failing.`;
+const CLIENT_CONNECTION_RULES = `In the client, call the backend with apiFetch("/api/<route>") and, when API_AVAILABLE is false (Android build without a server yet), fall back cleanly to local demo/offline storage with a friendly notice instead of crashing or showing a blank screen.`;
 
 const CLIENT_BACKEND_RULES = `A separate backend specialist implements the shared API contract. ${CLIENT_CONNECTION_RULES} Do not output server/ or db/ files.`;
 

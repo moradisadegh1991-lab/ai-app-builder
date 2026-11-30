@@ -9,6 +9,11 @@ describe("user-facing errors", () => {
     expect(friendlyError('AI provider error 402: {"secret":"raw"}')).toContain("اعتبار");
     expect(friendlyError("401 Unauthorized")).toContain("وارد حساب");
   });
+  it("translates workflow and setup errors into plain non-technical guidance", () => {
+    expect(friendlyError("حساب GitHub متصل نیست.")).toContain("GitHub");
+    expect(friendlyError("پس از دو دور اصلاح، بررسی کیفیت هنوز موفق نیست")).toContain("چند قدم کوچک‌تر");
+    expect(friendlyError("ابتدا نیازمندی‌ها را تأیید کنید.")).toContain("نقشهٔ اولیه");
+  });
   it("does not expose raw stack traces or model output", () => {
     expect(friendlyError("Error: package.json internal token SECRET")).not.toMatch(/package|SECRET|Error/);
   });
