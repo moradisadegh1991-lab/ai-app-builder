@@ -17,17 +17,78 @@ const ROLE_ICONS: Record<string, IconName> = {
   publisher: "git-branch",
 };
 
+const ROLE_DESCRIPTIONS: Record<string, string> = {
+  architect: "نقشهٔ صفحات، مسیر حرکت کاربر و ارتباط بخش‌ها را طراحی می‌کند",
+  designer: "چیدمان موبایل و دسکتاپ، رنگ‌بندی و خوانایی فارسی را مشخص می‌کند",
+  frontend: "صفحات، دکمه‌ها، فرم‌ها و تجربهٔ کاربری را می‌سازد",
+  backend: "بخش ذخیرهٔ اطلاعات و ارتباط امن با پایگاه داده را می‌سازد",
+  verifier: "برنامه را در مرورگر واقعی موبایل و دسکتاپ باز و آزمایش می‌کند",
+  reviewer: "کیفیت ظاهر، عملکرد و انطباق با خواستهٔ شما را بازبینی می‌کند",
+  debugger: "ایرادهای احتمالی را برطرف می‌کند تا برنامه بی‌نقص کار کند",
+  publisher: "نسخهٔ تأییدشده را در مخزن GitHub ثبت می‌کند",
+};
+
+const WORKFLOW_KIND_LABELS: Record<string, string> = {
+  spec: "تحلیل ایده و تهیهٔ نقشهٔ محصول",
+  code: "طراحی، ساخت و آزمایش کامل محصول",
+  edit: "اعمال تغییرات درخواستی شما روی محصول",
+  fix: "عیب‌یابی و اصلاح خودکار خطا",
+};
+
 const STATUS: Record<string, string> = {
+  pending: "در نوبت",
   queued: "در صف",
-  running: "در حال انجام",
+  running: "در حال کار",
   succeeded: "انجام شد",
   failed: "نیاز به بررسی",
   cancelled: "متوقف شد",
 };
-export function AgentTeamPanel({ workflow, base, cost }: { workflow: ProjectView["workflow"]; base: string; cost: ProjectView["cost"] }) {
+
+function friendlyCheckName(name: string): string {
+  const staticMap: Record<string, string> = {
+    typecheck: "بررسی صحت ساختار کدها",
+    "backend-typecheck": "بررسی صحت بخش سرور",
+    build: "ساخت نسخهٔ نهایی قابل اجرا",
+    "metro-export": "آماده‌سازی خروجی اندروید",
+    "database-schema": "ساخت و آزمایش جدول‌های پایگاه داده",
+    "render-desktop": "اجرای واقعی برنامه در نمای دسکتاپ",
+    "layout-desktop": "تناسب چیدمان در دسکتاپ (بدون بیرون‌زدگی)",
+    "runtime-desktop": "کارکرد بدون خطا در دسکتاپ",
+    "render-mobile": "اجرای واقعی برنامه در نمای موبایل",
+    "layout-mobile": "تناسب چیدمان در موبایل (بدون بیرون‌زدگی)",
+    "runtime-mobile": "کارکرد بدون خطا در موبایل",
+    "native-visual": "پیش‌نمایش بومی شبیه‌ساز اندروید",
+    "source-contract": "بررسی استاندارد فایل‌ها و کتابخانه‌ها",
+    render: "آماده‌سازی فایل‌های پروژه",
+    browser: "اجرای مرورگر آزمایشی",
+  };
+  if (staticMap[name]) return staticMap[name]!;
+  if (name.startsWith("desktop: ")) return `آزمایش مسیر کاربری دسکتاپ (${name.slice("desktop: ".length)})`;
+  if (name.startsWith("mobile: ")) return `آزمایش مسیر کاربری موبایل (${name.slice("mobile: ".length)})`;
+  return name;
+}
+
+function plannedRolesFor(kind: string, needsBackend: boolean): string[] {
+  if (kind === "spec") return ["architect"];
+  if (kind === "fix") return ["debugger", "verifier", "reviewer"];
+  return ["architect", "designer", "frontend", ...(needsBackend ? ["backend"] : []), "verifier", "reviewer"];
+}
+
+export function AgentTeamPanel({
+  workflow,
+  base,
+  cost,
+  needsBackend = false,
+}: {
+  workflow: ProjectView["workflow"];
+  base: string;
+  cost: ProjectView["cost"];
+  needsBackend?: boolean;
+}) {
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState("");
   if (!workflow) return null;
+
   const report = workflow.evaluation?.report as
     | {
         review?: {
@@ -39,8 +100,30 @@ export function AgentTeamPanel({ workflow, base, cost }: { workflow: ProjectView
         };
       }
     | undefined;
+
   const active = ["queued", "running"].includes(workflow.status);
-  const completed = workflow.tasks.filter((task) => task.status === "succeeded").length;
+  const planned = plannedRolesFor(workflow.kind, needsBackend);
+  const recordedRoles = new Set(workflow.tasks.map((task) => task.role));
+
+  // Merge recorded tasks with upcoming planned stages while active so the progress bar doesn't jump backwards.
+  const displayTasks = [
+    ...workflow.tasks,
+    ...(active
+      ? planned
+          .filter((role) => !recordedRoles.has(role))
+          .map((role) => ({
+            id: `planned-${role}`,
+            role,
+            status: "pending",
+            error: null,
+            model: null,
+          }))
+      : []),
+  ];
+
+  const completed = displayTasks.filter((task) => task.status === "succeeded").length;
+  const runningTask = displayTasks.find((task) => task.status === "running");
+
   const badge =
     workflow.status === "failed"
       ? "badge-danger"
@@ -49,56 +132,74 @@ export function AgentTeamPanel({ workflow, base, cost }: { workflow: ProjectView
         : workflow.status === "succeeded"
           ? "badge-success"
           : "";
+
+  const passedChecks = report?.verification?.checks.filter((c) => c.status === "passed").length ?? 0;
+  const totalChecks = report?.verification?.checks.filter((c) => c.status !== "skipped").length ?? 0;
+
   return (
-    <section className="panel p-4 shadow-xs" aria-label="تیم تخصصی هوش مصنوعی">
-      <div className="flex items-center justify-between gap-2">
+    <section className="panel p-4 sm:p-5 shadow-xs" aria-label="تیم تخصصی هوش مصنوعی">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="agent-panel-heading">
           <span className="agent-panel-avatar">
             <Icon name="sparkles" size={18} />
           </span>
           <div>
-            <h2 className="text-sm font-bold text-fg">تیم ساخت تو</h2>
-            <p className="mt-1 text-[10px] text-muted">هر تخصص، یک قدم رو به جلو</p>
+            <h2 className="text-sm font-bold text-fg">تیم هوشمند ساخت محصول شما</h2>
+            <p className="mt-0.5 text-xs text-muted">
+              {WORKFLOW_KIND_LABELS[workflow.kind] ?? "هماهنگی متخصصان برای ساخت پروژه"}
+            </p>
           </div>
         </div>
         <span role="status" className={`badge ${badge}`}>
           {STATUS[workflow.status] ?? workflow.status}
         </span>
       </div>
-      <p className="mt-3 text-xs leading-6 text-muted" aria-live="polite">
-        {cost.pricedCalls ? `هزینهٔ تخمینی ثبت‌شده: ${cost.estimatedToman.toLocaleString("fa-IR")} تومان` : "هزینهٔ تخمینی ثبت‌شده در دسترس نیست."}
-        {cost.unpricedCalls > 0 && ` ${cost.unpricedCalls.toLocaleString("fa-IR")} درخواست بدون نرخ تأییدشده است.`}
-        {cost.heldCalls > 0 && ` ${cost.heldCalls.toLocaleString("fa-IR")} درخواست در انتظار تعیین مصرف است.`}
-        {" "}این مقدار صورتحساب نهایی نیست.
-      </p>
-      {workflow.status === "queued" && (
-        <p className="mt-3 text-xs leading-6 text-muted">
-          درخواست ثبت شد. تیم پس از رسیدن نوبت شروع می‌کند؛ می‌توانید صفحه را ببندید.
-        </p>
-      )}
-      {workflow.tasks.length > 0 && (
-        <div>
-          <div className="agent-progress-label">
-            <span>مراحل ثبت‌شده</span>
+
+      {active && (
+        <div className="mt-3 rounded-xl border border-primary-line bg-primary-soft/60 px-3.5 py-2.5 text-xs leading-6 text-fg">
+          {workflow.status === "queued" ? (
             <span>
-              {completed.toLocaleString("fa-IR")} از {workflow.tasks.length.toLocaleString("fa-IR")}
+              درخواست شما در نوبت قرار گرفت و به‌زودی شروع می‌شود. <strong>نیازی به باز نگه داشتن این صفحه نیست</strong>؛ کار در پس‌زمینه ادامه پیدا می‌کند.
+            </span>
+          ) : runningTask ? (
+            <span>
+              هم‌اکنون <strong>{AGENT_LABELS[runningTask.role as keyof typeof AGENT_LABELS] ?? runningTask.role}</strong> مشغول کار است:{" "}
+              {ROLE_DESCRIPTIONS[runningTask.role] ?? "در حال پیشبرد مرحلهٔ فعلی"}. می‌توانید با خیال راحت صفحه را ببندید و بعداً برگردید.
+            </span>
+          ) : (
+            <span>تیم در حال آماده‌سازی مرحلهٔ بعدی است…</span>
+          )}
+        </div>
+      )}
+
+      {displayTasks.length > 0 && (
+        <div className="mt-3">
+          <div className="agent-progress-label">
+            <span>پیشرفت مراحل کار تیم</span>
+            <span>
+              {completed.toLocaleString("fa-IR")} از {displayTasks.length.toLocaleString("fa-IR")} مرحله انجام شده
             </span>
           </div>
           <div
             role="progressbar"
-            aria-label="پیشرفت مراحل ثبت‌شده"
+            aria-label="پیشرفت مراحل کار تیم"
             aria-valuemin={0}
-            aria-valuemax={workflow.tasks.length}
+            aria-valuemax={displayTasks.length}
             aria-valuenow={completed}
             className="progress"
           >
-            <span style={{ width: `${(completed / workflow.tasks.length) * 100}%` }} />
+            <span style={{ width: `${Math.max(active ? 6 : 0, (completed / displayTasks.length) * 100)}%` }} />
           </div>
         </div>
       )}
+
       <ol className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-        {workflow.tasks.map((task) => (
-          <li key={task.id} className="agent-task" data-status={task.status}>
+        {displayTasks.map((task) => (
+          <li
+            key={task.id}
+            className={`agent-task ${task.status === "pending" ? "opacity-65" : ""}`}
+            data-status={task.status}
+          >
             <span className="agent-task-icon">
               {task.status === "running" ? (
                 <span className="spinner !size-3" />
@@ -120,15 +221,28 @@ export function AgentTeamPanel({ workflow, base, cost }: { workflow: ProjectView
             </span>
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="min-w-0 flex-1 font-semibold leading-6">
+                <span className="min-w-0 flex-1 font-semibold leading-6 text-fg">
                   {AGENT_LABELS[task.role as keyof typeof AGENT_LABELS] ?? task.role}
                 </span>
-                <span className={`shrink-0 text-[10px] ${task.status === "failed" ? "text-danger-fg" : "text-muted"}`}>
+                <span
+                  className={`shrink-0 text-[10px] font-medium ${
+                    task.status === "failed"
+                      ? "text-danger-fg"
+                      : task.status === "succeeded"
+                        ? "text-success-fg"
+                        : task.status === "running"
+                          ? "text-primary-soft-fg"
+                          : "text-muted"
+                  }`}
+                >
                   {STATUS[task.status] ?? task.status}
                 </span>
               </div>
+              {ROLE_DESCRIPTIONS[task.role] && (
+                <p className="mt-0.5 text-[11px] leading-5 text-muted">{ROLE_DESCRIPTIONS[task.role]}</p>
+              )}
               {task.model && (
-                <span className="mt-1 block truncate text-[10px] text-muted" dir="ltr">
+                <span className="mt-1 block truncate text-[10px] text-faint" dir="ltr">
                   {task.model}
                 </span>
               )}
@@ -136,63 +250,121 @@ export function AgentTeamPanel({ workflow, base, cost }: { workflow: ProjectView
           </li>
         ))}
       </ol>
-      {report && (
-        <details className="mt-3 text-xs">
-          <summary className="cursor-pointer font-semibold">گزارش ارزیابی کیفیت</summary>
-          <p className="mt-2 leading-6">{workflow.evaluation?.status === "passed" ? "بررسی کیفیت با موفقیت انجام شد." : "بررسی کیفیت به پایان رسیده و نتیجه نیاز به پیگیری دارد."}</p>
-          {report.verification?.checks.map((check, index) => (
-            <div key={index} className="mt-2 rounded border border-line p-2">
-              <span dir="auto">
-                {check.name}:{" "}
-                {check.status === "passed" ? "موفق" : check.status === "skipped" ? "انجام نشده" : "ناموفق"}
-              </span>
-            </div>
-          ))}
-          {Boolean(report.review?.issues.length) && <p className="mt-2 leading-6">نتایج بررسی برای پیگیری تیم ثبت شده‌اند.</p>}
-        </details>
-      )}
+
       {workflow.screenshots.length > 0 && (
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          {workflow.screenshots.map((s) => (
-            <a
-              key={`${s.taskId}-${s.name}`}
-              href={`${base}/workflow?task=${s.taskId}&screenshot=${encodeURIComponent(s.name)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-xs text-primary"
-            >
-              <img
-                loading="lazy"
-                alt={s.name === "mobile" ? "تصویر واقعی صفحه در موبایل" : "تصویر واقعی صفحه در دسکتاپ"}
-                src={`${base}/workflow?task=${s.taskId}&screenshot=${encodeURIComponent(s.name)}`}
-                className="aspect-video w-full rounded-lg border border-line object-cover object-top"
-              />
-              {s.name === "mobile" ? "موبایل" : "دسکتاپ"}
-            </a>
-          ))}
+        <div className="mt-4">
+          <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-fg">پیش‌نمایش واقعی ثبت‌شده توسط تیم آزمایش:</span>
+            <span className="text-[11px] text-muted">برای بزرگ‌نمایی روی تصویر کلیک کنید</span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {workflow.screenshots.map((s) => (
+              <a
+                key={`${s.taskId}-${s.name}`}
+                href={`${base}/workflow?task=${s.taskId}&screenshot=${encodeURIComponent(s.name)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group overflow-hidden rounded-xl border border-line bg-surface-2 transition hover:border-primary-line"
+              >
+                <img
+                  loading="lazy"
+                  alt={s.name === "mobile" ? "تصویر واقعی برنامه در نمای موبایل" : "تصویر واقعی برنامه در نمای دسکتاپ"}
+                  src={`${base}/workflow?task=${s.taskId}&screenshot=${encodeURIComponent(s.name)}`}
+                  className="aspect-video w-full object-cover object-top"
+                />
+                <div className="flex items-center justify-between px-3 py-2 text-xs text-fg-2 group-hover:text-primary">
+                  <span className="inline-flex items-center gap-1.5 font-medium">
+                    <Icon name={s.name === "mobile" ? "smartphone" : "monitor"} size={13} />
+                    {s.name === "mobile" ? "نمای موبایل" : "نمای دسکتاپ"}
+                  </span>
+                  <Icon name="external" size={12} />
+                </div>
+              </a>
+            ))}
+          </div>
         </div>
       )}
-      {active && (
-        <button
-          type="button"
-          className="btn-secondary btn-sm mt-4 w-full sm:w-auto"
-          disabled={cancelling}
-          onClick={async () => {
-            setCancelling(true);
-            setCancelError("");
-            try {
-              await api(`${base}/workflow`, { method: "DELETE" });
-            } catch (error) {
-              setCancelError(error instanceof Error ? error.message : "توقف تیم انجام نشد؛ دوباره تلاش کنید.");
-            } finally {
-              setCancelling(false);
-            }
-          }}
-        >
-          {cancelling ? <span className="spinner" /> : <Icon name="x" size={14} />}
-          {cancelling ? "در حال توقف…" : "توقف اجرای تیم"}
-        </button>
+
+      {report && (
+        <details className="mt-4 rounded-xl border border-line bg-surface-2 px-3.5 py-2.5 text-xs">
+          <summary className="flex items-center justify-between gap-2 cursor-pointer font-semibold text-fg">
+            <span className="inline-flex items-center gap-1.5">
+              <Icon
+                name={workflow.evaluation?.status === "passed" ? "check-circle" : "info"}
+                size={14}
+                className={workflow.evaluation?.status === "passed" ? "text-success-fg" : "text-warning-fg"}
+              />
+              جزئیات بررسی کیفیت خودکار
+              {totalChecks > 0 && (
+                <span className="text-[11px] font-normal text-muted">
+                  ({passedChecks.toLocaleString("fa-IR")} از {totalChecks.toLocaleString("fa-IR")} آزمون موفق)
+                </span>
+              )}
+            </span>
+            <Icon name="chevron-down" size={14} className="text-muted" />
+          </summary>
+          <p className="mt-2 leading-6 text-muted">
+            {workflow.evaluation?.status === "passed"
+              ? "همهٔ بررسی‌های فنی و ظاهری با موفقیت تأیید شدند."
+              : "برخی موارد در بازبینی علامت‌گذاری شده‌اند و نیاز به بررسی دارند."}
+          </p>
+          <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+            {report.verification?.checks.map((check, index) => (
+              <div key={index} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5">
+                <span className="truncate text-fg-2">{friendlyCheckName(check.name)}</span>
+                <span
+                  className={`shrink-0 font-semibold ${
+                    check.status === "passed"
+                      ? "text-success-fg"
+                      : check.status === "skipped"
+                        ? "text-muted"
+                        : "text-danger-fg"
+                  }`}
+                >
+                  {check.status === "passed" ? "موفق" : check.status === "skipped" ? "رد شده" : "ناموفق"}
+                </span>
+              </div>
+            ))}
+          </div>
+          {Boolean(report.review?.issues.length) && (
+            <p className="mt-2 leading-6 text-muted">نکات بازبینی کیفیت برای پیگیری خودکار تیم ثبت شده‌اند.</p>
+          )}
+        </details>
       )}
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-[11px] leading-6 text-muted" aria-live="polite">
+        <span>
+          {cost.pricedCalls
+            ? `هزینهٔ تخمینی مصرف هوش مصنوعی: ${cost.estimatedToman.toLocaleString("fa-IR")} تومان`
+            : "هزینهٔ تخمینی ثبت‌شده ندارد"}
+          {cost.unpricedCalls > 0 && ` · ${cost.unpricedCalls.toLocaleString("fa-IR")} درخواست بدون نرخ تأییدشده`}
+          {cost.heldCalls > 0 && ` · ${cost.heldCalls.toLocaleString("fa-IR")} درخواست در حال تسویه`}
+          {" (برآورد غیرنهایی)"}
+        </span>
+
+        {active && (
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            disabled={cancelling}
+            onClick={async () => {
+              setCancelling(true);
+              setCancelError("");
+              try {
+                await api(`${base}/workflow`, { method: "DELETE" });
+              } catch (error) {
+                setCancelError(error instanceof Error ? error.message : "توقف تیم انجام نشد؛ دوباره تلاش کنید.");
+              } finally {
+                setCancelling(false);
+              }
+            }}
+          >
+            {cancelling ? <span className="spinner" /> : <Icon name="x" size={14} />}
+            {cancelling ? "در حال توقف…" : "توقف اجرای تیم"}
+          </button>
+        )}
+      </div>
+
       {cancelError && (
         <p role="alert" className="mt-2 text-xs leading-6 text-danger-fg">
           {cancelError}

@@ -58,6 +58,8 @@ export const architectureSchema = z.object({
     .max(30),
   acceptance: z.array(text).min(1).max(20),
   journeys: z.array(journeySchema).min(1).max(5),
+  /** On edits, false skips re-running the backend specialist when existing server/db files need no change. */
+  touchBackend: z.boolean().optional(),
 });
 export const designSchema = z.object({
   tokens: z.object({

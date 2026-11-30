@@ -204,13 +204,64 @@ describe("specialist orchestration", () => {
     expect(ctx.verify).toHaveBeenCalledOnce();
     expect(model.mock.calls.filter(([options]) => options.role === "debugger")).toHaveLength(1);
   });
-  it("retains an existing project's libraries during the initial fix", async () => {
+  it("retains an existing project's libraries during the initial fix without re-running architect or designer", async () => {
     const ctx = context();
     ctx.input = { kind: "fix", provider: "openai" };
     ctx.existing = { aiFiles: [...frontend.files, ...backend.files], libraries: ["react-router-dom"] };
     await expect(runAgents(ctx)).resolves.toMatchObject({ code: { libraries: ["react-router-dom"] } });
+    expect(model.mock.calls.map(([o]) => o.role)).toEqual(["debugger", "reviewer"]);
     const files = vi.mocked(ctx.verify).mock.calls[0]![0];
     expect(JSON.parse(files.find((f) => f.path === "package.json")!.content).dependencies).toHaveProperty("react-router-dom");
+  });
+  it("fences template-owned src/ files on round 0 without failing source-contract or wasting a repair round", async () => {
+    const ctx = context();
+    const original = model.getMockImplementation()!;
+    model.mockImplementation(async (options) =>
+      options.role === "frontend"
+        ? {
+            data: {
+              ...frontend,
+              files: [
+                ...frontend.files,
+                { path: "src/main.tsx", content: "unsafe entry override" },
+                { path: "src/index.css", content: "unsafe style override" },
+              ],
+            },
+            model: "frontend",
+          }
+        : original(options),
+    );
+    const result = await runAgents(ctx);
+    expect(ctx.verify).toHaveBeenCalledOnce();
+    expect(model.mock.calls.some(([o]) => o.role === "debugger")).toBe(false);
+    expect(result.code?.files.find((f) => f.path === "src/main.tsx")?.content).not.toContain("unsafe entry override");
+    expect(result.code?.warnings.join("\n")).toContain("frontend: تغییر غیرمجاز src/main.tsx اعمال نشد.");
+  });
+  it("passes existing structure on edit and skips backend specialist when touchBackend is false", async () => {
+    const ctx = context();
+    ctx.input = { kind: "edit", provider: "openai", instruction: "رنگ دکمه‌ها سبز شود" };
+    ctx.existing = { aiFiles: [...frontend.files, ...backend.files], libraries: [] };
+    const original = model.getMockImplementation()!;
+    model.mockImplementation(async (options) =>
+      options.role === "architect"
+        ? { data: { ...architecture, touchBackend: false }, model: "architect" }
+        : original(options),
+    );
+    const result = await runAgents(ctx);
+    expect(model.mock.calls.map(([o]) => o.role)).toEqual(["architect", "designer", "frontend", "reviewer"]);
+    const archPrompt = JSON.parse(model.mock.calls.find(([o]) => o.role === "architect")![0].prompt);
+    expect(archPrompt.existingPaths).toContain("server/app.ts");
+    expect(result.code?.files.find((f) => f.path === "server/app.ts")?.content).toBe(backend.files[0]!.content);
+  });
+  it("omits CI and documentation boilerplate from reviewer prompts while keeping runtime files", async () => {
+    const ctx = context();
+    await runAgents(ctx);
+    const reviewPrompt = JSON.parse(model.mock.calls.find(([o]) => o.role === "reviewer")![0].prompt);
+    const paths = reviewPrompt.files.map((f: { path: string }) => f.path);
+    expect(paths).toContain("package.json");
+    expect(paths).toContain("src/App.tsx");
+    expect(paths).not.toContain("README.md");
+    expect(paths.some((p: string) => p.startsWith(".github/"))).toBe(false);
   });
   it("reports infrastructure outages without wasting debugger calls", async () => {
     const ctx = context();

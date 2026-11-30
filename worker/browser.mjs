@@ -14,7 +14,13 @@ const browser = await chromium.launch({
 const checks = [];
 const screenshots = [];
 async function clickJourneyTarget(page, step) {
-  const targets = page.getByRole(step.role, { name: step.name, exact: true }).filter({ visible: true });
+  let targets = page.getByRole(step.role, { name: step.name, exact: true }).filter({ visible: true });
+  let fuzzy = false;
+  if ((await targets.count()) === 0) {
+    // Allow icons, badges or punctuation around the core label (e.g. "+ افزودن" matching "افزودن").
+    targets = page.getByRole(step.role, { name: step.name, exact: false }).filter({ visible: true });
+    fuzzy = true;
+  }
   await targets.first().waitFor({ state: "visible" });
   if (step.role === "link" && (await targets.count()) > 1) {
     const destinations = await targets.evaluateAll((elements) => elements.map((element) => element.href));
@@ -25,7 +31,24 @@ async function clickJourneyTarget(page, step) {
       return;
     }
   }
+  if (fuzzy && step.role !== "link" && (await targets.count()) > 1) {
+    await targets.first().click();
+    return;
+  }
   await targets.click();
+}
+async function fillJourneyField(page, step) {
+  const exactLabel = page.getByLabel(step.label, { exact: true }).filter({ visible: true });
+  if ((await exactLabel.count()) > 0) {
+    await exactLabel.first().fill(step.value);
+    return;
+  }
+  const partialLabel = page.getByLabel(step.label, { exact: false }).filter({ visible: true });
+  if ((await partialLabel.count()) > 0) {
+    await partialLabel.first().fill(step.value);
+    return;
+  }
+  await page.getByPlaceholder(step.label, { exact: false }).filter({ visible: true }).first().fill(step.value);
 }
 try {
   for (const [name, width, height] of [
@@ -67,7 +90,7 @@ try {
         await page.goto(baseUrl, { waitUntil: "networkidle" });
         for (const step of journey.steps) {
           if (step.action === "click") await clickJourneyTarget(page, step);
-          else if (step.action === "fill") await page.getByLabel(step.label, { exact: true }).filter({ visible: true }).fill(step.value);
+          else if (step.action === "fill") await fillJourneyField(page, step);
           else if (step.action === "expectText")
             await page.getByText(step.text, { exact: false }).filter({ visible: true }).first().waitFor({ state: "visible" });
         }

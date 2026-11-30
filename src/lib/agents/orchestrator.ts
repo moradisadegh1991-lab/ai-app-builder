@@ -4,7 +4,7 @@ import { SPEC_SYSTEM, specPrompt, codeOutputSchema, codeSystemPrompt, type CodeO
 import { imagesOf } from "../attachments";
 import type { schema } from "../db";
 import { appSpecSchema, type AppSpec } from "../spec";
-import { renderProject } from "../templates";
+import { renderProject, templateLockedPaths } from "../templates";
 import { ALLOWED_LIBRARIES } from "../templates/libraries";
 import type { GeneratedFile } from "../templates/types";
 import type { TaskStore } from "../workflows/queue";
@@ -108,38 +108,12 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
   }
   if (!project.spec || !project.specApprovedAt) throw new Error("نیازمندی‌های تأییدشده پیدا نشد.");
   const spec = project.spec;
-  const context = JSON.stringify({
-    spec,
-    template: project.template,
-    instruction: input.instruction,
-    failureLog: ctx.failureLog,
-  });
-  const architecture = await call("architecture", "architect", architectureSchema, context, 4000);
-  const design = await call(
-    "design",
-    "designer",
-    designSchema,
-    JSON.stringify({
-      spec,
-      architecture: architecture.data,
-      instruction: input.instruction,
-    }),
-    6000,
-    undefined,
-    imagesOf(project.attachments),
-  );
-  const shared = {
-    spec,
-    architecture: architecture.data,
-    design: design.data,
-    instruction: input.instruction,
-  };
   const codingRules = codeSystemPrompt(project.template, spec.needsBackend);
   let aiFiles = ctx.existing?.aiFiles ?? [];
   let libraries = ctx.existing?.libraries ?? [];
   let model = "";
   const ignoredChanges = new Set<string>();
-  let readOnlyPaths: string[] = [];
+  let readOnlyPaths = templateLockedPaths(project.template, project.slug, spec, libraries);
   function applyChanges(files: GeneratedFile[], role: "frontend" | "backend" | "debugger") {
     const accepted = files.filter((file) => {
       if (ownsAgentPath(role, file.path) && !readOnlyPaths.includes(file.path)) return true;
@@ -148,56 +122,148 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
     });
     aiFiles = mergeOwnedFiles(aiFiles, accepted, role);
   }
-  if (input.kind === "fix") {
+  function reviewableFiles(files: GeneratedFile[]): GeneratedFile[] {
+    return files.filter(
+      (file) =>
+        !file.path.startsWith(".github/") &&
+        !file.path.startsWith("scripts/") &&
+        file.path !== "README.md" &&
+        file.path !== ".gitignore" &&
+        file.path !== "idea2app.json" &&
+        file.path !== "src/lib/fa.ts",
+    );
+  }
+
+  let architectureData: z.infer<typeof architectureSchema> | null = null;
+  let designData: z.infer<typeof designSchema> | null = null;
+
+  if (input.kind === "fix" && aiFiles.length > 0) {
+    // Build/deployment fixes already have approved requirements and generated code.
+    // Skipping fresh architecture/design calls avoids token waste and contract drift.
     const result = await call(
       "initial-fix",
       "debugger",
       codeOutputSchema,
-      JSON.stringify({ ...shared, files: aiFiles, failureLog: ctx.failureLog }),
+      JSON.stringify({
+        spec,
+        template: project.template,
+        instruction: input.instruction,
+        readOnlyPaths,
+        files: aiFiles,
+        failureLog: ctx.failureLog,
+      }),
       24000,
       `${codingRules}\n${ROLE_PROMPTS.debugger}`,
     );
     applyChanges(result.data.files, "debugger");
-    libraries = [...new Set([...libraries, ...result.data.libraries])];
+    libraries = [...new Set([...libraries, ...result.data.libraries])].filter((name) =>
+      Object.hasOwn(ALLOWED_LIBRARIES[project.template], name),
+    );
     model = result.model;
   } else {
-    // Promise.allSettled drains both calls on failure before a worker can release/retry the run.
-    const results = await Promise.allSettled([
-      call(
-        "frontend",
-        "frontend",
+    const existingSummary = aiFiles.length
+      ? {
+          existingPaths: aiFiles.map((file) => file.path),
+          existingBackend: aiFiles
+            .filter((file) => file.path.startsWith("server/") || file.path === "db/schema.sql")
+            .map((file) => ({ path: file.path, content: file.content.slice(0, 12000) })),
+        }
+      : undefined;
+    const context = JSON.stringify({
+      spec,
+      template: project.template,
+      instruction: input.instruction,
+      failureLog: ctx.failureLog,
+      ...(existingSummary ?? {}),
+    });
+    const architecture = await call("architecture", "architect", architectureSchema, context, 4000);
+    architectureData = architecture.data;
+    const design = await call(
+      "design",
+      "designer",
+      designSchema,
+      JSON.stringify({
+        spec,
+        architecture: architecture.data,
+        instruction: input.instruction,
+        existingPaths: existingSummary?.existingPaths,
+      }),
+      6000,
+      undefined,
+      imagesOf(project.attachments),
+    );
+    designData = design.data;
+    const sharedContract = {
+      spec,
+      architecture: architectureData,
+      design: designData,
+      instruction: input.instruction,
+      readOnlyPaths,
+    };
+    if (input.kind === "fix") {
+      const result = await call(
+        "initial-fix",
+        "debugger",
         codeOutputSchema,
-        JSON.stringify({
-          ...shared,
-          existingFiles: aiFiles.filter((f) => !f.path.startsWith("server/") && !f.path.startsWith("db/")),
-        }),
-        28000,
-        `${codeSystemPrompt(project.template, spec.needsBackend, "frontend")}\n${ROLE_PROMPTS.frontend}`,
-      ),
-      spec.needsBackend
-        ? call(
-            "backend",
-            "backend",
-            codeOutputSchema,
-            JSON.stringify({
-              ...shared,
-              existingFiles: aiFiles.filter((f) => f.path.startsWith("server/") || f.path.startsWith("db/")),
-            }),
-            16000,
-            `${codeSystemPrompt(project.template, spec.needsBackend, "backend")}\n${ROLE_PROMPTS.backend}`,
-          )
-        : Promise.resolve(null),
-    ]);
-    for (let i = 0; i < results.length; i++) {
-      const result = results[i]!;
-      if (result.status === "rejected") throw result.reason;
-      if (result.value) {
-        applyChanges(result.value.data.files, i === 0 ? "frontend" : "backend");
-        libraries = [...new Set([...libraries, ...result.value.data.libraries])];
-        model = result.value.model;
+        JSON.stringify({ ...sharedContract, files: aiFiles, failureLog: ctx.failureLog }),
+        24000,
+        `${codingRules}\n${ROLE_PROMPTS.debugger}`,
+      );
+      applyChanges(result.data.files, "debugger");
+      libraries = [...new Set([...libraries, ...result.data.libraries])];
+      model = result.model;
+    } else {
+      const hasExistingBackend =
+        aiFiles.some((file) => file.path === "server/app.ts") &&
+        aiFiles.some((file) => file.path === "db/schema.sql");
+      const runBackend =
+        spec.needsBackend &&
+        !(input.kind === "edit" && hasExistingBackend && architectureData.touchBackend === false);
+      // Promise.allSettled drains both calls on failure before a worker can release/retry the run.
+      const results = await Promise.allSettled([
+        call(
+          "frontend",
+          "frontend",
+          codeOutputSchema,
+          JSON.stringify({
+            ...sharedContract,
+            existingFiles: aiFiles.filter((f) => !f.path.startsWith("server/") && !f.path.startsWith("db/")),
+          }),
+          28000,
+          `${codeSystemPrompt(project.template, spec.needsBackend, "frontend")}\n${ROLE_PROMPTS.frontend}`,
+        ),
+        runBackend
+          ? call(
+              "backend",
+              "backend",
+              codeOutputSchema,
+              JSON.stringify({
+                ...sharedContract,
+                existingFiles: aiFiles.filter((f) => f.path.startsWith("server/") || f.path.startsWith("db/")),
+              }),
+              16000,
+              `${codeSystemPrompt(project.template, spec.needsBackend, "backend")}\n${ROLE_PROMPTS.backend}`,
+            )
+          : Promise.resolve(null),
+      ]);
+      for (let i = 0; i < results.length; i++) {
+        const result = results[i]!;
+        if (result.status === "rejected") throw result.reason;
+        if (result.value) {
+          applyChanges(result.value.data.files, i === 0 ? "frontend" : "backend");
+          libraries = [...new Set([...libraries, ...result.value.data.libraries])];
+          model = result.value.model;
+        }
       }
     }
   }
+  const shared = {
+    spec,
+    architecture: architectureData,
+    design: designData,
+    instruction: input.instruction,
+  };
+  const journeys = architectureData?.journeys ?? [];
   for (let round = 0; round <= MAX_REPAIR_ROUNDS + MAX_VISUAL_REPAIR_ROUNDS; round++) {
     ctx.signal.throwIfAborted();
     let rendered: ReturnType<typeof renderProject> | undefined;
@@ -231,7 +297,7 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
         };
       } else {
         verification = await store.step(`verify-${round}`, "verifier", rendered.files, () =>
-          ctx.verify(rendered!.files, project.template, spec.needsBackend, ctx.signal, architecture.data.journeys),
+          ctx.verify(rendered!.files, project.template, spec.needsBackend, ctx.signal, journeys),
         );
       }
     } catch (error) {
@@ -259,13 +325,14 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
       );
       throw new Error(`ابزار ارزیابی در دسترس نیست: ${verification.log}`);
     }
+    const inspectableFiles = rendered ? reviewableFiles(rendered.files) : aiFiles;
     const reviewed = await call(
       `review-${round}`,
       "reviewer",
       reviewSchema,
       JSON.stringify({
         ...shared,
-        files: rendered?.files ?? aiFiles,
+        files: inspectableFiles,
         readOnlyPaths,
         ignoredChanges: [...ignoredChanges],
         evidence: {
@@ -324,7 +391,7 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
       codeOutputSchema,
       JSON.stringify({
         ...shared,
-        files: rendered?.files ?? aiFiles,
+        files: inspectableFiles,
         readOnlyPaths,
         verification: { ...verification, screenshots: [] },
         review: reviewed.data,
