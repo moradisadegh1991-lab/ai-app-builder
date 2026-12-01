@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { VisualCanvas } from "./VisualCanvas";
 import { api } from "../api";
-import { createVisualTemplate, type VisualTemplateId } from "@/lib/visual/templates";
+import { createVisualTemplate, VISUAL_TEMPLATE_LABELS, type VisualTemplateId } from "@/lib/visual/templates";
 import type { VisualComponent, VisualProject } from "@/lib/visual/schema";
 import { editHistory, redoHistory, undoHistory, type History } from "@/lib/visual/history";
 import { addPage, renamePage, removePage, movePage, addComponent, moveComponent, removeComponent, type AddableComponent } from "@/lib/visual/operations";
@@ -92,7 +92,11 @@ export function VisualStudio({ base, canCreate }: { base: string; canCreate: boo
     <h2 className="font-bold">پیش‌نویس ویرایشگر بصری</h2>
     <p className="text-sm text-muted mt-2">ویرایش و پیش‌نمایش بدون AI است. داده‌ها نمونه‌اند؛ فرم‌ها و ساخت خروجی از این ویرایشگر هنوز فعال نیستند.</p>
     {loading ? <p role="status">در حال بارگذاری…</p> : error && !draft ? <p role="alert">{error}</p> : !draft && !canCreate ? <p className="mt-3 text-sm text-muted">این پروژه دارای کد تولیدشده است؛ ویرایش فعلی آن در بخش کد ادامه دارد.</p> : !draft ? <div className="flex flex-wrap gap-2 mt-4">
-      <button className="btn-secondary" onClick={() => create("daily")}>قالب گزارش روزانه</button><button className="btn-secondary" onClick={() => create("maintenance")}>قالب تعمیرات</button><button className="btn-secondary" onClick={() => create("appointment")}>قالب نوبت‌دهی</button>
+      {(Object.keys(VISUAL_TEMPLATE_LABELS) as VisualTemplateId[]).map((tpl) => (
+        <button type="button" key={tpl} className="btn-secondary" onClick={() => create(tpl)}>
+          {VISUAL_TEMPLATE_LABELS[tpl]}
+        </button>
+      ))}
     </div> : <>
       <div className="flex flex-wrap gap-2 mt-4">{draft.pages.map(p => <button type="button" key={p.id} className="btn-secondary" aria-pressed={pageId === p.id} onClick={() => { setPageId(p.id); setSelected(""); }}>{p.title}</button>)}</div>
       {page && <div className="mt-3 flex flex-wrap items-end gap-2">

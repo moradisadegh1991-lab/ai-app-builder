@@ -8,6 +8,7 @@ import { prepareAttachments } from "@/lib/attachments-client";
 import { api, type ProviderInfo, type ProvidersResponse } from "./api";
 import { AttachmentPicker } from "./AttachmentPicker";
 import { Icon, type IconName } from "./ui/Icon";
+import { COMMERCIAL_BLUEPRINTS, type CommercialBlueprint } from "@/lib/blueprints";
 import { IDEA_DRAFT_KEY } from "@/lib/idea-draft";
 
 type Kind = "app" | "website";
@@ -17,72 +18,7 @@ type Template = "capacitor" | "expo";
 type StepKey = "kind" | "cloud" | "hosting" | "details";
 type FormMode = "simple" | "advanced";
 
-interface StarterBlueprint {
-  id: string;
-  title: string;
-  subtitle: string;
-  icon: IconName;
-  kind: Kind;
-  needsCloud: boolean;
-  idea: string;
-}
-
-const STARTER_BLUEPRINTS: StarterBlueprint[] = [
-  {
-    id: "shop",
-    title: "فروشگاه و سفارش‌گیری",
-    subtitle: "معرفی محصولات، دسته‌بندی، سبد خرید و ثبت سفارش",
-    icon: "layers",
-    kind: "website",
-    needsCloud: true,
-    idea: "یک وب‌سایت فروشگاهی ساده و شیک برای نمایش محصولات با دسته‌بندی، جست‌وجو، صفحه جزئیات هر محصول، سبد خرید و فرم ثبت سفارش مشتری همراه با نمایش قیمت به تومان.",
-  },
-  {
-    id: "booking",
-    title: "نوبت‌دهی و رزرو",
-    subtitle: "انتخاب خدمات، زمان حضور و ثبت نوبت مشتریان",
-    icon: "clock",
-    kind: "website",
-    needsCloud: true,
-    idea: "یک سامانه نوبت‌دهی آنلاین برای کلینیک، سالن یا مشاوره با فهرست خدمات و هزینه‌ها، انتخاب روز و ساعت به تاریخ شمسی، فرم ثبت نام و شماره تماس مشتری و بخش مشاهده نوبت‌های ثبت‌شده.",
-  },
-  {
-    id: "expense",
-    title: "مدیریت هزینه و دخل‌وخرج",
-    subtitle: "ثبت درآمد و خرج روزانه روی گوشی بدون نیاز به سرور",
-    icon: "credit-card",
-    kind: "app",
-    needsCloud: false,
-    idea: "یک اپلیکیشن شخصی مدیریت هزینه‌ها و درآمدها با ثبت سریع مبلغ به تومان، دسته‌بندی (خوراک، رفت‌وآمد، قبوض، پس‌انداز)، جست‌وجو، تاریخ شمسی و خلاصه وضعیت ماهانه.",
-  },
-  {
-    id: "checklist",
-    title: "گزارش و چک‌لیست روزانه",
-    subtitle: "ثبت کارهای روزمره یا بازدیدهای میدانی روی موبایل",
-    icon: "check-circle",
-    kind: "app",
-    needsCloud: false,
-    idea: "یک اپلیکیشن ثبت گزارش و چک‌لیست روزانه با امکان تعریف کارها، تعیین اولویت، علامت‌زدن موارد انجام‌شده، ثبت یادداشت کوتاه و مشاهده پیشرفت روزانه.",
-  },
-  {
-    id: "maintenance",
-    title: "پیگیری درخواست و خدمات",
-    subtitle: "ثبت درخواست مشتری یا تعمیرات با وضعیت انجام",
-    icon: "hammer",
-    kind: "app",
-    needsCloud: true,
-    idea: "یک اپلیکیشن ثبت و پیگیری درخواست‌های خدمات و تعمیرات با عنوان، توضیحات، سطح فوریت، تغییر وضعیت (جدید، در حال انجام، تکمیل‌شده) و تاریخچه کامل به تاریخ شمسی.",
-  },
-  {
-    id: "portfolio",
-    title: "سایت معرفی کسب‌وکار",
-    subtitle: "معرفی خدمات، نمونه‌کارها، سؤالات متداول و تماس",
-    icon: "globe",
-    kind: "website",
-    needsCloud: false,
-    idea: "یک وب‌سایت حرفه‌ای معرفی کسب‌وکار و خدمات با بخش معرفی اصلی، مزایا، گالری نمونه‌کارها، پرسش‌های متداول، اطلاعات تماس و فرم ارسال پیام.",
-  },
-];
+const STARTER_BLUEPRINTS: CommercialBlueprint[] = COMMERCIAL_BLUEPRINTS;
 
 const EXAMPLES: Record<Kind, string[]> = {
   app: [
@@ -345,7 +281,7 @@ export function NewProjectForm() {
     });
   }
 
-  function applyBlueprint(blueprint: StarterBlueprint) {
+  function applyBlueprint(blueprint: CommercialBlueprint) {
     setKind(blueprint.kind);
     if (blueprint.kind === "website") {
       setNeedsCloud(null);
