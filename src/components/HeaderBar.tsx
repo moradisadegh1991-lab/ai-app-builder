@@ -9,11 +9,13 @@ export function HeaderBar({
   email,
   avatarUrl,
   planName,
+  isAdmin = false,
 }: {
   displayName: string;
   email: string;
   avatarUrl: string | null;
   planName: string;
+  isAdmin?: boolean;
 }) {
   return (
     <header className="app-header">
@@ -24,7 +26,13 @@ export function HeaderBar({
           <HeaderNavigation variant="desktop" />
           <div className="ms-auto flex items-center gap-2">
             <ThemeToggle compact />
-            <UserMenu displayName={displayName} email={email} avatarUrl={avatarUrl} planName={planName} />
+            <UserMenu
+              displayName={displayName}
+              email={email}
+              avatarUrl={avatarUrl}
+              planName={planName}
+              isAdmin={isAdmin}
+            />
           </div>
         </div>
         <HeaderNavigation variant="mobile" />

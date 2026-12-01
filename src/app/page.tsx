@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { IdeaStarter } from "@/components/IdeaStarter";
 import { ProductPreview } from "@/components/ProductPreview";
+import { SolutionsGrid } from "@/components/SolutionsGrid";
 import { EmailLogin } from "@/components/EmailLogin";
 import { PublicHeader } from "@/components/PublicHeader";
 import { Brand } from "@/components/ui/Brand";
@@ -27,39 +28,62 @@ const ERRORS: Record<string, string> = {
 const SPECIALISTS: { name: string; description: string; icon: IconName; number: string }[] = [
   {
     name: "معمار محصول",
-    description: "ایده را به نقشهٔ راه، صفحات و نیازمندی‌های روشن تبدیل می‌کند.",
+    description: "ایدهٔ خام را به نقشهٔ صفحات، مدل داده و نیازمندی‌های شفاف تبدیل می‌کند.",
     icon: "layers",
     number: "۰۱",
   },
   {
-    name: "طراح تجربه",
-    description: "برای هر صفحه، ظاهر، جریان کار و حالت‌های مختلف را طراحی می‌کند.",
+    name: "طراح تجربه (UI/UX)",
+    description: "چیدمان مدرن راست‌به‌چپ، رنگ‌بندی حرفه‌ای و تجربهٔ روان موبایل و دسکتاپ را طراحی می‌کند.",
     icon: "pencil",
     number: "۰۲",
   },
   {
     name: "متخصص فرانت‌اند",
-    description: "رابطی واکنش‌گرا می‌سازد که روی موبایل و دسکتاپ کار کند.",
+    description: "رابط کاربری واکنش‌گرا با React 19، TypeScript و پشتیبانی بومی تقویم شمسی می‌سازد.",
     icon: "monitor",
     number: "۰۳",
   },
   {
-    name: "متخصص بک‌اند",
-    description: "API، منطق سرور و ارتباط با دیتابیس را پیاده می‌کند.",
+    name: "متخصص بک‌اند و داده",
+    description: "API امن، منطق کسب‌وکار و اسکیمای دیتابیس PostgreSQL را پیاده‌سازی می‌کند.",
     icon: "database",
     number: "۰۴",
   },
   {
-    name: "ارزیاب کیفیت",
-    description: "کد و شواهد تست را با نیازمندی‌های تأییدشده تطبیق می‌دهد.",
+    name: "ارزیاب مستقل کیفیت",
+    description: "کد تولیدشده و شواهد تست را با تک‌تک نیازمندی‌های تأییدشدهٔ شما تطبیق می‌دهد.",
     icon: "shield",
     number: "۰۵",
   },
   {
-    name: "متخصص خطایابی",
-    description: "گزارش خطا را بررسی می‌کند و اصلاحات را برای تست دوباره می‌فرستد.",
+    name: "متخصص خطایابی خودکار",
+    description: "در صورت بروز خطای کامپایل یا Build، علت را ریشه‌یابی و کد را به شکل خودکار ترمیم می‌کند.",
     icon: "hammer",
     number: "۰۶",
+  },
+];
+
+const FAQS: { q: string; a: string }[] = [
+  {
+    q: "آیا برای ساخت وب‌سایت یا اپلیکیشن به دانش برنامه‌نویسی نیاز دارم؟",
+    a: "خیر. کافی است به زبان فارسی بنویسید چه کسب‌وکاری دارید و کاربران شما چه کاری باید انجام دهند. معمار محصول پیش از نوشتن کد، نیازمندی‌ها را به زبان ساده برای تأیید شما آماده می‌کند.",
+  },
+  {
+    q: "مالکیت کد و دیتابیس محصول ساخته‌شده متعلق به چه کسی است؟",
+    a: "۱۰۰٪ متعلق به شماست. سورس‌کد کامل در مخزن خصوصی GitHub خودتان ذخیره می‌شود، هیچ وابستگی اجباری (Vendor Lock-in) به پلتفرم ندارید و هر زمان بخواهید می‌توانید روی سرور شخصی (VPS) یا کلود منتشرش کنید.",
+  },
+  {
+    q: "چگونه می‌توانم از این پلتفرم کسب درآمد کنم؟",
+    a: "هم صاحبان کسب‌وکار می‌توانند فروشگاه، سامانه نوبت‌دهی یا پرتال خود را بدون هزینهٔ سنگین برون‌سپاری راه‌اندازی کنند، و هم فریلنسرها و آژانس‌ها می‌توانند سفارش ساخت سایت و اپلیکیشن اندروید مشتریان را ۱۰ برابر سریع‌تر تحویل دهند.",
+  },
+  {
+    q: "تفاوت استفاده از اعتبار پلتفرم با کلید شخصی (BYOK) چیست؟",
+    a: "با تهیهٔ طرح‌های اشتراک ریالی، بلافاصله به مدل‌های پرچم‌دار دسترسی دارید. همچنین اگر کلید API شخصی (OpenAI، Anthropic یا Gemini) داشته باشید، می‌توانید آن را در تنظیمات ثبت کنید تا سقف توکن مرکزی برایتان اعمال نشود.",
+  },
+  {
+    q: "فایل نصب اندروید (APK) چطور تولید می‌شود؟",
+    a: "پس از تولید کد اپلیکیشن و ارسال به مخزن GitHub شما، پایپ‌لاین خودکار GitHub Actions فایل نصبی استاندارد APK را کامپایل کرده و لینک دانلود مستقیم آن را در فضای کاری پروژه در اختیارتان قرار می‌دهد.",
   },
 ];
 
@@ -75,58 +99,141 @@ export default async function LandingPage({
     <div className="landing-page">
       <PublicHeader />
       <main id="main-content">
+        {/* Hero */}
         <section className="landing-hero page-container">
           <div className="hero-announcement">
             <span className="status-dot" />
-            <span>یک تیم هوش مصنوعی، برای ایدهٔ بعدی تو</span>
+            <span>استودیوی فارسی ساخت وب‌سایت و اپلیکیشن با ۶ ایجنت هوش مصنوعی</span>
             <Icon name="sparkles" size={14} />
           </div>
           <h1>
-            فقط یک ایده فاصله داری
+            ایده‌ات را در چند دقیقه به
             <br />
-            تا <span className="hero-accent">ساختنِ چیزی تازه.</span>
+            <span className="hero-accent">محصول واقعی و درآمدزا</span> تبدیل کن.
           </h1>
           <p className="hero-description">
-            وب‌سایت یا اپلیکیشنی که در ذهن داری، با تیمی از ایجنت‌های متخصص بساز.
-            <br className="hidden sm:block" /> از اولین جمله تا طراحی، کدنویسی و انتشار؛ همه در یک فضای کاری.
+            از فروشگاه آنلاین و سامانه نوبت‌دهی تا اپلیکیشن اندروید (APK)؛
+            <br className="hidden sm:block" /> بدون نیاز به کدنویسی، با تقویم شمسی، واحد پولی تومان و مالکیت کامل سورس‌کد در GitHub.
           </p>
           <IdeaStarter focusLogin={Boolean(error && ERRORS[error])} />
           <div className="hero-assurances">
             <span>
               <Icon name="check" size={14} />
-              شروع با طرح رایگان
+              شروع رایگان در کمتر از ۱ دقیقه
+            </span>
+            <span>
+              <Icon name="smartphone" size={14} />
+              خروجی وب‌سایت + فایل APK اندروید
             </span>
             <span>
               <Icon name="git-branch" size={14} />
-              مالکیت کامل کد
+              مالکیت ۱۰۰٪ کد در GitHub شما
             </span>
             <span>
-              <Icon name="globe" size={14} />
-              ساخته‌شده برای فارسی
+              <Icon name="credit-card" size={14} />
+              پرداخت تومانی یا کلید شخصی (BYOK)
             </span>
           </div>
         </section>
 
+        {/* Interactive Multi-Product Showcase */}
         <section className="page-container showcase-section" aria-label="نمونهٔ فضای کاری">
           <ProductPreview />
         </section>
 
+        {/* Tech Ecosystem Strip */}
         <section className="tool-strip page-container" aria-label="فناوری‌های پشتیبانی‌شده">
-          <p>با ابزارهایی که می‌شناسی، بساز.</p>
+          <p>مجهز به قوی‌ترین مدل‌های هوش مصنوعی و زیرساخت استاندارد جهانی</p>
           <div>
-            <span>OpenAI</span>
-            <span>Claude</span>
-            <span>Gemini</span>
+            <span>OpenAI GPT-5</span>
+            <span>Claude Opus & Sonnet</span>
+            <span>Google Gemini</span>
             <i />
             <span>
               <Icon name="git-branch" size={17} />
-              GitHub
+              GitHub Actions APK
             </span>
-            <span>Vercel</span>
-            <span>Neon</span>
+            <span>PostgreSQL</span>
+            <span>Docker & VPS</span>
           </div>
         </section>
 
+        {/* Commercial Blueprints Section */}
+        <section id="solutions" className="page-container py-16 sm:py-20">
+          <div className="landing-section-heading mb-10">
+            <div>
+              <span className="eyebrow">آماده برای بازار واقعی</span>
+              <h2>
+                محصولاتی بساز که
+                <br />
+                مستقیم ارزش و درآمد خلق می‌کنند.
+              </h2>
+            </div>
+            <p>
+              برای کسب‌وکار خودت بساز یا به عنوان توسعه‌دهنده و آژانس،
+              <br />
+              سفارش مشتریان را در کسری از زمان و هزینه تحویل بده.
+            </p>
+          </div>
+          <SolutionsGrid />
+        </section>
+
+        {/* Value Proposition Comparison */}
+        <section className="page-container py-10" aria-label="مقایسه روش‌های ساخت">
+          <div className="rounded-3xl border border-primary-line bg-surface p-6 shadow-card sm:p-10">
+            <div className="mb-8 max-w-2xl">
+              <span className="eyebrow">مزیت رقابتی IdeaApp</span>
+              <h2 className="mt-2 text-2xl font-black text-fg sm:text-3xl">
+                چرا کسب‌وکارها و سازندگان حرفه‌ای IdeaApp را انتخاب می‌کنند؟
+              </h2>
+            </div>
+            <div className="grid gap-4 md:grid-cols-3">
+              <div className="rounded-2xl border border-line bg-surface-2 p-5">
+                <div className="text-xs font-bold text-muted">برون‌سپاری سنتی</div>
+                <div className="mt-2 text-lg font-extrabold text-fg">۲ تا ۴ ماه زمان و هزینهٔ سنگین</div>
+                <ul className="mt-4 space-y-2 text-xs leading-6 text-muted">
+                  <li>• ده‌ها میلیون تومان هزینهٔ اولیه برای نسخهٔ آزمایشی</li>
+                  <li>• وابستگی کامل برای هر تغییر کوچک در فرم‌ها یا صفحات</li>
+                  <li>• ریسک تأخیر و ناهماهنگی بین طراح و برنامه‌نویس</li>
+                </ul>
+              </div>
+
+              <div className="rounded-2xl border border-line bg-surface-2 p-5">
+                <div className="text-xs font-bold text-muted">ابزارهای خارجی No-Code</div>
+                <div className="mt-2 text-lg font-extrabold text-fg">چالش پرداخت ارزی و زبان فارسی</div>
+                <ul className="mt-4 space-y-2 text-xs leading-6 text-muted">
+                  <li>• نیاز به کارت بین‌المللی و تحریم IP کاربران ایرانی</li>
+                  <li>• بهره‌وری پایین در چیدمان راست‌به‌چپ، فونت وزیر و تقویم شمسی</li>
+                  <li>• قفل‌شدن محصول روی سرورهای بسته بدون خروجی مستقیم APK</li>
+                </ul>
+              </div>
+
+              <div className="rounded-2xl border-2 border-primary bg-primary-soft/40 p-5">
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-0.5 text-[11px] font-bold text-primary-fg">
+                  <Icon name="sparkles" size={12} />
+                  پلتفرم IdeaApp AI
+                </div>
+                <div className="mt-2 text-lg font-black text-fg">نسخهٔ اول در چند دقیقه، مالکیت کامل</div>
+                <ul className="mt-4 space-y-2 text-xs leading-6 text-fg-2">
+                  <li className="flex items-start gap-1.5">
+                    <Icon name="check" size={14} className="mt-1 text-success-fg" />
+                    <span>طراحی بومی فارسی (RTL)، تقویم شمسی و مبالغ تومانی به صورت پیش‌فرض</span>
+                  </li>
+                  <li className="flex items-start gap-1.5">
+                    <Icon name="check" size={14} className="mt-1 text-success-fg" />
+                    <span>تحویل سورس‌کد استاندارد React + TypeScript + PostgreSQL در GitHub</span>
+                  </li>
+                  <li className="flex items-start gap-1.5">
+                    <Icon name="check" size={14} className="mt-1 text-success-fg" />
+                    <span>پرداخت آسان تومانی، کنترل شفاف بودجه و پشتیبانی از کلید شخصی</span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* How It Works */}
         <section id="how" className="how-section page-container">
           <div className="landing-section-heading">
             <div>
@@ -138,9 +245,9 @@ export default async function LandingPage({
               </h2>
             </div>
             <p>
-              تو تصمیم‌های مهم را می‌گیری.
+              تو تصمیم‌های مهم کسب‌وکارت را می‌گیری.
               <br />
-              تیم تخصصی، جزئیات ساخت را پیش می‌برد.
+              تیم تخصصی هوش مصنوعی، طراحی و مهندسی نرم‌افزار را پیش می‌برد.
             </p>
           </div>
           <div className="how-grid">
@@ -148,20 +255,20 @@ export default async function LandingPage({
               {
                 number: "۰۱",
                 icon: "pencil" as const,
-                title: "ایده‌ات را تعریف کن",
-                text: "به زبان خودت بنویس چه می‌خواهی بسازی. تصویر و فایل مرجع هم می‌توانی اضافه کنی.",
+                title: "ایده یا الگوی آماده را انتخاب کن",
+                text: "به زبان ساده بنویس چه می‌خواهی بسازی یا یکی از الگوهای آمادهٔ فروشگاهی، نوبت‌دهی و خدماتی را انتخاب کن.",
               },
               {
                 number: "۰۲",
                 icon: "sparkles" as const,
-                title: "با تیمت شکلش بده",
-                text: "نیازمندی‌ها را بررسی و تأیید کن؛ سپس طراحی، کدنویسی و ارزیابی را دنبال کن.",
+                title: "مشخصات محصول را بازبینی و تأیید کن",
+                text: "معمار هوش مصنوعی صفحات، امکانات و مدل داده را پیشنهاد می‌دهد؛ آن را ویرایش یا تأیید کن تا کدنویسی موازی آغاز شود.",
               },
               {
                 number: "۰۳",
                 icon: "rocket" as const,
-                title: "نسخه‌ات را منتشر کن",
-                text: "کد را در GitHub خودت نگه دار، خروجی Android بگیر یا وب‌سایتت را منتشر کن.",
+                title: "پیش‌نمایش ببین، خروجی APK بگیر و منتشر کن",
+                text: "محصول را زنده امتحان کن، کد را به GitHub بفرست، فایل نصب اندروید بگیر یا روی سرور دلخواهت منتشر کن.",
               },
             ].map((step) => (
               <article key={step.number} className="how-step">
@@ -176,21 +283,22 @@ export default async function LandingPage({
           </div>
         </section>
 
+        {/* 6 Specialist Agents */}
         <section id="team" className="team-section">
           <div className="page-container">
             <div className="landing-section-heading">
               <div>
                 <span className="eyebrow">تخصص‌های متفاوت، یک هدف مشترک</span>
                 <h2>
-                  پشت هر ایدهٔ خوب،
+                  پشت هر محصول موفق،
                   <br />
-                  یک تیم خوب ایستاده.
+                  یک تیم مهندسی کامل ایستاده.
                 </h2>
               </div>
               <p>
-                هر ایجنت مسئولیت مشخص خودش را دارد.
+                به‌جای یک پرامپت تک‌مرحله‌ای شکننده، ۶ ایجنت تخصصی
                 <br />
-                گزارش و نتیجهٔ کارشان را در پروژه می‌بینی.
+                معماری، طراحی، کدنویسی، تست و رفع خطا را مرحله‌به‌مرحله انجام می‌دهند.
               </p>
             </div>
             <div className="specialist-grid">
@@ -210,6 +318,7 @@ export default async function LandingPage({
           </div>
         </section>
 
+        {/* Ownership + Pricing Bridge */}
         <section className="ownership-section page-container">
           <div className="ownership-mark" aria-hidden="true">
             <Icon name="git-branch" size={38} />
@@ -217,40 +326,79 @@ export default async function LandingPage({
             <span className="ownership-orbit orbit-two" />
           </div>
           <div>
-            <span className="eyebrow">از اولین خط تا آخرین نسخه</span>
+            <span className="eyebrow">مالکیت کامل و اقتصاد شفاف</span>
             <h2>
               ایده مال توست.
               <br />
-              کد هم همین‌طور.
+              کد و درآمدش هم همین‌طور.
             </h2>
             <p>
-              کد پروژه در مخزن GitHub خودت ذخیره می‌شود. آن را ببین، ویرایش کن، دانلود کن و روی زیرساخت دلخواهت ادامه
-              بده.
+              با طرح رایگان شروع کن و هر زمان به مدل‌های پرچم‌دار و ظرفیت بالاتر برای پروژه‌های تجاری نیاز داشتی، بدون
+              تمدید خودکار اشتراک خود را ارتقا بده.
             </p>
-            <Link href="/guides" className="text-link">
-              راهنمای ساخت و انتشار
-              <Icon name="arrow-left" size={16} />
-            </Link>
+            <div className="mt-6 flex flex-wrap items-center gap-4">
+              <Link href="/pricing" className="btn-primary">
+                مشاهده طرح‌ها و تعرفه‌ها
+                <Icon name="arrow-left" size={16} />
+              </Link>
+              <Link href="/guides" className="text-link">
+                راهنمای گام‌به‌گام ساخت و انتشار
+                <Icon name="arrow-left" size={16} />
+              </Link>
+            </div>
           </div>
         </section>
 
+        {/* Conversion FAQ */}
+        <section id="faq" className="page-container py-14">
+          <div className="mx-auto max-w-3xl">
+            <div className="text-center">
+              <span className="eyebrow">پاسخ به پرسش‌های پرتکرار</span>
+              <h2 className="mt-2 text-2xl font-black text-fg sm:text-3xl">
+                هر آنچه پیش از شروع باید بدانید
+              </h2>
+            </div>
+            <div className="mt-8 space-y-3">
+              {FAQS.map((item) => (
+                <details
+                  key={item.q}
+                  className="group rounded-2xl border border-line bg-surface px-5 py-4 shadow-xs transition open:border-primary-line"
+                >
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-bold text-fg sm:text-base">
+                    <span>{item.q}</span>
+                    <Icon
+                      name="chevron-down"
+                      size={17}
+                      className="shrink-0 text-muted transition duration-200 group-open:rotate-180 group-open:text-primary"
+                    />
+                  </summary>
+                  <p className="mt-3 border-t border-line pt-3 text-xs leading-7 text-fg-2 sm:text-sm">
+                    {item.a}
+                  </p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Login Section */}
         <section id="login" className="login-section page-container">
           <div className="login-copy">
-            <span className="eyebrow">ایدهٔ بعدی، از همین‌جا</span>
+            <span className="eyebrow">شروع رایگان و فوری</span>
             <h2>
-              برای ساختن
+              برای ساختن محصولت
               <br />
               آماده‌ای؟
             </h2>
             <p>
-              وارد شو و اولین پروژه‌ات را شروع کن.
+              با ایمیل، گوگل یا گیت‌هاب وارد شو و اولین پروژه‌ات را استارت بزن.
               <br />
-              ایده‌ای که نوشتی در همین مرورگر همراهت می‌ماند.
+              ایده‌ای که بالا انتخاب کردی در مرورگرت ذخیره شده و آمادهٔ ساخت است.
             </p>
             <div className="login-promise">
               <Icon name="shield" size={20} />
               <span>
-                انتخاب مدل با توست.<small>با اعتبار پلتفرم یا کلید شخصی خودت کار کن.</small>
+                کنترل کامل هزینه و مدل.<small>با اعتبار پلتفرم یا کلید API شخصی خودت بساز.</small>
               </span>
             </div>
           </div>
@@ -282,16 +430,17 @@ export default async function LandingPage({
         <div className="page-container">
           <div className="footer-main">
             <Brand />
-            <p>جایی برای ایده‌هایی که قرار است ساخته شوند.</p>
+            <p>استودیوی هوشمند تبدیل ایده به وب‌سایت و اپلیکیشن‌های آمادهٔ بازار.</p>
             <nav aria-label="پاورقی">
+              <a href="#solutions">الگوهای آماده</a>
               <Link href="/pricing">طرح‌ها و قیمت‌ها</Link>
               <Link href="/guides">راهنما</Link>
               <a href="#login">شروع ساخت</a>
             </nav>
           </div>
           <div className="footer-bottom">
-            <span>با فکر تو، با کمک هوش مصنوعی.</span>
-            <span dir="ltr">Idea2App AI — Make your next idea happen.</span>
+            <span>ساخته‌شده برای کارآفرینان، کسب‌وکارها و توسعه‌دهندگان فارسی‌زبان.</span>
+            <span dir="ltr">Idea2App AI — Build, Ship & Monetize.</span>
           </div>
         </div>
       </footer>

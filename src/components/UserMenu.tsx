@@ -14,11 +14,13 @@ export function UserMenu({
   email,
   avatarUrl,
   planName,
+  isAdmin = false,
 }: {
   displayName: string;
   email: string;
   avatarUrl: string | null;
   planName: string;
+  isAdmin?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -85,6 +87,18 @@ export function UserMenu({
               <Icon name="settings" size={16} />
               اتصال‌ها و کلیدها
             </Link>
+            {isAdmin && (
+              <>
+                <Link href="/admin/revenue" className="nav-link w-full" onClick={() => setOpen(false)}>
+                  <Icon name="activity" size={16} />
+                  درآمد و اقتصاد واحد
+                </Link>
+                <Link href="/admin/ai-pricing" className="nav-link w-full" onClick={() => setOpen(false)}>
+                  <Icon name="zap" size={16} />
+                  تعرفه مدل‌های AI
+                </Link>
+              </>
+            )}
             <form action="/api/auth/logout" method="post">
               <button type="submit" className="nav-link w-full text-danger-fg hover:!bg-danger-soft hover:!text-danger-fg">
                 <Icon name="logout" size={16} />

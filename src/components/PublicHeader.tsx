@@ -9,23 +9,29 @@ export function PublicHeader() {
       <a href="#main-content" className="skip-link">
         رفتن به محتوای اصلی
       </a>
-      <div className="page-container flex h-14 items-center gap-3">
+      <div className="page-container flex h-15 items-center gap-3">
         <Brand />
-        <nav aria-label="منوی اصلی" className="ms-6 hidden items-center gap-1 sm:flex">
+        <nav aria-label="منوی اصلی" className="ms-6 hidden items-center gap-1 md:flex">
+          <Link href="/#solutions" className="nav-link">
+            الگوهای درآمدزا
+          </Link>
           <Link href="/#how" className="nav-link">
-            چطور کار می‌کند؟
+            مراحل ساخت
           </Link>
           <Link href="/#team" className="nav-link">
-            تیم هوش مصنوعی
+            تیم ۶ ایجنت
           </Link>
           <Link href="/pricing" className="nav-link">
-            طرح‌ها
+            طرح‌ها و تعرفه
+          </Link>
+          <Link href="/#faq" className="nav-link">
+            سؤالات متداول
           </Link>
         </nav>
         <div className="ms-auto flex items-center gap-2">
           <ThemeToggle compact />
           <Link href="/#login" className="btn-primary btn-sm">
-            ورود / ثبت‌نام
+            شروع رایگان
           </Link>
         </div>
       </div>

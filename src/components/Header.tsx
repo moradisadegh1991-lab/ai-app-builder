@@ -1,3 +1,4 @@
+import { isPricingAdmin } from "@/lib/ai/admin-pricing";
 import { activePlan } from "@/lib/billing/subscription";
 import type { schema } from "@/lib/db";
 import { HeaderBar } from "./HeaderBar";
@@ -6,6 +7,15 @@ import { HeaderBar } from "./HeaderBar";
 export async function Header({ user }: { user: schema.User }) {
   const { plan } = await activePlan(user.id);
   const displayName = user.name ?? user.githubLogin ?? user.email.split("@")[0]!;
+  const isAdmin = isPricingAdmin(user.id);
 
-  return <HeaderBar displayName={displayName} email={user.email} avatarUrl={user.avatarUrl} planName={plan.name} />;
+  return (
+    <HeaderBar
+      displayName={displayName}
+      email={user.email}
+      avatarUrl={user.avatarUrl}
+      planName={plan.name}
+      isAdmin={isAdmin}
+    />
+  );
 }
