@@ -44,15 +44,17 @@ export function AdminUsersManager({ initialUsers }: { initialUsers: AdminUserRow
       const json = (await res.json()) as { error?: string; subscription?: { plan: PlanId; currentPeriodEnd: string | null } };
       if (!res.ok) throw new Error(json.error ?? "بروزرسانی اشتراک ناموفق بود.");
       setUsers((prev) =>
-        prev.map((u) =>
-          u.id === user.id
-            ? {
-                ...u,
-                plan: json.subscription?.plan ?? plan,
-                planExpiresAt: json.subscription?.currentPeriodEnd ?? null,
-              }
-            : u,
-        ),
+        prev.map((u) => {
+          if (u.id !== user.id) return u;
+          const nextPlan = json.subscription?.plan ?? plan;
+          return {
+            ...u,
+            plan: nextPlan,
+            windowLimit: PLANS[nextPlan].windowTokens,
+            weekLimit: PLANS[nextPlan].weeklyTokens,
+            planExpiresAt: json.subscription?.currentPeriodEnd ?? null,
+          };
+        }),
       );
       setNotice({
         ok: true,
@@ -118,7 +120,7 @@ export function AdminUsersManager({ initialUsers }: { initialUsers: AdminUserRow
               <tr className="border-b border-line text-muted">
                 <th className="pb-3 font-semibold">کاربر</th>
                 <th className="pb-3 font-semibold">پروژه‌ها</th>
-                <th className="pb-3 font-semibold">توکن مصرفی</th>
+                <th className="pb-3 font-semibold">سهمیه ۵ ساعته / هفتگی</th>
                 <th className="pb-3 font-semibold">پرداخت ریالی</th>
                 <th className="pb-3 font-semibold">طرح فعلی</th>
                 <th className="pb-3 font-semibold">تغییر طرح / تمدید</th>
@@ -137,7 +139,40 @@ export function AdminUsersManager({ initialUsers }: { initialUsers: AdminUserRow
                       </div>
                     </td>
                     <td className="py-3 font-semibold">{u.projectCount.toLocaleString("fa-IR")}</td>
-                    <td className="py-3">{u.totalTokens.toLocaleString("fa-IR")}</td>
+                    <td className="py-3">
+                      {(() => {
+                        const wPct = u.windowLimit > 0 ? Math.min(100, Math.round((u.windowTokensUsed / u.windowLimit) * 100)) : 0;
+                        const dPct = u.weekLimit > 0 ? Math.min(100, Math.round((u.weekTokensUsed / u.weekLimit) * 100)) : 0;
+                        return (
+                          <div className="min-w-40 space-y-1.5">
+                            <div>
+                              <div className="flex justify-between text-[10px] text-muted">
+                                <span>۵ ساعت: {u.windowTokensUsed.toLocaleString("fa-IR")}</span>
+                                <span>{wPct.toLocaleString("fa-IR")}٪</span>
+                              </div>
+                              <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-surface-3">
+                                <div
+                                  className={`h-full rounded-full ${wPct >= 85 ? "bg-danger" : wPct >= 65 ? "bg-warning" : "bg-primary"}`}
+                                  style={{ width: `${wPct}%` }}
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <div className="flex justify-between text-[10px] text-muted">
+                                <span>۷ روز: {u.weekTokensUsed.toLocaleString("fa-IR")}</span>
+                                <span>{dPct.toLocaleString("fa-IR")}٪</span>
+                              </div>
+                              <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-surface-3">
+                                <div
+                                  className={`h-full rounded-full ${dPct >= 85 ? "bg-danger" : dPct >= 65 ? "bg-warning" : "bg-success"}`}
+                                  style={{ width: `${dPct}%` }}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </td>
                     <td className="py-3 font-bold text-fg">{u.paidToman.toLocaleString("fa-IR")} تومان</td>
                     <td className="py-3">
                       <span className={`badge ${u.plan === "free" ? "" : "badge-brand"}`}>

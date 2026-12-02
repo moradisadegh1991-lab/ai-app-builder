@@ -2,16 +2,22 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import type { AdminUserRow } from "@/lib/admin/platform";
+import type { AgentModelsPayload } from "@/lib/ai/agent-models";
 import type { DeveloperOverview } from "@/lib/developer/dashboard";
+import { AdminUsersManager } from "@/components/admin/AdminUsersManager";
 import { ServiceHealthPanel } from "@/components/ServiceHealthPanel";
+import { UsageMeter } from "@/components/UsageMeter";
 import { Icon, type IconName } from "@/components/ui/Icon";
+import { AgentModelsManager } from "./AgentModelsManager";
 
-type TabId = "projects" | "runs" | "routing" | "diagnostics";
+type TabId = "projects" | "runs" | "routing" | "users" | "diagnostics";
 
 const TABS: { id: TabId; label: string; icon: IconName }[] = [
   { id: "projects", label: "پروژه‌ها و پایپ‌لاین", icon: "git-branch" },
   { id: "runs", label: "بازرس ایجنت‌ها و اجراها", icon: "activity" },
-  { id: "routing", label: "مسیریابی مدل‌ها و BYOK", icon: "zap" },
+  { id: "routing", label: "مدیریت مدل هر ایجنت (آروان)", icon: "zap" },
+  { id: "users", label: "کاربران و سهمیه‌ها", icon: "user" },
   { id: "diagnostics", label: "API، وب‌هوک و سلامت سیستم", icon: "terminal" },
 ];
 
@@ -39,7 +45,17 @@ const API_ENDPOINTS = [
   { method: "POST", path: "/api/agent/report", desc: "ارسال گزارش وضعیت استقرار و سلامت (Heartbeat) از سرور VPS" },
 ];
 
-export function DeveloperConsole({ initial }: { initial: DeveloperOverview }) {
+export function DeveloperConsole({
+  initial,
+  agentModels,
+  isAdmin = false,
+  initialUsers = null,
+}: {
+  initial: DeveloperOverview;
+  agentModels: AgentModelsPayload;
+  isAdmin?: boolean;
+  initialUsers?: AdminUserRow[] | null;
+}) {
   const [data, setData] = useState(initial);
   const [tab, setTab] = useState<TabId>("projects");
   const [runFilter, setRunFilter] = useState<"all" | "succeeded" | "failed" | "running">("all");
@@ -75,26 +91,46 @@ export function DeveloperConsole({ initial }: { initial: DeveloperOverview }) {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Header Banner */}
-      <div className="flex flex-col gap-4 rounded-3xl border border-primary-line bg-surface p-6 shadow-xs sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <span className="eyebrow">DEVELOPER STUDIO & AGENTIC INSPECTOR</span>
-          <h1 className="mt-1 text-2xl font-black tracking-tight text-fg sm:text-3xl">
-            پنل توسعه‌دهنده و مهندسی ایجنت‌ها
-          </h1>
-          <p className="mt-1.5 text-sm leading-7 text-muted">
-            پایش اجرای تیم ۶ ایجنت، وضعیت Build و استقرار پروژه‌ها، مسیریابی مدل‌های هوش مصنوعی و مستندات API.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className="btn-secondary btn-sm" onClick={() => void refresh()} disabled={refreshing}>
-            <Icon name="refresh" size={14} className={refreshing ? "animate-spin" : ""} />
-            {refreshing ? "در حال تازه‌سازی…" : "بروزرسانی زنده"}
-          </button>
-          <Link href="/settings#api-keys" className="btn-primary btn-sm">
-            <Icon name="key" size={14} />
-            مدیریت کلیدهای API
-          </Link>
+      {/* Modern Animated Developer Studio Header */}
+      <div className="ai-visual-frame relative p-6 sm:p-7">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/images/agent-network.jpg"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-30"
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-l from-[#0b1612]/95 via-[#0b1612]/80 to-[#0b1612]/60" />
+        <div className="ai-aurora-orb pointer-events-none absolute -top-12 end-12 size-44 rounded-full bg-emerald-400/20 blur-3xl" />
+
+        <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3 py-1 text-[11px] font-bold text-emerald-200">
+              <span className="ai-pulse-ring size-2 rounded-full bg-emerald-400" />
+              DEVELOPER STUDIO · AGENTIC AI CONTROL
+            </div>
+            <h1 className="mt-2.5 text-2xl font-black tracking-tight text-white sm:text-3xl">
+              پنل توسعه‌دهنده، مدیریت مدل ایجنت‌ها و سهمیه‌ها
+            </h1>
+            <p className="mt-1.5 text-sm leading-7 text-emerald-100/80">
+              تنظیم مدل اختصاصی هر ایجنت (آروان و چندمدله)، مدیریت کاربران و سهمیه توکن، پایش اجراها و ابزارهای API.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="ai-glass-pill inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition hover:border-emerald-300/60"
+              onClick={() => void refresh()}
+              disabled={refreshing}
+            >
+              <Icon name="refresh" size={14} className={refreshing ? "animate-spin" : ""} />
+              {refreshing ? "در حال تازه‌سازی…" : "بروزرسانی زنده"}
+            </button>
+            <Link href="/settings#api-keys" className="btn-primary btn-sm">
+              <Icon name="key" size={14} />
+              مدیریت کلیدهای API
+            </Link>
+          </div>
         </div>
       </div>
 
@@ -388,54 +424,55 @@ export function DeveloperConsole({ initial }: { initial: DeveloperOverview }) {
         </section>
       )}
 
-      {/* TAB 3: AI ROUTING & BYOK */}
+      {/* TAB 3: ARVAN & PER-AGENT MODEL MANAGEMENT + BYOK */}
       {tab === "routing" && (
-        <section className="grid gap-5 lg:grid-cols-2">
-          <div className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
-            <h2 className="text-base font-extrabold text-fg">وضعیت ارائه‌دهندگان هوش مصنوعی و مدل‌ها</h2>
+        <div className="flex flex-col gap-5">
+          <AgentModelsManager initial={agentModels} canEdit={isAdmin} />
+
+          <section className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
+            <h2 className="text-base font-extrabold text-fg">وضعیت ارائه‌دهندگان هوش مصنوعی و کلیدهای شخصی (BYOK)</h2>
             <p className="mt-1 text-xs text-muted">منبع کلید فعال (شخصی BYOK یا مرکزی پلتفرم) و مدل انتخابی هر سرویس</p>
-            <div className="mt-4 space-y-2.5">
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
               {data.providers.map((p) => (
-                <div key={p.id} className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 p-3.5">
+                <div key={p.id} className="flex flex-col justify-between gap-2 rounded-xl border border-line bg-surface-2 p-3.5">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-bold text-fg">{p.label}</span>
                       <span className={`badge ${p.available ? "badge-success" : "badge-danger"}`}>
                         {p.available ? "در دسترس" : "غیرفعال"}
                       </span>
                     </div>
-                    <div className="mt-1 font-mono text-[11px] text-muted" dir="ltr">
+                    <div className="mt-1.5 font-mono text-[11px] text-muted" dir="ltr">
                       {p.model}
                     </div>
                   </div>
-                  <span className="badge badge-brand">
+                  <span className="badge badge-brand self-start">
                     {p.source === "user" ? "کلید شخصی (BYOK)" : p.source === "platform" ? "کلید مرکزی" : "نیازمند کلید"}
                   </span>
                 </div>
               ))}
             </div>
-          </div>
+          </section>
+        </div>
+      )}
 
-          <div className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
-            <h2 className="text-base font-extrabold text-fg">ماتریس مسیریابی ۶ ایجنت تخصصی</h2>
-            <p className="mt-1 text-xs text-muted">تخصیص پیش‌فرض هر نقش تخصصی به ارائه‌دهندهٔ مدل برای بیشترین دقت</p>
-            <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
-              {data.agentRouting.map((item) => (
-                <div key={item.role} className="rounded-xl border border-line bg-surface-2 p-3">
-                  <div className="text-xs font-bold text-fg">{item.label}</div>
-                  <div className="mt-1 flex items-center justify-between text-[11px] text-muted">
-                    <span className="font-mono" dir="ltr">
-                      {item.role}
-                    </span>
-                    <span className="rounded bg-primary-soft px-2 py-0.5 font-mono font-semibold text-primary-soft-fg" dir="ltr">
-                      {item.defaultProvider}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
+      {/* TAB 4: USERS & QUOTAS MANAGEMENT */}
+      {tab === "users" && (
+        <div className="flex flex-col gap-5">
+          {isAdmin && initialUsers ? (
+            <AdminUsersManager initialUsers={initialUsers} />
+          ) : (
+            <section className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
+              <div className="mb-4">
+                <h2 className="text-base font-extrabold text-fg">سهمیه و مصرف حساب کاربری شما</h2>
+                <p className="mt-1 text-xs text-muted">
+                  وضعیت مصرف ۵ ساعته، هفتگی و سقف پروژه‌های حساب شما. (مدیریت کاربران کل پلتفرم تنها برای مدیران سیستم فعال است.)
+                </p>
+              </div>
+              <UsageMeter usage={data.usage} />
+            </section>
+          )}
+        </div>
       )}
 
       {/* TAB 4: API & DIAGNOSTICS */}

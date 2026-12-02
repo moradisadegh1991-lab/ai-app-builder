@@ -1,5 +1,6 @@
 import { desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { PLANS, WINDOW_HOURS } from "@/lib/billing/plans";
 import { db, schema } from "@/lib/db";
 import { HttpError } from "@/lib/http";
 import { queryRows } from "@/lib/workflows/sql";
@@ -13,6 +14,10 @@ export interface AdminUserRow {
   planExpiresAt: string | null;
   projectCount: number;
   totalTokens: number;
+  windowTokensUsed: number;
+  windowLimit: number;
+  weekTokensUsed: number;
+  weekLimit: number;
   paidToman: number;
   createdAt: string;
 }
@@ -60,6 +65,8 @@ export async function loadAdminUsers(search = "", limit = 100): Promise<AdminUse
     sub_end: string | Date | null;
     project_count: number | string;
     total_tokens: number | string;
+    window_tokens: number | string;
+    week_tokens: number | string;
     paid_toman: number | string;
     created_at: string | Date;
   }>(sql`
@@ -72,6 +79,8 @@ export async function loadAdminUsers(search = "", limit = 100): Promise<AdminUse
       case when s.current_period_end > now() then s.current_period_end else null end as sub_end,
       coalesce((select count(*) from projects p where p.user_id = u.id), 0)::int as project_count,
       coalesce((select sum(ur.input_tokens + ur.output_tokens) from usage_records ur where ur.user_id = u.id), 0)::bigint as total_tokens,
+      coalesce((select sum(ur.input_tokens + ur.output_tokens) from usage_records ur where ur.user_id = u.id and ur.used_platform_key = true and ur.created_at >= now() - make_interval(hours => ${WINDOW_HOURS})), 0)::bigint as window_tokens,
+      coalesce((select sum(ur.input_tokens + ur.output_tokens) from usage_records ur where ur.user_id = u.id and ur.used_platform_key = true and ur.created_at >= now() - interval '7 days'), 0)::bigint as week_tokens,
       coalesce((select sum(pay.amount) from payments pay where pay.user_id = u.id and pay.status = 'paid' and pay.currency = 'IRT'), 0)::bigint as paid_toman,
       u.created_at
     from users u
@@ -81,18 +90,26 @@ export async function loadAdminUsers(search = "", limit = 100): Promise<AdminUse
     limit ${safeLimit}
   `);
 
-  return rows.map((r) => ({
-    id: r.id,
-    email: r.email,
-    name: r.name,
-    githubLogin: r.github_login,
-    plan: r.sub_plan ?? "free",
-    planExpiresAt: r.sub_end ? new Date(r.sub_end).toISOString() : null,
-    projectCount: Number(r.project_count ?? 0),
-    totalTokens: Number(r.total_tokens ?? 0),
-    paidToman: Number(r.paid_toman ?? 0),
-    createdAt: new Date(r.created_at).toISOString(),
-  }));
+  return rows.map((r) => {
+    const planId: schema.PlanId = r.sub_plan ?? "free";
+    const planDef = PLANS[planId];
+    return {
+      id: r.id,
+      email: r.email,
+      name: r.name,
+      githubLogin: r.github_login,
+      plan: planId,
+      planExpiresAt: r.sub_end ? new Date(r.sub_end).toISOString() : null,
+      projectCount: Number(r.project_count ?? 0),
+      totalTokens: Number(r.total_tokens ?? 0),
+      windowTokensUsed: Number(r.window_tokens ?? 0),
+      windowLimit: planDef.windowTokens,
+      weekTokensUsed: Number(r.week_tokens ?? 0),
+      weekLimit: planDef.weeklyTokens,
+      paidToman: Number(r.paid_toman ?? 0),
+      createdAt: new Date(r.created_at).toISOString(),
+    };
+  });
 }
 
 export async function setUserSubscriptionPlan(input: z.infer<typeof adminPlanUpdateSchema>) {

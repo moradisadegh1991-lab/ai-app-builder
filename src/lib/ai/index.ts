@@ -10,7 +10,8 @@ import { CompletionTruncatedError } from "./errors";
 import { estimateToman } from "./cost-estimate";
 import { isLiaraGateway, liaraCatalogPrice, parseConfiguredModelPrice } from "./liara-pricing";
 import { configuredLiaraPrice } from "./admin-pricing";
-import { arvanDefaultModel, arvanDefaultModels, arvanReferenceRate } from "./arvan-reference";
+import { resolveRoleModelOverride } from "./agent-models";
+import { arvanDefaultModel, arvanReferenceRate } from "./arvan-reference";
 import { AI_PROVIDERS, AI_PROVIDER_LABELS, type AiProviderId, type CompletionImage } from "./types";
 import { reserveUsage, settleUsage, tokenReservation, releaseUsage } from "../workflows/budgets";
 import type { AgentRole } from "../agents/contracts";
@@ -185,11 +186,10 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
   if (key.usedPlatformKey) await assertWithinPlan(options.userId);
   if (options.role) {
     const { plan } = await activePlan(options.userId);
-    const suffix = key.usedPlatformKey && plan.modelTier === "economy" ? "ECONOMY_MODEL" : "MODEL";
-    const model = key.usedPlatformKey && key.gatewayBaseUrl && arvanEnabled()
-      ? (process.env[`ARVAN_AGENT_${options.role.toUpperCase()}_${suffix}`] ?? arvanDefaultModels[options.role])
-      : process.env[`AGENT_${options.role.toUpperCase()}_${suffix}`];
-    if (key.usedPlatformKey && key.gatewayBaseUrl && arvanEnabled() && !model)
+    const economy = key.usedPlatformKey && plan.modelTier === "economy";
+    const useArvan = Boolean(key.usedPlatformKey && key.gatewayBaseUrl && arvanEnabled());
+    const model = resolveRoleModelOverride(options.role, { arvanEnabled: useArvan, economy });
+    if (useArvan && !model)
       throw new HttpError(503, "مدل این نقش در درگاه آروان هنوز تنظیم نشده است.");
     if (model) key.model = key.gatewayBaseUrl ? gatewayModel(options.provider, model) : model;
   }

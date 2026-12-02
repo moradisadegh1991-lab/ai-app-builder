@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adminPlanUpdateSchema } from "@/lib/admin/platform";
+import { agentModelOverridesSchema, listAgentModelConfigs } from "@/lib/ai/agent-models";
 
 const h = vi.hoisted(() => ({
   user: vi.fn(),
@@ -8,15 +9,24 @@ const h = vi.hoisted(() => ({
   loadWorkflows: vi.fn(),
   cancelWorkflow: vi.fn(),
   loadDev: vi.fn(),
+  saveAgentModels: vi.fn(),
 }));
 
 vi.mock("@/lib/session", () => ({ requireApiUser: h.user }));
 vi.mock("@/lib/ai/admin-pricing", async () => {
   const { HttpError } = await import("@/lib/http");
   return {
+    isPricingAdmin: (id: string) => id === "admin-1",
     requirePricingAdmin: (id: string) => {
       if (id !== "admin-1") throw new HttpError(403, "Forbidden");
     },
+  };
+});
+vi.mock("@/lib/ai/agent-models", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/ai/agent-models")>();
+  return {
+    ...actual,
+    saveAgentModelOverrides: h.saveAgentModels,
   };
 });
 vi.mock("@/lib/admin/platform", async (importOriginal) => {
@@ -36,6 +46,7 @@ vi.mock("@/lib/developer/dashboard", () => ({
 import { GET as getAdminUsers, PATCH as patchAdminUsers } from "../src/app/api/admin/users/route";
 import { GET as getAdminWorkflows, DELETE as deleteAdminWorkflow } from "../src/app/api/admin/workflows/route";
 import { GET as getDeveloperOverview } from "../src/app/api/developer/overview/route";
+import { GET as getAgentModels, PUT as putAgentModels } from "../src/app/api/developer/agent-models/route";
 
 describe("admin & developer platform routes", () => {
   beforeEach(() => {
@@ -124,5 +135,40 @@ describe("admin & developer platform routes", () => {
     const res = await getDeveloperOverview();
     expect(res.status).toBe(200);
     expect(h.loadDev).toHaveBeenCalledWith("dev-user-42");
+  });
+
+  it("exposes Arvan per-agent model config and restricts updates to admins", async () => {
+    expect(() => agentModelOverridesSchema.parse({ overrides: { architect: "Gemini-2.5-Pro", frontend: "Kimi-K2.6" } })).not.toThrow();
+    expect(() => agentModelOverridesSchema.parse({ overrides: { architect: "bad<script>" } })).toThrow();
+
+    const cfg = listAgentModelConfigs();
+    expect(cfg.roles).toHaveLength(6);
+    expect(cfg.catalog.length).toBeGreaterThan(50);
+
+    h.user.mockResolvedValue({ id: "regular-dev" });
+    const getRes = await getAgentModels();
+    expect(getRes.status).toBe(200);
+    const getJson = (await getRes.json()) as { canEdit: boolean };
+    expect(getJson.canEdit).toBe(false);
+
+    const deniedPut = await putAgentModels(
+      new Request("http://localhost/api/developer/agent-models", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ overrides: { architect: "Gemini-2.5-Pro" } }),
+      }),
+    );
+    expect(deniedPut.status).toBe(403);
+
+    h.user.mockResolvedValue({ id: "admin-1" });
+    const okPut = await putAgentModels(
+      new Request("http://localhost/api/developer/agent-models", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ overrides: { architect: "Gemini-2.5-Pro", frontend: "Kimi-K2.6" } }),
+      }),
+    );
+    expect(okPut.status).toBe(200);
+    expect(h.saveAgentModels).toHaveBeenCalledWith({ architect: "Gemini-2.5-Pro", frontend: "Kimi-K2.6" });
   });
 });

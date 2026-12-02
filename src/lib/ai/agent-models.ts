@@ -1,0 +1,162 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { z } from "zod";
+import { AGENT_LABELS, AGENT_ROLES, type AgentRole } from "@/lib/agents/contracts";
+import { arvanDefaultModels, arvanReference, estimateReferencePrice } from "./arvan-reference";
+
+const MODEL_ID_REGEX = /^[a-zA-Z0-9._/: -]{1,160}$/;
+
+export const agentModelOverridesSchema = z.object({
+  overrides: z.partialRecord(
+    z.enum(AGENT_ROLES),
+    z.string().trim().regex(MODEL_ID_REGEX, "شناسه مدل نامعتبر است.").nullable(),
+  ),
+});
+
+export type AgentModelOverrides = Partial<Record<AgentRole, string>>;
+
+const DATA_DIR = path.join(process.cwd(), ".data");
+const OVERRIDES_FILE = path.join(DATA_DIR, "agent-models.json");
+
+let memoryCache: AgentModelOverrides | null = null;
+
+function readOverridesFromDisk(): AgentModelOverrides {
+  if (memoryCache) return memoryCache;
+  try {
+    if (!existsSync(OVERRIDES_FILE)) {
+      memoryCache = {};
+      return memoryCache;
+    }
+    const raw = JSON.parse(readFileSync(OVERRIDES_FILE, "utf8")) as unknown;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      memoryCache = {};
+      return memoryCache;
+    }
+    const clean: AgentModelOverrides = {};
+    for (const role of AGENT_ROLES) {
+      const val = (raw as Record<string, unknown>)[role];
+      if (typeof val === "string" && MODEL_ID_REGEX.test(val.trim())) {
+        clean[role] = val.trim();
+      }
+    }
+    memoryCache = clean;
+    return memoryCache;
+  } catch {
+    memoryCache = {};
+    return memoryCache;
+  }
+}
+
+export function clearAgentModelCache() {
+  memoryCache = null;
+}
+
+export function getAgentModelOverrides(): AgentModelOverrides {
+  return { ...readOverridesFromDisk() };
+}
+
+export function saveAgentModelOverrides(input: Partial<Record<AgentRole, string | null>>): AgentModelOverrides {
+  const parsed = agentModelOverridesSchema.parse({ overrides: input });
+  const current = readOverridesFromDisk();
+  const next: AgentModelOverrides = { ...current };
+
+  for (const role of AGENT_ROLES) {
+    if (role in parsed.overrides) {
+      const val = parsed.overrides[role];
+      if (!val) delete next[role];
+      else next[role] = val.trim();
+    }
+  }
+
+  memoryCache = next;
+  try {
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(OVERRIDES_FILE, JSON.stringify(next, null, 2), "utf8");
+  } catch {
+    // In read-only serverless environments, keep in-memory override without crashing.
+  }
+  return { ...next };
+}
+
+/**
+ * Resolves the configured model for a specific agent role, prioritizing:
+ * 1) Saved Developer/Admin override
+ * 2) Environment variable (ARVAN_AGENT_<ROLE>_... or AGENT_<ROLE>_...)
+ * 3) Default Arvan role model (when Arvan gateway is enabled)
+ */
+export function resolveRoleModelOverride(
+  role: AgentRole,
+  opts: { arvanEnabled: boolean; economy: boolean },
+): string | undefined {
+  const saved = readOverridesFromDisk()[role];
+  if (saved) return saved;
+  const suffix = opts.economy ? "ECONOMY_MODEL" : "MODEL";
+  if (opts.arvanEnabled) {
+    return process.env[`ARVAN_AGENT_${role.toUpperCase()}_${suffix}`] ?? arvanDefaultModels[role];
+  }
+  return process.env[`AGENT_${role.toUpperCase()}_${suffix}`];
+}
+
+function lookupCatalogEstimate(modelId: string): number | null {
+  // Try exact match or hyphen-to-space normalized match against Arvan reference catalog.
+  const exact = estimateReferencePrice(modelId, 10_000, 3_000);
+  if (exact !== null) return exact;
+  const spaced = modelId.replace(/-/g, " ");
+  return estimateReferencePrice(spaced, 10_000, 3_000);
+}
+
+export interface AgentModelConfigItem {
+  role: AgentRole;
+  label: string;
+  activeModel: string;
+  defaultArvanModel: string;
+  overrideModel: string | null;
+  source: "override" | "env" | "default";
+  estimatedStepCostToman: number | null;
+}
+
+export interface AgentModelsPayload {
+  arvanEnabled: boolean;
+  retrievedAt: string;
+  arvanSourceUrl: string;
+  roles: AgentModelConfigItem[];
+  catalog: typeof arvanReference.models;
+}
+
+export function listAgentModelConfigs(): AgentModelsPayload {
+  const arvanEnabled = process.env.AI_GATEWAY_KIND === "arvan";
+  const overrides = readOverridesFromDisk();
+
+  const roles: AgentModelConfigItem[] = AGENT_ROLES.map((role) => {
+    const overrideModel = overrides[role] ?? null;
+    const envModel = arvanEnabled
+      ? process.env[`ARVAN_AGENT_${role.toUpperCase()}_MODEL`]
+      : process.env[`AGENT_${role.toUpperCase()}_MODEL`];
+    const defaultArvanModel = arvanDefaultModels[role];
+
+    const activeModel = overrideModel ?? envModel ?? defaultArvanModel;
+    const source: AgentModelConfigItem["source"] = overrideModel
+      ? "override"
+      : envModel
+        ? "env"
+        : "default";
+
+    return {
+      role,
+      label: AGENT_LABELS[role],
+      activeModel,
+      defaultArvanModel,
+      overrideModel,
+      source,
+      estimatedStepCostToman: lookupCatalogEstimate(activeModel),
+    };
+  });
+
+  return {
+    arvanEnabled,
+    retrievedAt: arvanReference.retrievedAt,
+    arvanSourceUrl: arvanReference.source,
+    roles,
+    catalog: arvanReference.models,
+  };
+}

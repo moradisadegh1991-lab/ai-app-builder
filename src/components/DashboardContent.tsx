@@ -98,24 +98,41 @@ export function DashboardContent({
         </div>
       )}
 
-      {/* Welcome Hero */}
-      <div className="dashboard-welcome">
-        <div>
-          <span className="eyebrow">استودیوی هوشمند ساخت محصول</span>
-          <h1 className="page-title">سلام {displayName}، امروز چه محصولی می‌سازی؟</h1>
-          <p className="page-subtitle">
-            از الگوهای تجاری آماده استفاده کن یا ایدهٔ تازه‌ات را به تیم ۶ ایجنت هوش مصنوعی بسپار.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
-          <a href="#new-project" className="btn-primary">
-            <Icon name="plus" size={16} />
-            ساخت پروژهٔ جدید
-          </a>
-          <Link href="/pricing" className="btn-secondary">
-            <Icon name="sparkles" size={15} />
-            مشاهده طرح‌ها
-          </Link>
+      {/* Modern Animated Studio Welcome Hero */}
+      <div className="ai-visual-frame relative p-6 sm:p-8">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/images/hero-studio.jpg"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-30"
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-l from-[#0b1612]/95 via-[#0b1612]/80 to-[#0b1612]/55" />
+        <div className="ai-aurora-orb pointer-events-none absolute -top-12 end-12 size-48 rounded-full bg-emerald-400/20 blur-3xl" />
+
+        <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3 py-1 text-[11px] font-bold text-emerald-200">
+              <span className="ai-pulse-ring size-2 rounded-full bg-emerald-400" />
+              استودیوی هوشمند ساخت محصول · تیم ۶ ایجنت آماده
+            </div>
+            <h1 className="mt-3 text-2xl font-black tracking-tight text-white sm:text-3xl">
+              سلام {displayName}، امروز چه محصولی می‌سازی؟
+            </h1>
+            <p className="mt-1.5 max-w-2xl text-sm leading-7 text-emerald-100/80">
+              از الگوهای تجاری آماده استفاده کن یا ایدهٔ تازه‌ات را برای ساخت وب‌سایت، وب‌اپلیکیشن یا اپ اندروید به تیم هوش مصنوعی بسپار.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+            <a href="#new-project" className="btn-primary">
+              <Icon name="plus" size={16} />
+              ساخت پروژهٔ جدید
+            </a>
+            <Link href="/developer" className="ai-glass-pill inline-flex min-h-10 items-center gap-2 rounded-xl px-4 text-xs font-bold transition hover:border-emerald-300/60">
+              <Icon name="terminal" size={15} className="text-emerald-300" />
+              پنل توسعه‌دهنده
+            </Link>
+          </div>
         </div>
       </div>
 

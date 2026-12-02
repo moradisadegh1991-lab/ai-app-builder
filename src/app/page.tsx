@@ -136,6 +136,46 @@ export default async function LandingPage({
           </div>
         </section>
 
+        {/* Visual AI Studio Showcase */}
+        <section className="page-container mb-8" aria-label="نمای بصری استودیوی هوشمند">
+          <div className="ai-visual-frame group">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/hero-studio.jpg"
+              alt="محیط استودیوی هوشمند ساخت وب‌سایت، وب‌اپلیکیشن و اپلیکیشن موبایل با هوش مصنوعی"
+              className="aspect-[21/9] w-full object-cover opacity-90 sm:aspect-[24/9]"
+            />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b1612] via-[#0b1612]/35 to-transparent" />
+            <div className="ai-aurora-orb pointer-events-none absolute -top-16 end-10 size-56 rounded-full bg-emerald-400/20 blur-3xl" />
+
+            <div className="ai-glass-pill ai-float absolute start-4 top-4 hidden items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-bold sm:inline-flex">
+              <span className="ai-pulse-ring size-2 rounded-full bg-emerald-400" />
+              <span>موتور ایجنتیک زنده · ۶ متخصص همزمان</span>
+            </div>
+
+            <div className="ai-glass-pill ai-float-slow absolute end-4 top-4 hidden items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold md:inline-flex">
+              <Icon name="smartphone" size={14} className="text-emerald-300" />
+              <span>وب‌سایت + وب‌اپلیکیشن + Android APK</span>
+            </div>
+
+            <div className="absolute inset-x-0 bottom-0 flex flex-col gap-2 p-5 sm:flex-row sm:items-end sm:justify-between sm:p-7">
+              <div className="max-w-xl">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-emerald-300">
+                  <Icon name="sparkles" size={13} />
+                  طراحی هوشمند، پیش‌نمایش آنی، تحویل آماده بازار
+                </span>
+                <p className="mt-1 text-base font-black text-white sm:text-xl">
+                  از یک جمله فارسی تا محصول کامل و قابل انتشار در چند دقیقه
+                </p>
+              </div>
+              <a href="#login" className="btn-primary btn-sm self-start sm:self-auto">
+                تجربه رایگان استودیو
+                <Icon name="arrow-left" size={14} />
+              </a>
+            </div>
+          </div>
+        </section>
+
         {/* Interactive Multi-Product Showcase */}
         <section className="page-container showcase-section" aria-label="نمونهٔ فضای کاری">
           <ProductPreview />
@@ -301,6 +341,34 @@ export default async function LandingPage({
                 معماری، طراحی، کدنویسی، تست و رفع خطا را مرحله‌به‌مرحله انجام می‌دهند.
               </p>
             </div>
+            {/* Animated 6-Agent Constellation Visual */}
+            <div className="ai-visual-frame mb-8">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/agent-network.jpg"
+                alt="شبکه هماهنگ ۶ ایجنت متخصص هوش مصنوعی برای معماری، طراحی، کدنویسی و تست"
+                className="aspect-[21/8] w-full object-cover opacity-90"
+              />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b1612] via-[#0b1612]/25 to-transparent" />
+              <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center justify-between gap-3 p-4 sm:p-6">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-white">
+                  <span className="ai-glass-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1">
+                    <span className="ai-pulse-ring size-2 rounded-full bg-emerald-400" />
+                    معمار محصول
+                  </span>
+                  <span className="text-emerald-300">←</span>
+                  <span className="ai-glass-pill rounded-full px-3 py-1">طراح UI/UX</span>
+                  <span className="text-emerald-300">←</span>
+                  <span className="ai-glass-pill rounded-full px-3 py-1">فرانت‌اند و بک‌اند موازی</span>
+                  <span className="text-emerald-300">←</span>
+                  <span className="ai-glass-pill rounded-full px-3 py-1">ارزیاب کیفیت و رفع خطا</span>
+                </div>
+                <span className="text-[11px] font-semibold text-emerald-200/90">
+                  هماهنگی خودکار با مدل‌های اختصاصی برای هر نقش
+                </span>
+              </div>
+            </div>
+
             <div className="specialist-grid">
               {SPECIALISTS.map((agent) => (
                 <article key={agent.name} className="specialist-card">
@@ -318,33 +386,43 @@ export default async function LandingPage({
           </div>
         </section>
 
-        {/* Ownership + Pricing Bridge */}
-        <section className="ownership-section page-container">
-          <div className="ownership-mark" aria-hidden="true">
-            <Icon name="git-branch" size={38} />
-            <span className="ownership-orbit orbit-one" />
-            <span className="ownership-orbit orbit-two" />
-          </div>
-          <div>
-            <span className="eyebrow">مالکیت کامل و اقتصاد شفاف</span>
-            <h2>
-              ایده مال توست.
-              <br />
-              کد و درآمدش هم همین‌طور.
-            </h2>
-            <p>
-              با طرح رایگان شروع کن و هر زمان به مدل‌های پرچم‌دار و ظرفیت بالاتر برای پروژه‌های تجاری نیاز داشتی، بدون
-              تمدید خودکار اشتراک خود را ارتقا بده.
-            </p>
-            <div className="mt-6 flex flex-wrap items-center gap-4">
-              <Link href="/pricing" className="btn-primary">
-                مشاهده طرح‌ها و تعرفه‌ها
-                <Icon name="arrow-left" size={16} />
-              </Link>
-              <Link href="/guides" className="text-link">
-                راهنمای گام‌به‌گام ساخت و انتشار
-                <Icon name="arrow-left" size={16} />
-              </Link>
+        {/* Ownership + Multi-Device Showcase */}
+        <section className="page-container py-14">
+          <div className="grid items-center gap-8 rounded-3xl border border-primary-line bg-surface p-6 shadow-card lg:grid-cols-2 lg:p-10">
+            <div>
+              <span className="eyebrow">مالکیت کامل و خروجی چندپلتفرمی</span>
+              <h2 className="mt-2 text-2xl font-black leading-tight text-fg sm:text-3xl">
+                ایده مال توست.
+                <br />
+                کد، زیرساخت و درآمدش هم همین‌طور.
+              </h2>
+              <p className="mt-3 text-sm leading-7 text-fg-2">
+                محصول ساخته‌شده روی وب، تبلت و گوشی اندروید (APK) آماده اجراست. با طرح رایگان شروع کن و هر زمان به
+                مدل‌های پرچم‌دار و ظرفیت بالاتر برای پروژه‌های تجاری نیاز داشتی، بدون تمدید خودکار اشتراک خود را ارتقا بده.
+              </p>
+              <div className="mt-6 flex flex-wrap items-center gap-4">
+                <Link href="/pricing" className="btn-primary">
+                  مشاهده طرح‌ها و تعرفه‌ها
+                  <Icon name="arrow-left" size={16} />
+                </Link>
+                <Link href="/guides" className="text-link">
+                  راهنمای گام‌به‌گام ساخت و انتشار
+                  <Icon name="arrow-left" size={16} />
+                </Link>
+              </div>
+            </div>
+
+            <div className="ai-visual-frame">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/multi-device-studio.jpg"
+                alt="نمایش خروجی همزمان وب‌سایت، وب‌اپلیکیشن و اپلیکیشن اندروید روی لپ‌تاپ، تبلت و موبایل"
+                className="aspect-video w-full object-cover"
+              />
+              <div className="ai-glass-pill ai-float absolute bottom-3 start-3 inline-flex items-center gap-2 rounded-full px-3 py-1 text-[11px] font-bold">
+                <Icon name="git-branch" size={13} className="text-emerald-300" />
+                <span>سورس‌کد ۱۰۰٪ در مخزن خصوصی GitHub شما</span>
+              </div>
             </div>
           </div>
         </section>
