@@ -56,6 +56,45 @@ export async function enqueueWorkflow(user: schema.User, project: schema.Project
   return runs[0].id;
 }
 
+/**
+ * Re-queues the latest failed workflow run in place so completed `agent_tasks`
+ * checkpoints replay without duplicate model calls, reservations, or costs.
+ */
+export async function resumeWorkflow(user: schema.User, project: schema.Project) {
+  const isDev = isDeveloperEmail(user.email);
+  if (!isDev) {
+    await enforce("workflow", user.id, 20, 3600, "درخواست ساخت با تیم هوش مصنوعی");
+  }
+  const runs = await queryRows<{ id: string }>(sql`
+    with project as (
+      select * from projects where id = ${project.id} and user_id = ${user.id} for update
+    ), latest as (
+      select r.id, r.project_id from workflow_runs r
+      join project p on p.id = r.project_id
+      where r.project_id = p.id and r.user_id = p.user_id
+        and not exists (select 1 from workflow_runs a where a.project_id = p.id and a.status in ('queued','running'))
+      order by r.created_at desc limit 1
+    ), target as (
+      select r.id, r.project_id from workflow_runs r
+      join latest l on l.id = r.id
+      join project p on p.id = r.project_id
+      where r.status = 'failed'
+        and r.base_generation_id is not distinct from p.current_generation_id
+    ), resumed as (
+      update workflow_runs
+      set status='queued', attempts=0, error=null, owner_token=null, lease_expires_at=null, finished_at=null, updated_at=now()
+      where id in (select id from target)
+      returning id, project_id
+    )
+    update projects set updated_at=now(), last_error=null
+    where id in (select project_id from resumed)
+    returning (select id from resumed) as id`);
+  if (!runs[0]?.id) {
+    throw new HttpError(409, "اجرای ناموفقی برای ادامه از نقطه ذخیره پیدا نشد یا عملیات در صف است؛ صفحه را تازه کنید.");
+  }
+  return runs[0].id;
+}
+
 /** SKIP LOCKED supports several workers; owner tokens fence out a worker whose lease expired. */
 export async function claimRun(runId?: string): Promise<ClaimedRun | null> {
   const token = randomUUID();

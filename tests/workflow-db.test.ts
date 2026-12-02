@@ -5,8 +5,9 @@ import { sql } from "drizzle-orm";
 import { readdirSync, readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import * as schema from "../src/lib/db/schema";
-import { enqueueWorkflow, claimRun, taskStore, renewLease, workflowView } from "../src/lib/workflows/queue";
+import { enqueueWorkflow, resumeWorkflow, claimRun, taskStore, renewLease, workflowView } from "../src/lib/workflows/queue";
 import { reserveUsage, settleUsage } from "../src/lib/workflows/budgets";
+import { usageSummary } from "../src/lib/billing/subscription";
 import { workOne } from "../src/lib/workflows/worker";
 import { appSpecSchema } from "../src/lib/spec";
 import { approveSpec } from "../src/lib/pipeline";
@@ -434,6 +435,171 @@ describe("developer quota exemption and platform-key accounting", () => {
     } finally {
       delete cfg.userRoles["max-subscriber@example.com"];
     }
+  });
+
+  it("isolates developer unpriced exempt calls so Free (0% usage) and Max (~10% usage) accounts complete Spec", async () => {
+    const realisticLimits = {
+      platform_day: 2_000_000,
+      platform_month: 20_000_000,
+      user_day: 500_000,
+      user_month: 5_000_000,
+      project_day: 500_000,
+      project_month: 5_000_000,
+      run: 250_000,
+    };
+    vi.stubEnv("AI_TOMAN_LIMITS_JSON", JSON.stringify({ common: realisticLimits, free: realisticLimits }));
+
+    // 1. Developer makes an unpriced platform call (e.g. vision / unpriced model -> reserved_toman = NULL).
+    const [dev] = await database.insert(schema.users).values({ email: PRIMARY_DEVELOPER_EMAIL }).returning();
+    const [devProj] = await database
+      .insert(schema.projects)
+      .values({ userId: dev!.id, name: "DevVision", slug: "dev-vision", idea: "Vision", aiProvider: "openai" })
+      .returning();
+    const devRes = await reserveUsage(dev!.id, undefined, 10_000, true, { projectId: devProj!.id, amount: 0 });
+    await settleUsage(devRes, {
+      projectId: devProj!.id,
+      provider: "arvan",
+      model: "Gemini-2.5-Pro",
+      purpose: "spec",
+      inputTokens: 2000,
+      outputTokens: 1000,
+      estimatedCostToman: null,
+    });
+
+    // 2. Free account with 0% usage runs Spec end-to-end.
+    const freeRunId = await enqueueWorkflow(user!, project!, input);
+    h.agents.mockImplementationOnce(async ({ runId, userId, project: proj, store }) => {
+      const out = await store.step("requirements", "architect", { idea: proj.idea }, async () => {
+        const resId = await reserveUsage(userId, runId, 16_000, true, { projectId: proj.id, amount: 64_000 });
+        await settleUsage(resId, {
+          projectId: proj.id,
+          provider: "arvan",
+          model: "Gemini-2.5-Pro",
+          purpose: "spec",
+          inputTokens: 2500,
+          outputTokens: 1500,
+          runId,
+          role: "architect",
+          estimatedCostToman: 5800,
+        });
+        return { spec };
+      });
+      return out;
+    });
+    expect(await workOne(undefined, { runId: freeRunId })).toBe(true);
+    expect((await workflowView(project!.id))?.status).toBe("succeeded");
+
+    // 3. Max account with ~10% weekly usage (500k of 5M) runs Spec end-to-end.
+    const [maxUser] = await database.insert(schema.users).values({ email: "max-spec@example.com" }).returning();
+    const [maxProj] = await database
+      .insert(schema.projects)
+      .values({ userId: maxUser!.id, name: "MaxSpec", slug: "max-spec", idea: "Max app", aiProvider: "openai" })
+      .returning();
+    await database.insert(schema.subscriptions).values({
+      userId: maxUser!.id,
+      plan: "max",
+      currentPeriodEnd: new Date(Date.now() + 30 * 86400_000),
+    });
+    const priorRes = await reserveUsage(maxUser!.id, undefined, 500_000, true, { projectId: maxProj!.id, amount: 50_000 });
+    await settleUsage(priorRes, {
+      projectId: maxProj!.id,
+      provider: "arvan",
+      model: "Gemini-2.5-Pro",
+      purpose: "code",
+      inputTokens: 400_000,
+      outputTokens: 100_000,
+      estimatedCostToman: 50_000,
+    });
+    const maxRunId = await enqueueWorkflow(maxUser!, maxProj!, input);
+    h.agents.mockImplementationOnce(async ({ runId, userId, project: proj, store }) => {
+      const out = await store.step("requirements", "architect", { idea: proj.idea }, async () => {
+        const resId = await reserveUsage(userId, runId, 16_000, true, { projectId: proj.id, amount: 64_000 });
+        await settleUsage(resId, {
+          projectId: proj.id,
+          provider: "arvan",
+          model: "Gemini-2.5-Pro",
+          purpose: "spec",
+          inputTokens: 2500,
+          outputTokens: 1500,
+          runId,
+          role: "architect",
+          estimatedCostToman: 5800,
+        });
+        return { spec };
+      });
+      return out;
+    });
+    expect(await workOne(undefined, { runId: maxRunId })).toBe(true);
+    expect((await workflowView(maxProj!.id))?.status).toBe("succeeded");
+  });
+
+  it("aligns UI usageSummary limits with reserveUsage when bonus/override tokens are configured", async () => {
+    const ceilings = { platform_day: 1_000_000, platform_month: 1_000_000, user_day: 1_000_000, user_month: 1_000_000, project_day: 1_000_000, project_month: 1_000_000, run: 1_000_000 };
+    vi.stubEnv("AI_TOMAN_LIMITS_JSON", JSON.stringify({ common: ceilings, free: ceilings }));
+    const cfg = getPlatformConfig();
+    cfg.userQuotas[user!.id] = { bonusTokens: 50_000 };
+    try {
+      const summary = await usageSummary(user!.id);
+      expect(summary.window.limit).toBe(150_000);
+      // 120,000 exceeds base free 100,000 but fits inside the 150,000 effective limit shown in UI.
+      await expect(reserveUsage(user!.id, undefined, 120_000, true, { projectId: project!.id, amount: 100 })).resolves.toBeTypeOf("string");
+      // 35,000 more (155,000 total) must still be rejected cleanly with 429.
+      await expect(reserveUsage(user!.id, undefined, 35_000, true, { projectId: project!.id, amount: 100 })).rejects.toMatchObject({ status: 429 });
+    } finally {
+      delete cfg.userQuotas[user!.id];
+    }
+  });
+
+  it("resumes a failed workflow in place, preserves completed checkpoints, and prevents duplicate reservations", async () => {
+    const ceilings = { platform_day: 1_000_000, platform_month: 1_000_000, user_day: 1_000_000, user_month: 1_000_000, project_day: 1_000_000, project_month: 1_000_000, run: 1_000_000 };
+    vi.stubEnv("AI_TOMAN_LIMITS_JSON", JSON.stringify({ common: ceilings, free: ceilings }));
+
+    const runId = await enqueueWorkflow(user!, project!, input);
+    let step1Calls = 0;
+    let step2Calls = 0;
+    h.agents.mockImplementationOnce(async ({ runId: rid, userId, project: proj, store }) => {
+      await store.step("analysis", "architect", { step: 1 }, async () => {
+        step1Calls++;
+        const r = await reserveUsage(userId, rid, 5000, true, { projectId: proj.id, amount: 1000 });
+        await settleUsage(r, { projectId: proj.id, provider: "arvan", model: "Gemini-2.5-Pro", purpose: "spec", inputTokens: 1000, outputTokens: 500, runId: rid, role: "architect", estimatedCostToman: 1000 });
+        return { ok: true };
+      });
+      await store.step("requirements", "architect", { step: 2 }, async () => {
+        step2Calls++;
+        throw new Error("بودجهٔ باقی‌مانده کافی نیست یا مصرف قبلی نیاز به بررسی دارد.");
+      });
+      return { spec };
+    });
+
+    expect(await workOne(undefined, { runId })).toBe(true);
+    expect((await workflowView(project!.id))?.status).toBe("failed");
+    expect(step1Calls).toBe(1);
+    expect(step2Calls).toBe(1);
+
+    // Resume in place: must return the SAME runId and reject a duplicate concurrent resume with 409.
+    const resumedId = await resumeWorkflow(user!, project!);
+    expect(resumedId).toBe(runId);
+    await expect(resumeWorkflow(user!, project!)).rejects.toMatchObject({ status: 409 });
+
+    h.agents.mockImplementationOnce(async ({ runId: rid, userId, project: proj, store }) => {
+      await store.step("analysis", "architect", { step: 1 }, async () => {
+        step1Calls++;
+        throw new Error("completed checkpoint must not re-run");
+      });
+      return store.step("requirements", "architect", { step: 2 }, async () => {
+        step2Calls++;
+        const r = await reserveUsage(userId, rid, 5000, true, { projectId: proj.id, amount: 1000 });
+        await settleUsage(r, { projectId: proj.id, provider: "arvan", model: "Gemini-2.5-Pro", purpose: "spec", inputTokens: 1000, outputTokens: 500, runId: rid, role: "architect", estimatedCostToman: 1000 });
+        return { spec };
+      });
+    });
+
+    expect(await workOne(undefined, { runId })).toBe(true);
+    expect((await workflowView(project!.id))?.status).toBe("succeeded");
+    expect(step1Calls).toBe(1);
+    expect(step2Calls).toBe(2);
+    // Exactly 2 reservations total (one for step 1, one for the successful step 2 retry — zero duplicate for step 1).
+    expect(await database.select().from(schema.usageReservations)).toHaveLength(2);
   });
 });
 

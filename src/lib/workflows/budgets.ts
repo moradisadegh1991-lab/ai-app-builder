@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { activePlan } from "../billing/subscription";
+import { activePlan, effectiveTokenLimits } from "../billing/subscription";
 import { HttpError } from "../http";
 import { queryRows } from "./sql";
 
@@ -53,11 +53,12 @@ export async function reserveUsage(userId: string, runId: string | undefined, to
     throw new HttpError(503, "هزینهٔ این مدل قابل تأیید نیست؛ تنظیمات قیمت را بررسی کنید.");
   const limits = platform ? moneyLimits(process.env.AI_TOMAN_LIMITS_JSON, plan.id === "free") : null;
   if (platform && !limits) throw new HttpError(503, "سقف هزینهٔ سرویس تنظیم نشده است؛ لطفاً بعداً تلاش کنید.");
+  const { windowTokens, weeklyTokens } = effectiveTokenLimits(userId, plan, isDeveloper);
   const rows = platform
     ? await queryRows<{ allowed: boolean }>(sql`select reserve_ai_money(${id}::uuid,${userId}::uuid,${money!.projectId ?? null}::uuid,${runId ?? null}::uuid,
-        ${tokens},${plan.windowTokens}::bigint,${plan.weeklyTokens}::bigint,${money!.amount}::bigint,${JSON.stringify(limits)}::jsonb) as allowed`)
+        ${tokens},${windowTokens}::bigint,${weeklyTokens}::bigint,${money!.amount}::bigint,${JSON.stringify(limits)}::jsonb) as allowed`)
     : await queryRows<{ allowed: boolean }>(sql`select reserve_ai_usage(${id}::uuid,${userId}::uuid,${runId ?? null}::uuid,
-        ${tokens},false,${plan.windowTokens}::bigint,${plan.weeklyTokens}::bigint) as allowed`);
+        ${tokens},false,${windowTokens}::bigint,${weeklyTokens}::bigint) as allowed`);
   if (!rows[0]?.allowed) throw new HttpError(429, "بودجهٔ باقی‌مانده کافی نیست یا مصرف قبلی نیاز به بررسی دارد.");
   return id;
 }

@@ -3,8 +3,9 @@ import { NextResponse } from "next/server";
 import { requireApiUser } from "@/lib/session";
 import { getOwnedProject, projectView } from "@/lib/projects";
 import { handleRoute, HttpError } from "@/lib/http";
+import { resumeWorkflow } from "@/lib/workflows/queue";
 import { queryRows } from "@/lib/workflows/sql";
-import type { ProjectRouteContext } from "@/lib/route-helpers";
+import { projectRoute, type ProjectRouteContext } from "@/lib/route-helpers";
 
 export async function GET(request: Request, ctx: ProjectRouteContext) {
   return handleRoute(async () => {
@@ -33,6 +34,16 @@ export async function GET(request: Request, ctx: ProjectRouteContext) {
     return NextResponse.json({ project: await projectView(project) });
   });
 }
+
+/** Resumes the latest failed workflow run from its saved checkpoint without duplicating completed steps. */
+export async function POST(_request: Request, ctx: ProjectRouteContext) {
+  return projectRoute(
+    ctx,
+    async (user, project) => resumeWorkflow(user, project),
+    { mutation: true, status: 202 },
+  );
+}
+
 export async function DELETE(_request: Request, ctx: ProjectRouteContext) {
   return handleRoute(async () => {
     const user = await requireApiUser();

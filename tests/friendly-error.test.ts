@@ -21,6 +21,10 @@ describe("user-facing errors", () => {
     const arvanCredit = friendlyError("اعتبار درگاه هوش مصنوعی آروان کافی نیست.");
     expect(arvanCredit).toContain("اعتبار درگاه هوش مصنوعی آروان");
 
+    const invalidModel = friendlyError("AI provider error 404: model not found");
+    expect(invalidModel).toContain("مدل هوش مصنوعی انتخاب‌شده");
+    expect(invalidModel).toContain("خارج از سهمیهٔ داخلی");
+
     const internalQuota = friendlyError("بودجهٔ باقی‌مانده کافی نیست یا مصرف قبلی نیاز به بررسی دارد.");
     expect(internalQuota).toContain("سهمیهٔ داخلی");
   });

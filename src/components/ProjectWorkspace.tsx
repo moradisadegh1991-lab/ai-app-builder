@@ -298,8 +298,8 @@ export function ProjectWorkspace({
             cost={project.cost}
             needsBackend={project.spec?.needsBackend ?? project.needsCloud ?? false}
             onResume={() => {
-              const kind = project.workflow?.kind === "spec" ? "spec" : "code";
-              void run(kind, `${base}/${kind === "spec" ? "spec" : "generate"}`, "POST", { provider });
+              const kind = project.workflow?.kind ?? "spec";
+              void run(kind, `${base}/workflow`, "POST", {});
             }}
           />
 

@@ -116,13 +116,28 @@ export interface UsageSummary {
   week: { used: number; limit: number; resetsAt: string | null };
 }
 
+/**
+ * Single authoritative effective token limits shared by UI (`usageSummary`),
+ * pre-call checks (`assertWithinPlan`), and atomic budget reservation (`reserveUsage`).
+ */
+export function effectiveTokenLimits(userId: string, plan: Plan, isDeveloper: boolean) {
+  const override = getUserQuotaOverride(userId);
+  const bonus = isDeveloper ? 0 : Math.max(0, override.bonusTokens ?? 0);
+  return {
+    bonus,
+    windowTokens: isDeveloper ? UNLIMITED_TOKENS : (override.windowTokens ?? plan.windowTokens) + bonus,
+    weeklyTokens: isDeveloper ? UNLIMITED_TOKENS : (override.weeklyTokens ?? plan.weeklyTokens) + bonus,
+  };
+}
+
 /** Usage in the rolling windows; a window "resets" when its oldest usage ages out. */
 export async function usageSummary(userId: string): Promise<UsageSummary> {
   const { plan, currentPeriodEnd, isDeveloper } = await activePlan(userId);
-  const override = getUserQuotaOverride(userId);
-  const bonus = isDeveloper ? 0 : Math.max(0, override.bonusTokens ?? 0);
-  const effectiveWindowLimit = isDeveloper ? UNLIMITED_TOKENS : (override.windowTokens ?? plan.windowTokens) + bonus;
-  const effectiveWeekLimit = isDeveloper ? UNLIMITED_TOKENS : (override.weeklyTokens ?? plan.weeklyTokens) + bonus;
+  const { bonus, windowTokens: effectiveWindowLimit, weeklyTokens: effectiveWeekLimit } = effectiveTokenLimits(
+    userId,
+    plan,
+    isDeveloper,
+  );
   const windowMs = WINDOW_HOURS * 60 * 60_000;
   const weekMs = 7 * 24 * 60 * 60_000;
   const windowStart = new Date(Date.now() - windowMs);

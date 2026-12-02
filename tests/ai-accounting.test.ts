@@ -265,4 +265,29 @@ describe("AI accounting around provider failures", () => {
     expect(h.call).toHaveBeenCalledTimes(3);
     expect(h.release).toHaveBeenCalledTimes(3);
   });
+
+  it("prices input bytes at the input rate and maxOutputTokens at the output rate when computing reservation maxCost", async () => {
+    vi.stubEnv("AI_GATEWAY_KIND", "arvan");
+    vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
+    h.call.mockResolvedValue({ text: '{"ok":true}', model: "Gemini-2.5-Pro", inputTokens: 2000, outputTokens: 500 });
+
+    const longPrompt = "الف".repeat(2000); // 12,000 UTF-8 bytes
+    await generateStructured({
+      ...options,
+      role: "architect",
+      projectId: "proj-spec",
+      system: "Return JSON",
+      prompt: longPrompt,
+      maxOutputTokens: 8000,
+    });
+
+    // Gemini-2.5-Pro public-reference (2x margin):
+    // input: 400,000 * 2 = 800,000 toman/M; output: 3,200,000 * 2 = 6,400,000 toman/M.
+    // inputBound = Buffer.byteLength("Return JSON" + longPrompt, "utf8") + 4096 = 16,107.
+    // Expected maxCost = ceil((16,107 * 800_000 + 8,000 * 6_400_000) / 1_000_000) = 64,086 toman
+    // (previously charged all tokens at 6,400,000/M -> 154,285 toman).
+    const moneyArg = h.reserve.mock.calls[0]?.[4] as { projectId?: string; amount: number } | undefined;
+    expect(moneyArg?.projectId).toBe("proj-spec");
+    expect(moneyArg?.amount).toBe(64_086);
+  });
 });

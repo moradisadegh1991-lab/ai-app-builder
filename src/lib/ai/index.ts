@@ -234,12 +234,20 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
     // Refuse platform-funded calls when model pricing or vision billing is unknown (non-developers).
     const quote = key.usedPlatformKey && !options.images?.length
       ? await gatewayPrice(key.gatewayBaseUrl, "platform", key.model) : null;
-    // Public catalogue rates are estimates; reserve twice the higher rate to
-    // allow a margin for tier differences. It is not an invoice guarantee.
+    // Public catalogue rates are estimates; apply a 2x margin for tier differences
+    // while pricing input and output with their respective rates (input bytes + protocol
+    // overhead at input rate, maxOutputTokens at output rate). It is not an invoice guarantee.
     const rateMargin = quote?.source === "public-reference" ? 2 : 1;
-    const maxRateQuote = quote ? { ...quote, inputTomanPerMillion: rateMargin * Math.max(quote.inputTomanPerMillion, quote.outputTomanPerMillion), outputTomanPerMillion: rateMargin * Math.max(quote.inputTomanPerMillion, quote.outputTomanPerMillion) } : null;
+    const maxRateQuote = quote
+      ? {
+          ...quote,
+          inputTomanPerMillion: rateMargin * quote.inputTomanPerMillion,
+          outputTomanPerMillion: rateMargin * quote.outputTomanPerMillion,
+        }
+      : null;
     // Include a fixed allowance for protocol overhead; unknown image charges are not estimated.
-    const maxCost = key.usedPlatformKey ? estimateToman(maxRateQuote, reserved + 4096, 0) : null;
+    const inputTokenBound = Buffer.byteLength(options.system + options.prompt, "utf8") + (options.images?.length ?? 0) * 4096 + 4096;
+    const maxCost = key.usedPlatformKey ? estimateToman(maxRateQuote, inputTokenBound, maxOutputTokens) : null;
     if (key.usedPlatformKey && !isDeveloper && (!maxCost || maxCost < 1))
       throw new HttpError(503, "قیمت معتبر این مدل در دسترس نیست؛ بعداً تلاش کنید یا کلید شخصی وارد کنید.");
     const moneyReservation = maxCost

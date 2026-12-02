@@ -99,6 +99,13 @@
       "when": 1795000000005,
       "tag": "0013_developer_quota_exemption",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795000000006,
+      "tag": "0014_quota_exemption_isolation",
+      "breakpoints": true
     }
   ]
 }
