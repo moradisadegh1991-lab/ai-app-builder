@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AGENT_LABELS, AGENT_ROLES, type AgentRole } from "@/lib/agents/contracts";
-import { estimateStageAndProject, type AgentPairChoice } from "@/lib/platform/config";
+import { estimateStageAndProject, type AgentPairChoice } from "@/lib/platform/shared";
 import { Icon } from "@/components/ui/Icon";
 
 interface UserModelsResponse {

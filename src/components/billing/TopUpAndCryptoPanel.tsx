@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { PaymentGatewayConfig } from "@/lib/platform/config";
+import type { PaymentGatewayConfig } from "@/lib/platform/shared";
 import { useLanguage } from "@/components/LanguageProvider";
 import { Icon } from "@/components/ui/Icon";
 

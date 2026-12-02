@@ -7,7 +7,7 @@ import {
   type FeatureKey,
   type PlatformConfig,
   type UserRole,
-} from "@/lib/platform/config";
+} from "@/lib/platform/shared";
 import { Icon } from "@/components/ui/Icon";
 
 const FEATURE_LABELS: Record<FeatureKey, string> = {

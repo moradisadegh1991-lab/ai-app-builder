@@ -5,7 +5,7 @@ import {
   calculateRecommendedPrices,
   type DynamicPlanConfig,
   type PlatformConfig,
-} from "@/lib/platform/config";
+} from "@/lib/platform/shared";
 import type { PlanId } from "@/lib/db/schema";
 import { Icon } from "@/components/ui/Icon";
 

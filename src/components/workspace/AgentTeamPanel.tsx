@@ -2,7 +2,7 @@
 
 import type { ProjectView } from "@/lib/projects";
 import { AGENT_LABELS, type AgentRole } from "@/lib/agents/contracts";
-import { AGENT_STAGE_ESTIMATES } from "@/lib/platform/config";
+import { AGENT_STAGE_ESTIMATES } from "@/lib/platform/shared";
 import { useState } from "react";
 import { Icon, type IconName } from "../ui/Icon";
 import { api } from "../api";

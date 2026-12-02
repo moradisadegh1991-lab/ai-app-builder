@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { AdminUserRow } from "@/lib/admin/platform";
 import type { AgentModelsPayload } from "@/lib/ai/agent-models";
 import type { DeveloperOverview } from "@/lib/developer/dashboard";
-import type { PlatformConfig } from "@/lib/platform/config";
+import type { PlatformConfig } from "@/lib/platform/shared";
 import { AdminUsersManager } from "@/components/admin/AdminUsersManager";
 import { PricingCalculatorPanel } from "@/components/admin/PricingCalculatorPanel";
 import { ServiceHealthPanel } from "@/components/ServiceHealthPanel";
