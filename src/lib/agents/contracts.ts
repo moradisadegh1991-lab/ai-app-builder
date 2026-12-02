@@ -104,7 +104,7 @@ export type Design = z.infer<typeof designSchema>;
 export type Review = z.infer<typeof reviewSchema>;
 
 export interface Verification {
-  status: "passed" | "failed" | "blocked";
+  status: "passed" | "failed" | "blocked" | "skipped";
   checks: {
     name: string;
     status: "passed" | "failed" | "skipped";

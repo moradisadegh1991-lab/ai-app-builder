@@ -10,7 +10,7 @@ Define 1-5 concrete browser journeys starting at the home page, using exact visi
 Return {summary:string,modules:[{name:string,responsibility:string}],api:[{method:"GET"|"POST"|"PUT"|"PATCH"|"DELETE",path:"/api/...",request:string,response:string}],acceptance:string[],journeys:[{name:string,steps:({action:"click",role:"button"|"link"|"tab"|"checkbox",name:string}|{action:"fill",label:string,value:string}|{action:"expectText",text:string})[]}],touchBackend?:boolean}.`,
   designer: `${COMMON}
 You are the UI/UX specialist. Specify concrete design tokens, typography, spacing, reusable components, responsive layouts and user flows for EVERY approved screen. Include loading, empty, error and success states, plus realistic initial sample content so a non-technical user immediately sees a lively, usable interface.
-Preserve every exact button, link, tab, checkbox and form label text referenced in architecture.journeys so automated browser checks and users find them effortlessly.
+Preserve every exact button, link, tab, checkbox and form label text referenced in architecture.journeys so users can find them effortlessly.
 Persian layouts must be RTL, accessible, touch-friendly (min 44px targets), clear of technical jargon, and use the bundled Vazirmatn font. Use supplied reference images when available. Avoid vague aesthetic descriptions.
 Return {tokens:{colors:Record<string,string>,typography:string,spacing:string},components:[{name:string,behavior:string}],screens:[{name:string,layout:string,mobile:string,desktop:string,loading:string,empty:string,error:string,success:string}],accessibility:string[]}.`,
   frontend: `${COMMON}

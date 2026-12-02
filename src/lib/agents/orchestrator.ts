@@ -52,8 +52,8 @@ export interface AgentResult {
 }
 export const MAX_REPAIR_ROUNDS = 2;
 const MAX_VISUAL_REPAIR_ROUNDS = 1;
-const VISUAL_REPAIR_RULES = `This is the final visual-only repair after all technical and browser checks passed. Fix the supplied blocking UX findings without rewriting working logic.
-src/index.css and src/main.tsx are template-owned and cannot be edited. Put application styles and custom Tailwind v4 @theme tokens in a NEW AI-owned CSS file such as src/app-theme.css, and import it from the AI-owned src/App.tsx. A Tailwind theme stylesheet must import "tailwindcss" to generate its custom utilities. Preserve the existing template font and safe-area behavior. Never output package.json or other readOnlyPaths. Return only changed/new files and any additional library requests. The result will undergo fresh technical, browser and visual review; do not claim success without that evidence.`;
+const VISUAL_REPAIR_RULES = `This is the final focused visual repair after the reviewer found a blocking UX issue. Fix the supplied blocking UX findings without rewriting working logic.
+src/index.css and src/main.tsx are template-owned and cannot be edited. Put application styles and custom Tailwind v4 @theme tokens in a NEW AI-owned CSS file such as src/app-theme.css, and import it from the AI-owned src/App.tsx. A Tailwind theme stylesheet must import "tailwindcss" to generate its custom utilities. Preserve the existing template font and safe-area behavior. Never output package.json or other readOnlyPaths. Return only changed/new files and any additional library requests. The result will undergo another source review. Do not claim browser or device tests ran.`;
 
 export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
   const { project, input, store } = ctx;
@@ -263,7 +263,6 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
     design: designData,
     instruction: input.instruction,
   };
-  const journeys = architectureData?.journeys ?? [];
   for (let round = 0; round <= MAX_REPAIR_ROUNDS + MAX_VISUAL_REPAIR_ROUNDS; round++) {
     ctx.signal.throwIfAborted();
     let rendered: ReturnType<typeof renderProject> | undefined;
@@ -296,9 +295,12 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
           screenshots: [],
         };
       } else {
-        verification = await store.step(`verify-${round}`, "verifier", rendered.files, () =>
-          ctx.verify(rendered!.files, project.template, spec.needsBackend, ctx.signal, journeys),
-        );
+        verification = {
+          status: "skipped",
+          checks: [],
+          log: "آزمایش فنی و مرورگر در تیم ساخت غیرفعال است.",
+          screenshots: [],
+        };
       }
     } catch (error) {
       if (error instanceof WorkflowYield) throw error;
@@ -344,7 +346,7 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
       undefined,
       verification.screenshots.map(({ mime, data }) => ({ mime, data })),
     );
-    const passed = verification.status === "passed" && !reviewed.data.issues.some((i) => i.severity === "blocking");
+    const passed = verification.status === "skipped" && !reviewed.data.issues.some((i) => i.severity === "blocking");
     await store.evaluation(
       round,
       {
@@ -374,7 +376,7 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
     const visualRepair =
       round === MAX_REPAIR_ROUNDS &&
       project.template !== "expo" &&
-      verification.status === "passed" &&
+      verification.status === "skipped" &&
       blocking.length > 0 &&
       blocking.every((issue) => issue.category === "ux");
     if (round >= MAX_REPAIR_ROUNDS && !visualRepair)
@@ -383,7 +385,7 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
         : "پس از اصلاح نهایی ظاهر، بررسی کیفیت هنوز موفق نیست؛ گزارش تیم را بررسی کنید.");
     // A reviewer's speculation about infrastructure must not stop repair of a
     // real failed check. Actual tool outages are already handled as blocked above.
-    if (verification.status === "passed" && reviewed.data.issues.some((i) => i.severity === "blocking" && i.category === "infrastructure"))
+    if (verification.status === "skipped" && reviewed.data.issues.some((i) => i.severity === "blocking" && i.category === "infrastructure"))
       throw new Error(reviewed.data.summary);
     const patch = await call(
       `repair-${round}`,

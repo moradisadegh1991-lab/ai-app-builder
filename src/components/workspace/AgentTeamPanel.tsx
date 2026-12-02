@@ -14,7 +14,6 @@ const ROLE_ICONS: Record<string, IconName> = {
   backend: "database",
   reviewer: "shield",
   debugger: "hammer",
-  verifier: "check-circle",
   publisher: "git-branch",
 };
 
@@ -23,7 +22,6 @@ const ROLE_DESCRIPTIONS: Record<string, string> = {
   designer: "چیدمان موبایل و دسکتاپ، رنگ‌بندی و خوانایی فارسی را مشخص می‌کند",
   frontend: "صفحات، دکمه‌ها، فرم‌ها و تجربهٔ کاربری را می‌سازد",
   backend: "بخش ذخیرهٔ اطلاعات و ارتباط امن با پایگاه داده را می‌سازد",
-  verifier: "برنامه را در مرورگر واقعی موبایل و دسکتاپ باز و آزمایش می‌کند",
   reviewer: "کیفیت ظاهر، عملکرد و انطباق با خواستهٔ شما را بازبینی می‌کند",
   debugger: "ایرادهای احتمالی را برطرف می‌کند تا برنامه بی‌نقص کار کند",
   publisher: "نسخهٔ تأییدشده را در مخزن GitHub ثبت می‌کند",
@@ -31,7 +29,7 @@ const ROLE_DESCRIPTIONS: Record<string, string> = {
 
 const WORKFLOW_KIND_LABELS: Record<string, string> = {
   spec: "تحلیل ایده و تهیهٔ نقشهٔ محصول",
-  code: "طراحی، ساخت و آزمایش کامل محصول",
+  code: "طراحی و ساخت محصول",
   edit: "اعمال تغییرات درخواستی شما روی محصول",
   fix: "عیب‌یابی و اصلاح خودکار خطا",
 };
@@ -71,8 +69,8 @@ function friendlyCheckName(name: string): string {
 
 function plannedRolesFor(kind: string, needsBackend: boolean): string[] {
   if (kind === "spec") return ["architect"];
-  if (kind === "fix") return ["debugger", "verifier", "reviewer"];
-  return ["architect", "designer", "frontend", ...(needsBackend ? ["backend"] : []), "verifier", "reviewer"];
+  if (kind === "fix") return ["debugger", "reviewer"];
+  return ["architect", "designer", "frontend", ...(needsBackend ? ["backend"] : []), "reviewer"];
 }
 
 export function AgentTeamPanel({
@@ -327,7 +325,7 @@ export function AgentTeamPanel({
                 size={14}
                 className={workflow.evaluation?.status === "passed" ? "text-success-fg" : "text-warning-fg"}
               />
-              جزئیات بررسی کیفیت خودکار
+              جزئیات بازبینی کد
               {totalChecks > 0 && (
                 <span className="text-[11px] font-normal text-muted">
                   ({passedChecks.toLocaleString("fa-IR")} از {totalChecks.toLocaleString("fa-IR")} آزمون موفق)
@@ -338,7 +336,7 @@ export function AgentTeamPanel({
           </summary>
           <p className="mt-2 leading-6 text-muted">
             {workflow.evaluation?.status === "passed"
-              ? "همهٔ بررسی‌های فنی و ظاهری با موفقیت تأیید شدند."
+              ? "بازبینی کد تکمیل شد. آزمون فنی و مرورگر انجام نشده است."
               : "برخی موارد در بازبینی علامت‌گذاری شده‌اند و نیاز به بررسی دارند."}
           </p>
           <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
