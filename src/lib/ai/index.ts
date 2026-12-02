@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { UNLIMITED_TOKENS } from "../billing/plans";
 import { activePlan, usageSummary } from "../billing/subscription";
 import { env } from "../env";
 import { HttpError } from "../http";
@@ -180,13 +181,16 @@ export interface StructuredCallOptions<T> {
  * plan's usage windows and recording token usage for cost control.
  */
 export async function generateStructured<T>(options: StructuredCallOptions<T>): Promise<{ data: T; model: string }> {
-  // A burst guard on top of the plan's token windows (which do not apply to users' own keys).
-  await enforce("ai", options.userId, 60, 3600, "درخواست هوش مصنوعی");
+  const { plan: callerPlan } = await activePlan(options.userId);
+  const isUnlimitedDeveloper = callerPlan.windowTokens >= UNLIMITED_TOKENS;
+  // A burst guard on top of the plan's token windows (developers are never token-throttled).
+  if (!isUnlimitedDeveloper) {
+    await enforce("ai", options.userId, 60, 3600, "درخواست هوش مصنوعی");
+  }
   const key = await resolveKey(options.userId, options.provider);
-  if (key.usedPlatformKey) await assertWithinPlan(options.userId);
+  if (key.usedPlatformKey && !isUnlimitedDeveloper) await assertWithinPlan(options.userId);
   if (options.role) {
-    const { plan } = await activePlan(options.userId);
-    const economy = key.usedPlatformKey && plan.modelTier === "economy";
+    const economy = !isUnlimitedDeveloper && key.usedPlatformKey && callerPlan.modelTier === "economy";
     const useArvan = Boolean(key.usedPlatformKey && key.gatewayBaseUrl && arvanEnabled());
     const model = resolveRoleModelOverride(options.role, { arvanEnabled: useArvan, economy });
     if (useArvan && !model)
@@ -208,9 +212,9 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
     const maxRateQuote = quote ? { ...quote, inputTomanPerMillion: rateMargin * Math.max(quote.inputTomanPerMillion, quote.outputTomanPerMillion), outputTomanPerMillion: rateMargin * Math.max(quote.inputTomanPerMillion, quote.outputTomanPerMillion) } : null;
     // Include a fixed allowance for protocol overhead; unknown image charges are not estimated.
     const maxCost = key.usedPlatformKey ? estimateToman(maxRateQuote, reserved + 4096, 0) : null;
-    if (key.usedPlatformKey && (!maxCost || maxCost < 1))
+    if (key.usedPlatformKey && !isUnlimitedDeveloper && (!maxCost || maxCost < 1))
       throw new HttpError(503, "قیمت معتبر این مدل در دسترس نیست؛ بعداً تلاش کنید یا کلید شخصی وارد کنید.");
-    const reservation = await reserveUsage(options.userId, options.runId, reserved, key.usedPlatformKey,
+    const reservation = await reserveUsage(options.userId, options.runId, reserved, key.usedPlatformKey && !isUnlimitedDeveloper,
       maxCost ? { projectId: options.projectId, amount: maxCost } : undefined);
     // On an interrupted call, retain the hold: the remote provider may have billed it.
     let result;

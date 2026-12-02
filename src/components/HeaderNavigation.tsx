@@ -7,8 +7,8 @@ import { Icon, type IconName } from "./ui/Icon";
 
 const NAV_ITEMS: { href: string; labels: Record<AppLanguage, string>; icon: IconName }[] = [
   { href: "/dashboard", labels: { fa: "پروژه‌ها", ar: "المشاريع", en: "Projects" }, icon: "grid" },
-  { href: "/developer", labels: { fa: "پنل توسعه‌دهنده", ar: "لوحة المطوّر", en: "Developer" }, icon: "terminal" },
-  { href: "/guides", labels: { fa: "راهنماها", ar: "الأدلة", en: "Guides" }, icon: "book" },
+  { href: "/account", labels: { fa: "پنل کاربری", ar: "حسابي", en: "Account" }, icon: "user" },
+  { href: "/developer", labels: { fa: "توسعه‌دهنده", ar: "المطوّر", en: "Developer" }, icon: "terminal" },
   { href: "/settings", labels: { fa: "اتصال‌ها", ar: "الاتصالات", en: "Connections" }, icon: "settings" },
   { href: "/pricing", labels: { fa: "طرح‌ها", ar: "الباقات", en: "Pricing" }, icon: "credit-card" },
 ];

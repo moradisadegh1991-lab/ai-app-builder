@@ -79,6 +79,10 @@ export function UserMenu({
             <span className="badge badge-brand mt-2">طرح {planName}</span>
           </div>
           <div className="p-1.5">
+            <Link href="/account" className="nav-link w-full" onClick={() => setOpen(false)}>
+              <Icon name="user" size={16} />
+              پنل کاربری من
+            </Link>
             <Link href="/developer" className="nav-link w-full" onClick={() => setOpen(false)}>
               <Icon name="terminal" size={16} />
               پنل توسعه‌دهنده

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { UNLIMITED_TOKENS } from "../billing/plans";
 import { activePlan } from "../billing/subscription";
 import { HttpError } from "../http";
 import { queryRows } from "./sql";
@@ -37,6 +38,12 @@ export function moneyLimits(raw: string | undefined, free: boolean): Record<stri
 export async function reserveUsage(userId: string, runId: string | undefined, tokens: number, platform: boolean, money?: MoneyReservation) {
   const id = randomUUID();
   const { plan } = await activePlan(userId);
+  // Developer / unlimited accounts have zero token or monetary caps.
+  if (plan.windowTokens >= UNLIMITED_TOKENS) {
+    await queryRows<{ allowed: boolean }>(sql`select reserve_ai_usage(${id}::uuid,${userId}::uuid,${runId ?? null}::uuid,
+      ${tokens},false,${UNLIMITED_TOKENS}::bigint,${UNLIMITED_TOKENS}::bigint) as allowed`);
+    return id;
+  }
   if (platform && (!money || !Number.isSafeInteger(money.amount) || money.amount < 1))
     throw new HttpError(503, "هزینهٔ این مدل قابل تأیید نیست؛ تنظیمات قیمت را بررسی کنید.");
   const limits = platform ? moneyLimits(process.env.AI_TOMAN_LIMITS_JSON, plan.id === "free") : null;

@@ -2,7 +2,7 @@ import { and, eq, gte, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { PlanId } from "../db/schema";
 import { env } from "../env";
-import { DEVELOPER_PLAN, PERIOD_DAYS, PLANS, WINDOW_HOURS, type Plan } from "./plans";
+import { DEVELOPER_PLAN, PERIOD_DAYS, PLANS, UNLIMITED_TOKENS, WINDOW_HOURS, type Plan } from "./plans";
 import { getPlatformConfig, getUserQuotaOverride, resolveUserRole } from "../platform/config";
 import { queryRows } from "../workflows/sql";
 
@@ -122,10 +122,11 @@ export interface UsageSummary {
 /** Usage in the rolling windows; a window "resets" when its oldest usage ages out. */
 export async function usageSummary(userId: string): Promise<UsageSummary> {
   const { plan, currentPeriodEnd } = await activePlan(userId);
+  const isUnlimited = plan.windowTokens >= UNLIMITED_TOKENS;
   const override = getUserQuotaOverride(userId);
-  const bonus = Math.max(0, override.bonusTokens ?? 0);
-  const effectiveWindowLimit = (override.windowTokens ?? plan.windowTokens) + bonus;
-  const effectiveWeekLimit = (override.weeklyTokens ?? plan.weeklyTokens) + bonus;
+  const bonus = isUnlimited ? 0 : Math.max(0, override.bonusTokens ?? 0);
+  const effectiveWindowLimit = isUnlimited ? UNLIMITED_TOKENS : (override.windowTokens ?? plan.windowTokens) + bonus;
+  const effectiveWeekLimit = isUnlimited ? UNLIMITED_TOKENS : (override.weeklyTokens ?? plan.weeklyTokens) + bonus;
   const windowMs = WINDOW_HOURS * 60 * 60_000;
   const weekMs = 7 * 24 * 60 * 60_000;
   const windowStart = new Date(Date.now() - windowMs);
