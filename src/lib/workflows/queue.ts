@@ -157,7 +157,7 @@ export async function workflowView(projectId: string) {
     kind: run.input.kind,
     error: run.error,
     createdAt: new Date(run.created_at).toISOString(),
-    tasks: tasks.map((t) => ({
+    tasks: tasks.filter((t) => t.role !== "verifier").map((t) => ({
       id: t.id,
       role: t.role,
       status: t.role === "verifier" && t.status === "succeeded" && ["failed", "blocked"].includes(t.output?.verification ?? "") ? "failed" : t.status,
