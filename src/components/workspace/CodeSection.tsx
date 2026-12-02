@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ProjectView } from "@/lib/projects";
 import { Icon } from "../ui/Icon";
+import { InteractiveProductPreview } from "./InteractiveProductPreview";
 import { Section } from "./parts";
 
 type GeneratedFile = { path: string; content: string };
@@ -90,6 +91,30 @@ export function CodeSection({
   const screenshots = project.workflow?.screenshots ?? [];
   const projectBase = base ?? `/api/projects/${project.id}`;
 
+  function downloadProjectBundle() {
+    const payload = {
+      project: {
+        id: project.id,
+        name: project.name,
+        slug: project.slug,
+        kind: project.kind,
+        template: project.template,
+      },
+      generatedAt: generation?.createdAt ?? new Date().toISOString(),
+      model: generation?.model ?? null,
+      files,
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" }));
+    try {
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${project.slug || "idea2app"}-source.json`;
+      anchor.click();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
   return (
     <Section
       icon="code"
@@ -125,6 +150,10 @@ export function CodeSection({
               مشاهده کدها ({files.length.toLocaleString("fa-IR")})
             </button>
           </div>
+          <button type="button" className="btn-secondary btn-sm" onClick={downloadProjectBundle}>
+            <Icon name="download" size={14} />
+            دانلود سورس
+          </button>
           <button type="button" className="btn-secondary btn-sm" disabled={disabled} onClick={onGenerate}>
             <Icon name="refresh" size={14} />
             ساخت مجدد از اول
@@ -154,6 +183,8 @@ export function CodeSection({
               </button>
             )}
           </div>
+
+          <InteractiveProductPreview project={project} onContinue={onContinue} />
 
           {screenshots.length > 0 && (
             <div>

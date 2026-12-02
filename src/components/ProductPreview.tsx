@@ -72,7 +72,7 @@ const SCENARIOS: {
 ];
 
 const SHOP_PRODUCTS = [
-  { id: "p1", name: "دانه قهوه عربیکا ویژه", category: "تازهبرشت", price: 485_000 },
+  { id: "p1", name: "دانه قهوه عربیکا ویژه", category: "تازه‌برشت", price: 485_000 },
   { id: "p2", name: "فرنچ‌پرس استیل دوجداره", category: "تجهیزات دم‌آوری", price: 1_290_000 },
   { id: "p3", name: "بسته نمونه ۳ طعم تخصصی", category: "پیشنهاد اقتصادی", price: 640_000 },
 ];

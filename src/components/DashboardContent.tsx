@@ -78,13 +78,21 @@ export function DashboardContent({
             <span>دسترسی مدیریت پلتفرم فعال است — پایش لحظه‌ای درآمد، حاشیه سود و تعرفه مدل‌ها</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link href="/admin/revenue" className="btn-primary btn-sm">
-              <Icon name="activity" size={14} />
-              داشبورد درآمد و اقتصاد واحد
+            <Link href="/admin" className="btn-primary btn-sm">
+              <Icon name="shield" size={14} />
+              مرکز مدیریت پلتفرم
             </Link>
-            <Link href="/admin/ai-pricing" className="btn-secondary btn-sm">
-              <Icon name="zap" size={14} />
-              تعرفه مدل‌های AI
+            <Link href="/admin/revenue" className="btn-secondary btn-sm">
+              <Icon name="activity" size={14} />
+              درآمد و FinOps
+            </Link>
+            <Link href="/admin/users" className="btn-secondary btn-sm">
+              <Icon name="user" size={14} />
+              کاربران
+            </Link>
+            <Link href="/admin/workflows" className="btn-secondary btn-sm">
+              <Icon name="layers" size={14} />
+              صف اجراها
             </Link>
           </div>
         </div>

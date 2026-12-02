@@ -79,6 +79,10 @@ export function UserMenu({
             <span className="badge badge-brand mt-2">طرح {planName}</span>
           </div>
           <div className="p-1.5">
+            <Link href="/developer" className="nav-link w-full" onClick={() => setOpen(false)}>
+              <Icon name="terminal" size={16} />
+              پنل توسعه‌دهنده
+            </Link>
             <Link href="/pricing" className="nav-link w-full" onClick={() => setOpen(false)}>
               <Icon name="credit-card" size={16} />
               طرح‌ها و اشتراک
@@ -89,9 +93,21 @@ export function UserMenu({
             </Link>
             {isAdmin && (
               <>
+                <Link href="/admin" className="nav-link w-full" onClick={() => setOpen(false)}>
+                  <Icon name="shield" size={16} />
+                  مرکز مدیریت پلتفرم
+                </Link>
                 <Link href="/admin/revenue" className="nav-link w-full" onClick={() => setOpen(false)}>
                   <Icon name="activity" size={16} />
                   درآمد و اقتصاد واحد
+                </Link>
+                <Link href="/admin/users" className="nav-link w-full" onClick={() => setOpen(false)}>
+                  <Icon name="user" size={16} />
+                  کاربران و اشتراک‌ها
+                </Link>
+                <Link href="/admin/workflows" className="nav-link w-full" onClick={() => setOpen(false)}>
+                  <Icon name="layers" size={16} />
+                  صف اجراها و ایجنت‌ها
                 </Link>
                 <Link href="/admin/ai-pricing" className="nav-link w-full" onClick={() => setOpen(false)}>
                   <Icon name="zap" size={16} />

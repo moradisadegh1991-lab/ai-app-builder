@@ -9,7 +9,7 @@ import { api, type ProviderInfo, type ProvidersResponse } from "./api";
 import { AttachmentPicker } from "./AttachmentPicker";
 import { Icon, type IconName } from "./ui/Icon";
 import { COMMERCIAL_BLUEPRINTS, type CommercialBlueprint } from "@/lib/blueprints";
-import { IDEA_DRAFT_KEY } from "@/lib/idea-draft";
+import { IDEA_DRAFT_KEY, IDEA_DRAFT_PRODUCT_KEY, type ProductTypeChoice } from "@/lib/idea-draft";
 
 type Kind = "app" | "website";
 type Hosting = "vps" | "vercel";
@@ -164,8 +164,9 @@ export function NewProjectForm() {
   const router = useRouter();
 
   const [mode, setMode] = useState<FormMode>("simple");
+  const [productType, setProductType] = useState<ProductTypeChoice>("website");
   const [kind, setKind] = useState<Kind | null>("website");
-  const [needsCloud, setNeedsCloud] = useState<boolean | null>(false);
+  const [needsCloud, setNeedsCloud] = useState<boolean | null>(true);
   const [hosting, setHosting] = useState<Hosting | "free-vps" | null>("vercel");
   const [vpsProvider, setVpsProvider] = useState<VpsProvider | null>(null);
 
@@ -208,13 +209,29 @@ export function NewProjectForm() {
   useEffect(() => {
     try {
       const draft = sessionStorage.getItem(IDEA_DRAFT_KEY);
-      if (draft) {
-        const clean = draft.slice(0, 5000);
-        setIdea((current) => current || clean);
-        if (/اپلیکیشن|\bاپ\b|موبایل|اندروید|گوشی/.test(clean)) {
+      const savedType = sessionStorage.getItem(IDEA_DRAFT_PRODUCT_KEY) as ProductTypeChoice | null;
+      if (savedType === "website" || savedType === "webapp" || savedType === "app") {
+        setProductType(savedType);
+        if (savedType === "app") {
           setKind("app");
           setNeedsCloud(false);
           setHosting(null);
+        } else {
+          setKind("website");
+          setNeedsCloud(true);
+          setHosting("vercel");
+        }
+      }
+      if (draft) {
+        const clean = draft.slice(0, 5000);
+        setIdea((current) => current || clean);
+        if (!savedType && /اپلیکیشن|\bاپ\b|موبایل|اندروید|گوشی/.test(clean)) {
+          setProductType("app");
+          setKind("app");
+          setNeedsCloud(false);
+          setHosting(null);
+        } else if (!savedType && /وب‌اپلیکیشن|سامانه|پنل/.test(clean)) {
+          setProductType("webapp");
         }
       }
     } catch {
@@ -281,10 +298,23 @@ export function NewProjectForm() {
     });
   }
 
+  function selectProductType(next: ProductTypeChoice) {
+    setProductType(next);
+    setError(null);
+    if (next === "app") {
+      selectKind("app");
+    } else {
+      selectKind("website");
+    }
+  }
+
   function applyBlueprint(blueprint: CommercialBlueprint) {
+    const nextType: ProductTypeChoice =
+      blueprint.kind === "app" ? "app" : blueprint.needsCloud ? "webapp" : "website";
+    setProductType(nextType);
     setKind(blueprint.kind);
     if (blueprint.kind === "website") {
-      setNeedsCloud(null);
+      setNeedsCloud(true);
       if (mode === "simple") setHosting("vercel");
     } else {
       setNeedsCloud(blueprint.needsCloud);
@@ -443,6 +473,7 @@ export function NewProjectForm() {
 
       try {
         sessionStorage.removeItem(IDEA_DRAFT_KEY);
+        sessionStorage.removeItem(IDEA_DRAFT_PRODUCT_KEY);
       } catch {
         /* Optional browser draft. */
       }
@@ -584,21 +615,29 @@ export function NewProjectForm() {
         <div className="flex flex-col gap-6">
           <Question
             number={1}
-            title="می‌خواهید وب‌سایت بسازید یا اپلیکیشن موبایل؟"
-            description="تنظیمات فنی و سرور به شکل خودکار و استاندارد برای شما انتخاب می‌شوند."
+            title="می‌خواهید وب‌سایت، وب‌اپلیکیشن یا اپلیکیشن موبایل بسازید؟"
+            description="تنظیمات فنی، معماری و سرور به شکل خودکار و استاندارد برای شما انتخاب می‌شوند."
           >
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
               <Choice
-                selected={kind === "website"}
-                onClick={() => selectKind("website")}
+                selected={productType === "website"}
+                onClick={() => selectProductType("website")}
                 icon="globe"
                 title="وب‌سایت آنلاین"
-                text="مناسب فروشگاه، معرفی کسب‌وکار، نوبت‌دهی و خدمات آنلاین؛ قابل استفاده روی موبایل و کامپیوتر."
-                badge="راه‌اندازی خودکار"
+                text="مناسب معرفی کسب‌وکار، فروشگاه، منوی آنلاین و صفحات فرود سریع و واکنش‌گرا."
+                badge="سریع و آماده"
               />
               <Choice
-                selected={kind === "app"}
-                onClick={() => selectKind("app")}
+                selected={productType === "webapp"}
+                onClick={() => selectProductType("webapp")}
+                icon="layers"
+                title="وب‌اپلیکیشن و سامانه"
+                text="مناسب پنل مدیریت، نوبت‌دهی، CRM، داشبورد و سرویس‌های تعاملی با دیتابیس."
+                badge="فول‌استک"
+              />
+              <Choice
+                selected={productType === "app"}
+                onClick={() => selectProductType("app")}
                 icon="smartphone"
                 title="اپلیکیشن موبایل (اندروید)"
                 text="ساخت فایل نصب اندروید (APK) برای استفاده مستقیم روی گوشی همراه."

@@ -12,7 +12,7 @@ export function SolutionsGrid() {
   function choose(bp: CommercialBlueprint) {
     window.dispatchEvent(
       new CustomEvent(BLUEPRINT_SELECT_EVENT, {
-        detail: { idea: bp.idea, kind: bp.kind },
+        detail: { idea: bp.idea, kind: bp.kind, needsCloud: bp.needsCloud },
       }),
     );
   }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Header } from "@/components/Header";
+import { AdminNav } from "@/components/admin/AdminNav";
 import { Icon } from "@/components/ui/Icon";
 import { isPricingAdmin } from "@/lib/ai/admin-pricing";
 import { PLANS } from "@/lib/billing/plans";
@@ -45,7 +46,7 @@ export default async function AdminRevenuePage({
       <Header user={user} />
       <main id="main-content" className="page-container flex flex-col gap-7 py-8" dir="rtl">
         {/* Admin Header & Tabs */}
-        <div className="flex flex-col gap-4 rounded-3xl border border-primary-line bg-surface p-6 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-4 rounded-3xl border border-primary-line bg-surface p-6 shadow-xs">
           <div>
             <span className="eyebrow">مرکز پایش درآمد و FinOps مدیر</span>
             <h1 className="mt-1 text-2xl font-black tracking-tight text-fg sm:text-3xl">
@@ -55,15 +56,8 @@ export default async function AdminRevenuePage({
               پایش سفارش‌های پرداخت‌شده، مشترکین فعال، هزینهٔ برآوردی کلید مرکزی هوش مصنوعی و پیشرفت نقطهٔ سربه‌سر.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Link href="/admin/revenue" className="btn-primary btn-sm" aria-current="page">
-              <Icon name="activity" size={15} />
-              درآمد و اقتصاد واحد
-            </Link>
-            <Link href="/admin/ai-pricing" className="btn-secondary btn-sm">
-              <Icon name="settings" size={15} />
-              تعرفه مدل‌های AI
-            </Link>
+          <div className="border-t border-line pt-4">
+            <AdminNav />
           </div>
         </div>
 

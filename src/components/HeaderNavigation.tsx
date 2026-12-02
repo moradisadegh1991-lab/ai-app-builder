@@ -6,6 +6,7 @@ import { Icon, type IconName } from "./ui/Icon";
 
 const NAV_ITEMS: { href: string; label: string; icon: IconName }[] = [
   { href: "/dashboard", label: "پروژه‌ها", icon: "grid" },
+  { href: "/developer", label: "پنل توسعه‌دهنده", icon: "terminal" },
   { href: "/guides", label: "راهنماها", icon: "book" },
   { href: "/settings", label: "اتصال‌ها", icon: "settings" },
   { href: "/pricing", label: "طرح‌ها", icon: "credit-card" },
