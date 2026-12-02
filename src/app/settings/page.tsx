@@ -135,7 +135,7 @@ export default async function SettingsPage({
             <Icon name="terminal" size={14} />
             پنل توسعه‌دهنده
           </Link>
-          {isPricingAdmin(user.id) && (
+          {isPricingAdmin(user.id, process.env.PRICING_ADMIN_USER_IDS, user.email) && (
             <Link href="/admin" className="btn-primary btn-sm">
               <Icon name="shield" size={14} />
               پنل مدیریت پلتفرم

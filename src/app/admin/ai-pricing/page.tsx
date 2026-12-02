@@ -11,7 +11,7 @@ import { requirePageUser } from "@/lib/session";
 export const dynamic = "force-dynamic";
 export default async function AiPricingPage() {
   const user = await requirePageUser();
-  if (!isPricingAdmin(user.id)) notFound();
+  if (!isPricingAdmin(user.id, process.env.PRICING_ADMIN_USER_IDS, user.email)) notFound();
   const [entries, pro, flash] = await Promise.all([
     db().select().from(schema.aiTariffs),
     liaraCatalogPrice("google/gemini-2.5-pro"),

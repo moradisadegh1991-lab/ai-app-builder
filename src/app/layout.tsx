@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Vazirmatn } from "next/font/google";
+import { LanguageProvider } from "@/components/LanguageProvider";
+import { SupportWidget } from "@/components/SupportWidget";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -30,7 +32,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="min-h-dvh font-sans">{children}</body>
+      <body className="min-h-dvh font-sans">
+        <LanguageProvider>
+          {children}
+          <SupportWidget />
+        </LanguageProvider>
+      </body>
     </html>
   );
 }

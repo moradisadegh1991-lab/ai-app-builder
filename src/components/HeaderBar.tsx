@@ -1,4 +1,5 @@
 import { HeaderNavigation } from "./HeaderNavigation";
+import { LanguageSwitcher } from "./LanguageProvider";
 import { ThemeToggle } from "./ThemeToggle";
 import { UserMenu } from "./UserMenu";
 import { Brand } from "./ui/Brand";
@@ -25,6 +26,7 @@ export function HeaderBar({
           <div className="mx-2 hidden h-6 w-px bg-line md:block" aria-hidden="true" />
           <HeaderNavigation variant="desktop" />
           <div className="ms-auto flex items-center gap-2">
+            <LanguageSwitcher />
             <ThemeToggle compact />
             <UserMenu
               displayName={displayName}

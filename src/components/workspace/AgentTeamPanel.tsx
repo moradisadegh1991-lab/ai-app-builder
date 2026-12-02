@@ -1,7 +1,8 @@
 "use client";
 
 import type { ProjectView } from "@/lib/projects";
-import { AGENT_LABELS } from "@/lib/agents/contracts";
+import { AGENT_LABELS, type AgentRole } from "@/lib/agents/contracts";
+import { AGENT_STAGE_ESTIMATES } from "@/lib/platform/config";
 import { useState } from "react";
 import { Icon, type IconName } from "../ui/Icon";
 import { api } from "../api";
@@ -79,11 +80,13 @@ export function AgentTeamPanel({
   base,
   cost,
   needsBackend = false,
+  onResume,
 }: {
   workflow: ProjectView["workflow"];
   base: string;
   cost: ProjectView["cost"];
   needsBackend?: boolean;
+  onResume?: () => void;
 }) {
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState("");
@@ -241,15 +244,45 @@ export function AgentTeamPanel({
               {ROLE_DESCRIPTIONS[task.role] && (
                 <p className="mt-0.5 text-[11px] leading-5 text-muted">{ROLE_DESCRIPTIONS[task.role]}</p>
               )}
-              {task.model && (
-                <span className="mt-1 block truncate text-[10px] text-faint" dir="ltr">
-                  {task.model}
-                </span>
-              )}
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[10px]">
+                {task.status === "succeeded" ? (
+                  <span className="inline-flex items-center gap-1 rounded bg-success-soft px-1.5 py-0.5 font-semibold text-success-fg">
+                    <Icon name="check" size={10} />
+                    ذخیره‌شده (Checkpoint)
+                  </span>
+                ) : AGENT_STAGE_ESTIMATES[task.role as AgentRole] ? (
+                  <span className="text-faint">
+                    زمان تقریبی: {AGENT_STAGE_ESTIMATES[task.role as AgentRole].minSec.toLocaleString("fa-IR")}–
+                    {AGENT_STAGE_ESTIMATES[task.role as AgentRole].maxSec.toLocaleString("fa-IR")} ثانیه
+                  </span>
+                ) : (
+                  <span />
+                )}
+                {task.model && (
+                  <span className="truncate font-mono text-faint" dir="ltr">
+                    {task.model}
+                  </span>
+                )}
+              </div>
             </div>
           </li>
         ))}
       </ol>
+
+      {workflow.status === "failed" && onResume && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning-line bg-warning-soft/70 px-4 py-3 text-xs">
+          <div className="text-warning-fg">
+            <strong>بازیابی هوشمند از نقطه ذخیره (Checkpoint):</strong>{" "}
+            {completed > 0
+              ? `${completed.toLocaleString("fa-IR")} مرحله انجام‌شده ذخیره شده است؛ می‌توانید بدون از دست رفتن اطلاعات، از همین مرحله ادامه دهید.`
+              : "می‌توانید اجرای تیم را دوباره از همین مرحله آغاز کنید."}
+          </div>
+          <button type="button" className="btn-primary btn-sm shrink-0" onClick={onResume}>
+            <Icon name="refresh" size={14} />
+            بازیابی و ادامه از همین مرحله
+          </button>
+        </div>
+      )}
 
       {workflow.screenshots.length > 0 && (
         <div className="mt-4">

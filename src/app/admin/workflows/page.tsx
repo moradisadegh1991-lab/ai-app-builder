@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminWorkflowsPage() {
   const user = await requirePageUser();
-  if (!isPricingAdmin(user.id)) notFound();
+  if (!isPricingAdmin(user.id, process.env.PRICING_ADMIN_USER_IDS, user.email)) notFound();
 
   const summary = await loadAdminWorkflows();
 

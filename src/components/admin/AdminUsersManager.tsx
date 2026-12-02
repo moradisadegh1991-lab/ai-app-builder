@@ -223,6 +223,46 @@ export function AdminUsersManager({ initialUsers }: { initialUsers: AdminUserRow
                         >
                           {savingId === u.id ? "…" : "ذخیره"}
                         </button>
+                        <button
+                          type="button"
+                          title="افزودن ۵۰۰ هزار توکن سهمیه اضافی"
+                          className="btn-secondary btn-sm !min-h-8 !px-2 !text-[10px]"
+                          disabled={savingId === u.id}
+                          onClick={async () => {
+                            setSavingId(u.id);
+                            setNotice(null);
+                            try {
+                              const res = await fetch("/api/platform/config", {
+                                method: "PUT",
+                                headers: { "content-type": "application/json" },
+                                body: JSON.stringify({
+                                  action: "user_quota",
+                                  userId: u.id,
+                                  bonusTokens: 500_000,
+                                }),
+                              });
+                              if (!res.ok) throw new Error("افزایش سهمیه ناموفق بود.");
+                              setUsers((prev) =>
+                                prev.map((row) =>
+                                  row.id === u.id
+                                    ? {
+                                        ...row,
+                                        windowLimit: row.windowLimit + 500_000,
+                                        weekLimit: row.weekLimit + 500_000,
+                                      }
+                                    : row,
+                                ),
+                              );
+                              setNotice({ ok: true, text: `۵۰۰ هزار توکن سهمیه اضافی به ${u.email} اختصاص یافت.` });
+                            } catch (e) {
+                              setNotice({ ok: false, text: (e as Error).message });
+                            } finally {
+                              setSavingId(null);
+                            }
+                          }}
+                        >
+                          +۵۰۰K توکن
+                        </button>
                       </div>
                     </td>
                   </tr>

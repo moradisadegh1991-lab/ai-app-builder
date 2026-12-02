@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CheckoutButtons } from "@/components/CheckoutButtons";
+import { TopUpAndCryptoPanel } from "@/components/billing/TopUpAndCryptoPanel";
 import { Header } from "@/components/Header";
 import { PricingAdvisor } from "@/components/PricingAdvisor";
 import { PublicHeader } from "@/components/PublicHeader";
@@ -16,6 +17,7 @@ import {
 import { usageSummary } from "@/lib/billing/subscription";
 import type { PlanId } from "@/lib/db/schema";
 import { env } from "@/lib/env";
+import { getPlatformConfig } from "@/lib/platform/config";
 import { getCurrentUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -428,6 +430,18 @@ export default async function PricingPage({
             </div>
           </div>
         </section>
+
+        {/* Extra Token Top-Up & Crypto Checkout */}
+        {(() => {
+          const platformCfg = getPlatformConfig();
+          return (
+            <TopUpAndCryptoPanel
+              payments={platformCfg.payments}
+              extraTokenPricing={platformCfg.extraTokenPricing}
+              signedIn={Boolean(user)}
+            />
+          );
+        })()}
 
         {/* Subscription Rules */}
         <section className="rounded-2xl border border-line bg-surface-2 p-6">

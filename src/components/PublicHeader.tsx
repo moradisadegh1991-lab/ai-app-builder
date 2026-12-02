@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LanguageSwitcher } from "./LanguageProvider";
 import { ThemeToggle } from "./ThemeToggle";
 import { Brand } from "./ui/Brand";
 
@@ -29,6 +30,7 @@ export function PublicHeader() {
           </Link>
         </nav>
         <div className="ms-auto flex items-center gap-2">
+          <LanguageSwitcher />
           <ThemeToggle compact />
           <Link href="/#login" className="btn-primary btn-sm">
             شروع رایگان

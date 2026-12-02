@@ -7,7 +7,7 @@ import { HeaderBar } from "./HeaderBar";
 export async function Header({ user }: { user: schema.User }) {
   const { plan } = await activePlan(user.id);
   const displayName = user.name ?? user.githubLogin ?? user.email.split("@")[0]!;
-  const isAdmin = isPricingAdmin(user.id);
+  const isAdmin = isPricingAdmin(user.id, process.env.PRICING_ADMIN_USER_IDS, user.email);
 
   return (
     <HeaderBar

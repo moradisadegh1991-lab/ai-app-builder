@@ -34,7 +34,7 @@ export default async function AdminRevenuePage({
   searchParams: Promise<{ days?: string }>;
 }) {
   const user = await requirePageUser();
-  if (!isPricingAdmin(user.id)) notFound();
+  if (!isPricingAdmin(user.id, process.env.PRICING_ADMIN_USER_IDS, user.email)) notFound();
 
   const { days } = await searchParams;
   const parsedDays = Number(days ?? "30");

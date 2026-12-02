@@ -11,7 +11,7 @@ export async function GET() {
     const user = await requireApiUser();
     const config = listAgentModelConfigs();
     return NextResponse.json(
-      { config, canEdit: isPricingAdmin(user.id) },
+      { config, canEdit: isPricingAdmin(user.id, process.env.PRICING_ADMIN_USER_IDS, user.email) },
       { headers: { "Cache-Control": "no-store" } },
     );
   });
@@ -20,7 +20,7 @@ export async function GET() {
 export async function PUT(request: Request) {
   return handleRoute(async () => {
     const user = await requireApiUser();
-    requirePricingAdmin(user.id);
+    requirePricingAdmin(user.id, user.email);
     const body = await readJson(request, (v) => agentModelOverridesSchema.parse(v));
     saveAgentModelOverrides(body.overrides);
     const config = listAgentModelConfigs();

@@ -31,7 +31,7 @@ export default async function DashboardPage() {
   ]);
 
   const displayName = user.name ?? user.githubLogin ?? user.email.split("@")[0]!;
-  const isAdmin = isPricingAdmin(user.id);
+  const isAdmin = isPricingAdmin(user.id, process.env.PRICING_ADMIN_USER_IDS, user.email);
 
   return (
     <>

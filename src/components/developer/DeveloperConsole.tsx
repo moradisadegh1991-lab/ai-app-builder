@@ -5,20 +5,26 @@ import { useState } from "react";
 import type { AdminUserRow } from "@/lib/admin/platform";
 import type { AgentModelsPayload } from "@/lib/ai/agent-models";
 import type { DeveloperOverview } from "@/lib/developer/dashboard";
+import type { PlatformConfig } from "@/lib/platform/config";
 import { AdminUsersManager } from "@/components/admin/AdminUsersManager";
+import { PricingCalculatorPanel } from "@/components/admin/PricingCalculatorPanel";
 import { ServiceHealthPanel } from "@/components/ServiceHealthPanel";
 import { UsageMeter } from "@/components/UsageMeter";
 import { Icon, type IconName } from "@/components/ui/Icon";
+import { AgentModelPreferences } from "@/components/workspace/AgentModelPreferences";
 import { AgentModelsManager } from "./AgentModelsManager";
+import { PlatformGovernancePanel } from "./PlatformGovernancePanel";
 
-type TabId = "projects" | "runs" | "routing" | "users" | "diagnostics";
+type TabId = "projects" | "runs" | "routing" | "users" | "pricing" | "governance" | "diagnostics";
 
-const TABS: { id: TabId; label: string; icon: IconName }[] = [
+const TABS: { id: TabId; label: string; icon: IconName; adminOnly?: boolean }[] = [
   { id: "projects", label: "پروژه‌ها و پایپ‌لاین", icon: "git-branch" },
   { id: "runs", label: "بازرس ایجنت‌ها و اجراها", icon: "activity" },
   { id: "routing", label: "مدیریت مدل هر ایجنت (آروان)", icon: "zap" },
   { id: "users", label: "کاربران و سهمیه‌ها", icon: "user" },
-  { id: "diagnostics", label: "API، وب‌هوک و سلامت سیستم", icon: "terminal" },
+  { id: "pricing", label: "محاسبه نرخ و طرح‌ها", icon: "credit-card", adminOnly: true },
+  { id: "governance", label: "نقش‌ها و پرداخت‌ها", icon: "shield", adminOnly: true },
+  { id: "diagnostics", label: "API، وب‌هوک و سلامت", icon: "terminal" },
 ];
 
 const RUN_STATUS_META: Record<string, { label: string; cls: string }> = {
@@ -49,12 +55,16 @@ export function DeveloperConsole({
   initial,
   agentModels,
   isAdmin = false,
+  isDeveloper = false,
   initialUsers = null,
+  platformConfig = null,
 }: {
   initial: DeveloperOverview;
   agentModels: AgentModelsPayload;
   isAdmin?: boolean;
+  isDeveloper?: boolean;
   initialUsers?: AdminUserRow[] | null;
+  platformConfig?: PlatformConfig | null;
 }) {
   const [data, setData] = useState(initial);
   const [tab, setTab] = useState<TabId>("projects");
@@ -187,7 +197,7 @@ export function DeveloperConsole({
 
       {/* Navigation Tabs */}
       <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1" role="tablist" aria-label="بخش‌های پنل توسعه‌دهنده">
-        {TABS.map((item) => {
+        {TABS.filter((t) => !t.adminOnly || isAdmin).map((item) => {
           const active = tab === item.id;
           return (
             <button
@@ -427,6 +437,7 @@ export function DeveloperConsole({
       {/* TAB 3: ARVAN & PER-AGENT MODEL MANAGEMENT + BYOK */}
       {tab === "routing" && (
         <div className="flex flex-col gap-5">
+          <AgentModelPreferences needsBackend />
           <AgentModelsManager initial={agentModels} canEdit={isAdmin} />
 
           <section className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
@@ -475,7 +486,17 @@ export function DeveloperConsole({
         </div>
       )}
 
-      {/* TAB 4: API & DIAGNOSTICS */}
+      {/* TAB 5: PRICING CALCULATOR & DYNAMIC PLAN LIMITS */}
+      {tab === "pricing" && isAdmin && platformConfig && (
+        <PricingCalculatorPanel initialConfig={platformConfig} />
+      )}
+
+      {/* TAB 6: RBAC ROLES & PAYMENT GATEWAYS */}
+      {tab === "governance" && isAdmin && platformConfig && (
+        <PlatformGovernancePanel initialConfig={platformConfig} isDeveloper={isDeveloper} />
+      )}
+
+      {/* TAB 7: API & DIAGNOSTICS */}
       {tab === "diagnostics" && (
         <div className="flex flex-col gap-5">
           <section className="rounded-2xl border border-line bg-surface p-5 shadow-xs">

@@ -2,14 +2,18 @@ import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { db, schema } from "../db";
 import { HttpError } from "../http";
+import { isAdminOrDeveloper } from "../platform/config";
 import { isLiaraGateway, liaraModelPrice, type LiaraPrice } from "./liara-pricing";
 
-// UUID allowlist is configured server-side; never infer admin rights from email or the client.
-export function isPricingAdmin(userId: string, raw = process.env.PRICING_ADMIN_USER_IDS): boolean {
+// UUID allowlist is configured server-side; also recognizes primary developer & assigned admins/developers.
+export function isPricingAdmin(userId: string, raw = process.env.PRICING_ADMIN_USER_IDS, email?: string | null): boolean {
+  if (email && isAdminOrDeveloper(email, userId)) return true;
   return !!raw && raw.split(",").map(x => x.trim().toLowerCase()).includes(userId.toLowerCase());
 }
-export function requirePricingAdmin(userId: string) {
-  if (!isPricingAdmin(userId)) throw new HttpError(403, "دسترسی به تنظیمات قیمت مجاز نیست.");
+export function requirePricingAdmin(userId: string, email?: string | null) {
+  if (!isPricingAdmin(userId, process.env.PRICING_ADMIN_USER_IDS, email)) {
+    throw new HttpError(403, "دسترسی به تنظیمات مدیریتی مجاز نیست.");
+  }
 }
 export const tariffInput = z.object({
   model: z.string().trim().min(1).max(200).regex(/^[a-zA-Z0-9._/-]+$/),

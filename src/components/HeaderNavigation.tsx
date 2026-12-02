@@ -2,14 +2,15 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useLanguage, type AppLanguage } from "./LanguageProvider";
 import { Icon, type IconName } from "./ui/Icon";
 
-const NAV_ITEMS: { href: string; label: string; icon: IconName }[] = [
-  { href: "/dashboard", label: "پروژه‌ها", icon: "grid" },
-  { href: "/developer", label: "پنل توسعه‌دهنده", icon: "terminal" },
-  { href: "/guides", label: "راهنماها", icon: "book" },
-  { href: "/settings", label: "اتصال‌ها", icon: "settings" },
-  { href: "/pricing", label: "طرح‌ها", icon: "credit-card" },
+const NAV_ITEMS: { href: string; labels: Record<AppLanguage, string>; icon: IconName }[] = [
+  { href: "/dashboard", labels: { fa: "پروژه‌ها", ar: "المشاريع", en: "Projects" }, icon: "grid" },
+  { href: "/developer", labels: { fa: "پنل توسعه‌دهنده", ar: "لوحة المطوّر", en: "Developer" }, icon: "terminal" },
+  { href: "/guides", labels: { fa: "راهنماها", ar: "الأدلة", en: "Guides" }, icon: "book" },
+  { href: "/settings", labels: { fa: "اتصال‌ها", ar: "الاتصالات", en: "Connections" }, icon: "settings" },
+  { href: "/pricing", labels: { fa: "طرح‌ها", ar: "الباقات", en: "Pricing" }, icon: "credit-card" },
 ];
 
 function isActive(pathname: string, href: string) {
@@ -20,6 +21,7 @@ function isActive(pathname: string, href: string) {
 
 export function HeaderNavigation({ variant }: { variant: "desktop" | "mobile" }) {
   const pathname = usePathname() || "";
+  const { lang } = useLanguage();
 
   return (
     <nav
@@ -34,7 +36,7 @@ export function HeaderNavigation({ variant }: { variant: "desktop" | "mobile" })
           className="nav-link shrink-0"
         >
           <Icon name={item.icon} size={16} />
-          {item.label}
+          {item.labels[lang]}
         </Link>
       ))}
     </nav>

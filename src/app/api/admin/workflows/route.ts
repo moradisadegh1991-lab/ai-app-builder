@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   return handleRoute(async () => {
     const user = await requireApiUser();
-    requirePricingAdmin(user.id);
+    requirePricingAdmin(user.id, user.email);
     const summary = await loadAdminWorkflows();
     return NextResponse.json({ summary }, { headers: { "Cache-Control": "no-store" } });
   });
@@ -18,7 +18,7 @@ export async function GET() {
 export async function DELETE(request: Request) {
   return handleRoute(async () => {
     const user = await requireApiUser();
-    requirePricingAdmin(user.id);
+    requirePricingAdmin(user.id, user.email);
     const url = new URL(request.url);
     const runId = url.searchParams.get("runId");
     if (!runId) throw new HttpError(400, "شناسه runId الزامی است.");

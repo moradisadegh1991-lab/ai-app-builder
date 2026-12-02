@@ -17,7 +17,7 @@ function formatToman(value: number) {
 
 export default async function AdminOverviewPage() {
   const user = await requirePageUser();
-  if (!isPricingAdmin(user.id)) notFound();
+  if (!isPricingAdmin(user.id, process.env.PRICING_ADMIN_USER_IDS, user.email)) notFound();
 
   const [revenue, workflows] = await Promise.all([loadRevenueDashboard(30), loadAdminWorkflows(10)]);
 

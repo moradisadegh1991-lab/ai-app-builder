@@ -8,6 +8,7 @@ import { friendlyError } from "./friendly-error";
 import { StatusBadge } from "./StatusBadge";
 import { Icon } from "./ui/Icon";
 import { ActivityPanel } from "./workspace/ActivityPanel";
+import { AgentModelPreferences } from "./workspace/AgentModelPreferences";
 import { AgentTeamPanel } from "./workspace/AgentTeamPanel";
 import { BuildSection } from "./workspace/BuildSection";
 import { CodeSection } from "./workspace/CodeSection";
@@ -289,11 +290,17 @@ export function ProjectWorkspace({
             </div>
           )}
 
+          <AgentModelPreferences needsBackend={project.spec?.needsBackend ?? project.needsCloud ?? false} />
+
           <AgentTeamPanel
             workflow={project.workflow}
             base={base}
             cost={project.cost}
             needsBackend={project.spec?.needsBackend ?? project.needsCloud ?? false}
+            onResume={() => {
+              const kind = project.workflow?.kind === "spec" ? "spec" : "code";
+              void run(kind, `${base}/${kind === "spec" ? "spec" : "generate"}`, "POST", { provider });
+            }}
           />
 
           {estimate && <CostEstimate key={`${estimate.kind}-${provider}`} kind={estimate.kind} textLength={project.idea.length} screens={project.spec?.screens.length ?? 1} needsBackend={project.spec?.needsBackend ?? project.needsCloud ?? false} attachments={project.attachments.length} provider={activeProvider?.label ?? provider} model={activeProvider?.model} disabled={disabled} onCancel={() => setEstimate(null)} onConfirm={() => {
