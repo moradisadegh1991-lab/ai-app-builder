@@ -61,8 +61,10 @@ export async function POST(request: Request) {
   return handleRoute(async () => {
     const user = await requireApiUser();
     const body = await readJson(request, (v) => createSchema.parse(v));
-    await enforce("project-create", user.id, 20, 3600, "ساخت پروژه");
-    const { plan } = await activePlan(user.id);
+    const { plan, isDeveloper } = await activePlan(user.id);
+    if (!isDeveloper) {
+      await enforce("project-create", user.id, 20, 3600, "ساخت پروژه");
+    }
     if (plan.maxProjects !== null) {
       const [row] = await db()
         .select({ value: count() })

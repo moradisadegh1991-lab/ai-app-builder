@@ -125,6 +125,9 @@ export async function PUT(request: Request) {
         if (email === PRIMARY_DEVELOPER_EMAIL && body.role !== "developer") {
           throw new HttpError(400, "نقش حساب اصلی توسعه‌دهنده قابل کاهش نیست.");
         }
+        if (body.role === "developer" && !isDeveloperAccount(email)) {
+          throw new HttpError(400, "نقش توسعه‌دهنده فقط از طریق پیکربندی سرور (UNLIMITED_EMAILS) تعیین می‌شود.");
+        }
         cfg.userRoles[email] = body.role as UserRole;
         break;
       }

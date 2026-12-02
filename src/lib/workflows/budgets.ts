@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { UNLIMITED_TOKENS } from "../billing/plans";
 import { activePlan } from "../billing/subscription";
 import { HttpError } from "../http";
 import { queryRows } from "./sql";
@@ -37,11 +36,17 @@ export function moneyLimits(raw: string | undefined, free: boolean): Record<stri
 }
 export async function reserveUsage(userId: string, runId: string | undefined, tokens: number, platform: boolean, money?: MoneyReservation) {
   const id = randomUUID();
-  const { plan } = await activePlan(userId);
-  // Developer / unlimited accounts have zero token or monetary caps.
-  if (plan.windowTokens >= UNLIMITED_TOKENS) {
-    await queryRows<{ allowed: boolean }>(sql`select reserve_ai_usage(${id}::uuid,${userId}::uuid,${runId ?? null}::uuid,
-      ${tokens},false,${UNLIMITED_TOKENS}::bigint,${UNLIMITED_TOKENS}::bigint) as allowed`);
+  const { plan, isDeveloper } = await activePlan(userId);
+  // Developer accounts are exempt from internal token, monetary, and cumulative workflow caps,
+  // but still record actual key type (used_platform_key) and cost, and fail closed if reservation is rejected.
+  if (isDeveloper) {
+    const reservedToman = platform && money && Number.isSafeInteger(money.amount) && money.amount > 0 ? money.amount : null;
+    const rows = await queryRows<{ allowed: boolean }>(sql`select reserve_ai_usage_exempt(
+      ${id}::uuid,${userId}::uuid,${money?.projectId ?? null}::uuid,${runId ?? null}::uuid,
+      ${tokens},${platform},${reservedToman}::bigint) as allowed`);
+    if (!rows[0]?.allowed) {
+      throw new HttpError(409, "امکان ثبت رزرو مصرف برای این اجرا وجود ندارد؛ وضعیت اجرا یا حساب را بررسی کنید.");
+    }
     return id;
   }
   if (platform && (!money || !Number.isSafeInteger(money.amount) || money.amount < 1))

@@ -86,6 +86,42 @@ describe("OpenAI-compatible gateway", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
+  it("classifies Arvan 429 rate limits with Retry-After separately from credit exhaustion", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response('{"error":{"message":"Too many requests"}}', {
+          status: 429,
+          headers: { "retry-after": "3" },
+        }),
+      ),
+    );
+    const rateErr = await callProvider("gemini", { ...request, gatewayKind: "arvan", model: "Gemini-2.5-Pro" }).catch((v: unknown) => v);
+    expect(rateErr).toMatchObject({
+      name: "AiProviderError",
+      status: 429,
+      gatewayKind: "arvan",
+      reason: "rate_limit",
+      retryAfterMs: 3000,
+      message: expect.stringContaining("درگاه هوش مصنوعی آروان"),
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response('{"error":{"message":"Insufficient balance for this request"}}', { status: 429 }),
+      ),
+    );
+    const creditErr = await callProvider("gemini", { ...request, gatewayKind: "arvan", model: "Gemini-2.5-Pro" }).catch((v: unknown) => v);
+    expect(creditErr).toMatchObject({
+      name: "AiProviderError",
+      status: 402,
+      gatewayKind: "arvan",
+      reason: "credit",
+      message: expect.stringContaining("اعتبار درگاه هوش مصنوعی آروان"),
+    });
+  });
+
   it("reports a truncated answer instead of returning partial JSON", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok('{"a":', "length")));
     await expect(callProvider("openai", request)).rejects.toMatchObject({

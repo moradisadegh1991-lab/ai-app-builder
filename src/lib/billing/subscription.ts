@@ -1,14 +1,15 @@
 import { and, eq, gte, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { PlanId } from "../db/schema";
-import { env } from "../env";
 import { DEVELOPER_PLAN, PERIOD_DAYS, PLANS, UNLIMITED_TOKENS, WINDOW_HOURS, type Plan } from "./plans";
 import { getPlatformConfig, getUserQuotaOverride, resolveUserRole } from "../platform/config";
+import { isDeveloperEmail } from "../platform/developer";
 import { queryRows } from "../workflows/sql";
 
 export interface ActivePlan {
   plan: Plan;
   currentPeriodEnd: Date | null;
+  isDeveloper: boolean;
 }
 
 async function getUserEmail(userId: string): Promise<string | null> {
@@ -35,20 +36,16 @@ function applyDynamicPlan(plan: Plan): Plan {
 
 export async function activePlan(userId: string): Promise<ActivePlan> {
   const email = await getUserEmail(userId);
-  const emails = env.unlimitedEmails();
-  if (email && emails.includes(email.toLowerCase())) {
-    return { plan: DEVELOPER_PLAN, currentPeriodEnd: null };
+  if (isDeveloperEmail(email)) {
+    return { plan: DEVELOPER_PLAN, currentPeriodEnd: null, isDeveloper: true };
   }
   const role = resolveUserRole(email, userId);
-  if (role === "developer") {
-    return { plan: DEVELOPER_PLAN, currentPeriodEnd: null };
-  }
   if (role === "admin") {
-    return { plan: applyDynamicPlan(PLANS.pro), currentPeriodEnd: null };
+    return { plan: applyDynamicPlan(PLANS.pro), currentPeriodEnd: null, isDeveloper: false };
   }
   const [sub] = await db().select().from(schema.subscriptions).where(eq(schema.subscriptions.userId, userId)).limit(1);
-  if (!sub || sub.currentPeriodEnd < new Date()) return { plan: applyDynamicPlan(PLANS.free), currentPeriodEnd: null };
-  return { plan: applyDynamicPlan(PLANS[sub.plan]), currentPeriodEnd: sub.currentPeriodEnd };
+  if (!sub || sub.currentPeriodEnd < new Date()) return { plan: applyDynamicPlan(PLANS.free), currentPeriodEnd: null, isDeveloper: false };
+  return { plan: applyDynamicPlan(PLANS[sub.plan]), currentPeriodEnd: sub.currentPeriodEnd, isDeveloper: false };
 }
 
 /**
@@ -121,12 +118,11 @@ export interface UsageSummary {
 
 /** Usage in the rolling windows; a window "resets" when its oldest usage ages out. */
 export async function usageSummary(userId: string): Promise<UsageSummary> {
-  const { plan, currentPeriodEnd } = await activePlan(userId);
-  const isUnlimited = plan.windowTokens >= UNLIMITED_TOKENS;
+  const { plan, currentPeriodEnd, isDeveloper } = await activePlan(userId);
   const override = getUserQuotaOverride(userId);
-  const bonus = isUnlimited ? 0 : Math.max(0, override.bonusTokens ?? 0);
-  const effectiveWindowLimit = isUnlimited ? UNLIMITED_TOKENS : (override.windowTokens ?? plan.windowTokens) + bonus;
-  const effectiveWeekLimit = isUnlimited ? UNLIMITED_TOKENS : (override.weeklyTokens ?? plan.weeklyTokens) + bonus;
+  const bonus = isDeveloper ? 0 : Math.max(0, override.bonusTokens ?? 0);
+  const effectiveWindowLimit = isDeveloper ? UNLIMITED_TOKENS : (override.windowTokens ?? plan.windowTokens) + bonus;
+  const effectiveWeekLimit = isDeveloper ? UNLIMITED_TOKENS : (override.weeklyTokens ?? plan.weeklyTokens) + bonus;
   const windowMs = WINDOW_HOURS * 60 * 60_000;
   const weekMs = 7 * 24 * 60 * 60_000;
   const windowStart = new Date(Date.now() - windowMs);

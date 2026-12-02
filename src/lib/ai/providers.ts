@@ -1,7 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { AiProviderId, CompletionRequest, CompletionResult } from "./types";
-import { CompletionTruncatedError } from "./errors";
-import { HttpError } from "../http";
+import { AiProviderError, CompletionTruncatedError, parseRetryAfterMs } from "./errors";
 
 function completed(result: CompletionResult, truncated: boolean): CompletionResult {
   if (truncated) throw new CompletionTruncatedError(result);
@@ -26,11 +25,14 @@ function openAiUserContent(req: CompletionRequest) {
 
 const REQUEST_TIMEOUT_MS = 280_000;
 
+const CREDIT_EXHAUSTED_RE = /insufficient.*(credit|balance|funds|quota)|balance must be higher|out of credit/i;
+
 async function postJson(
   url: string,
   headers: Record<string, string>,
   body: unknown,
   signal?: AbortSignal,
+  gatewayKind?: string,
 ): Promise<any> {
   const response = await fetch(url, {
     method: "POST",
@@ -42,8 +44,20 @@ async function postJson(
   });
   const text = await response.text();
   if (!response.ok) {
-    if (response.status === 402) {
-      throw new HttpError(402, "اعتبار سرویس هوش مصنوعی برای مدل انتخاب‌شده کافی نیست. موجودی سرویس را بررسی کنید یا از بخش اتصالات یک کلید شخصی و مدل در دسترس انتخاب کنید؛ سپس دوباره تلاش کنید.");
+    const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
+    if (response.status === 402 || (response.status === 429 && CREDIT_EXHAUSTED_RE.test(text))) {
+      const message =
+        gatewayKind === "arvan"
+          ? "اعتبار درگاه هوش مصنوعی آروان کافی نیست. موجودی حساب آروان را بررسی کنید یا در بخش تنظیمات کلید API شخصی وارد کنید."
+          : "اعتبار سرویس هوش مصنوعی برای مدل انتخاب‌شده کافی نیست. موجودی سرویس را بررسی کنید یا از بخش اتصالات یک کلید شخصی و مدل در دسترس انتخاب کنید؛ سپس دوباره تلاش کنید.";
+      throw new AiProviderError(402, message, { gatewayKind, retryAfterMs, reason: "credit" });
+    }
+    if (response.status === 429) {
+      const message =
+        gatewayKind === "arvan"
+          ? "محدودیت نرخ درخواست درگاه هوش مصنوعی آروان فعال شده است. چند لحظه صبر کنید و دوباره تلاش کنید."
+          : "محدودیت نرخ درخواست سرویس هوش مصنوعی بالادست فعال شده است. چند لحظه دیگر دوباره تلاش کنید.";
+      throw new AiProviderError(429, message, { gatewayKind, retryAfterMs, reason: "rate_limit" });
     }
     throw new Error(`AI provider error ${response.status}: ${text.slice(0, 500)}`);
   }
@@ -197,10 +211,10 @@ async function callGateway(req: CompletionRequest): Promise<CompletionResult> {
   const headers = { authorization: req.gatewayKind === "arvan" ? `apikey ${req.apiKey.replace(/^apikey\s+/i, "")}` : `Bearer ${req.apiKey}` };
   let data: any;
   try {
-    data = await postJson(url, headers, { ...body, response_format: { type: "json_object" } }, req.signal);
+    data = await postJson(url, headers, { ...body, response_format: { type: "json_object" } }, req.signal, req.gatewayKind);
   } catch (error) {
     if (!(error instanceof Error) || !/ 400:/.test(error.message)) throw error;
-    data = await postJson(url, headers, body, req.signal);
+    data = await postJson(url, headers, body, req.signal, req.gatewayKind);
   }
   const choice = data.choices?.[0];
   return completed(

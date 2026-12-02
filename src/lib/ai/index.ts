@@ -1,5 +1,4 @@
 import type { z } from "zod";
-import { UNLIMITED_TOKENS } from "../billing/plans";
 import { activePlan, usageSummary } from "../billing/subscription";
 import { env } from "../env";
 import { HttpError } from "../http";
@@ -7,12 +6,12 @@ import { enforce } from "../rate-limit";
 import { getIntegration } from "../integrations/store";
 import { extractJsonObject } from "./json";
 import { callProvider } from "./providers";
-import { CompletionTruncatedError } from "./errors";
+import { AiProviderError, CompletionTruncatedError } from "./errors";
 import { estimateToman } from "./cost-estimate";
 import { isLiaraGateway, liaraCatalogPrice, parseConfiguredModelPrice } from "./liara-pricing";
 import { configuredLiaraPrice } from "./admin-pricing";
 import { resolveRoleModelOverride } from "./agent-models";
-import { arvanDefaultModel, arvanReferenceRate } from "./arvan-reference";
+import { arvanDefaultModel, arvanFallbackModel, arvanReferenceRate } from "./arvan-reference";
 import { AI_PROVIDERS, AI_PROVIDER_LABELS, type AiProviderId, type CompletionImage } from "./types";
 import { reserveUsage, settleUsage, tokenReservation, releaseUsage } from "../workflows/budgets";
 import type { AgentRole } from "../agents/contracts";
@@ -176,34 +175,63 @@ export interface StructuredCallOptions<T> {
   signal?: AbortSignal;
 }
 
+const MAX_ARVAN_RATE_LIMIT_RETRIES = 2;
+const MAX_RETRY_AFTER_WAIT_MS = 15_000;
+const DEFAULT_ARVAN_RETRY_WAIT_MS = 1_000;
+
+function waitForRetry(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) {
+    signal?.throwIfAborted();
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal!.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /**
  * Runs one model call that must return JSON matching `schema`, enforcing the
  * plan's usage windows and recording token usage for cost control.
  */
 export async function generateStructured<T>(options: StructuredCallOptions<T>): Promise<{ data: T; model: string }> {
-  const { plan: callerPlan } = await activePlan(options.userId);
-  const isUnlimitedDeveloper = callerPlan.windowTokens >= UNLIMITED_TOKENS;
-  // A burst guard on top of the plan's token windows (developers are never token-throttled).
-  if (!isUnlimitedDeveloper) {
+  const { plan: callerPlan, isDeveloper } = await activePlan(options.userId);
+  // A burst guard on top of the plan's token windows (developers are never request-throttled).
+  if (!isDeveloper) {
     await enforce("ai", options.userId, 60, 3600, "درخواست هوش مصنوعی");
   }
   const key = await resolveKey(options.userId, options.provider);
-  if (key.usedPlatformKey && !isUnlimitedDeveloper) await assertWithinPlan(options.userId);
+  if (key.usedPlatformKey && !isDeveloper) await assertWithinPlan(options.userId);
+  const useArvan = Boolean(key.usedPlatformKey && key.gatewayBaseUrl && arvanEnabled());
   if (options.role) {
-    const economy = !isUnlimitedDeveloper && key.usedPlatformKey && callerPlan.modelTier === "economy";
-    const useArvan = Boolean(key.usedPlatformKey && key.gatewayBaseUrl && arvanEnabled());
+    const economy = !isDeveloper && key.usedPlatformKey && callerPlan.modelTier === "economy";
     const model = resolveRoleModelOverride(options.role, { arvanEnabled: useArvan, economy });
     if (useArvan && !model)
       throw new HttpError(503, "مدل این نقش در درگاه آروان هنوز تنظیم نشده است.");
     if (model) key.model = key.gatewayBaseUrl ? gatewayModel(options.provider, model) : model;
   }
   let maxOutputTokens = options.maxOutputTokens;
-  // One bounded retry, separately reserved and metered, leaves room for models
-  // whose reasoning consumes part of the completion limit (e.g. Gemini Pro).
-  for (let attempt = 0; ; attempt++) {
+  let truncationRetries = 0;
+  let arvanRateLimitRetries = 0;
+  let switchedToFallback = false;
+  // Bounded retries: at most one retry for output truncation and bounded retries
+  // (respecting Retry-After and fallback model) for Arvan gateway 429s.
+  // Every attempt is separately reserved before calling the provider.
+  for (;;) {
     options.signal?.throwIfAborted();
     const reserved = tokenReservation(options.system, options.prompt, maxOutputTokens, options.images);
-    // Refuse platform-funded calls when model pricing or vision billing is unknown.
+    // Refuse platform-funded calls when model pricing or vision billing is unknown (non-developers).
     const quote = key.usedPlatformKey && !options.images?.length
       ? await gatewayPrice(key.gatewayBaseUrl, "platform", key.model) : null;
     // Public catalogue rates are estimates; reserve twice the higher rate to
@@ -212,10 +240,14 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
     const maxRateQuote = quote ? { ...quote, inputTomanPerMillion: rateMargin * Math.max(quote.inputTomanPerMillion, quote.outputTomanPerMillion), outputTomanPerMillion: rateMargin * Math.max(quote.inputTomanPerMillion, quote.outputTomanPerMillion) } : null;
     // Include a fixed allowance for protocol overhead; unknown image charges are not estimated.
     const maxCost = key.usedPlatformKey ? estimateToman(maxRateQuote, reserved + 4096, 0) : null;
-    if (key.usedPlatformKey && !isUnlimitedDeveloper && (!maxCost || maxCost < 1))
+    if (key.usedPlatformKey && !isDeveloper && (!maxCost || maxCost < 1))
       throw new HttpError(503, "قیمت معتبر این مدل در دسترس نیست؛ بعداً تلاش کنید یا کلید شخصی وارد کنید.");
-    const reservation = await reserveUsage(options.userId, options.runId, reserved, key.usedPlatformKey && !isUnlimitedDeveloper,
-      maxCost ? { projectId: options.projectId, amount: maxCost } : undefined);
+    const moneyReservation = maxCost
+      ? { projectId: options.projectId, amount: maxCost }
+      : options.projectId
+        ? { projectId: options.projectId, amount: 0 }
+        : undefined;
+    const reservation = await reserveUsage(options.userId, options.runId, reserved, key.usedPlatformKey, moneyReservation);
     // On an interrupted call, retain the hold: the remote provider may have billed it.
     let result;
     let truncated: CompletionTruncatedError | undefined;
@@ -223,7 +255,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
       result = await callProvider(options.provider, {
         apiKey: key.apiKey,
         gatewayBaseUrl: key.gatewayBaseUrl,
-        gatewayKind: key.gatewayBaseUrl && arvanEnabled() ? "arvan" : undefined,
+        gatewayKind: useArvan ? "arvan" : undefined,
         model: key.model,
         system: options.system,
         prompt: options.prompt,
@@ -241,7 +273,32 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
             ? Number(error.status)
             : Number(String(error).match(/AI provider error (\d{3}):/)?.[1]);
         // Rejections before inference consume no generated tokens. Unknown failures keep their hold.
-        if ([400, 401, 403, 404, 422, 429].includes(status)) await releaseUsage(reservation);
+        if ([400, 401, 402, 403, 404, 422, 429].includes(status)) await releaseUsage(reservation);
+        if (
+          useArvan &&
+          error instanceof AiProviderError &&
+          error.status === 429 &&
+          error.reason === "rate_limit" &&
+          arvanRateLimitRetries < MAX_ARVAN_RATE_LIMIT_RETRIES
+        ) {
+          arvanRateLimitRetries++;
+          const candidate = !switchedToFallback ? arvanFallbackModel(options.role, key.model) : undefined;
+          const fallbackQuote =
+            candidate && (isDeveloper || Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate)));
+          const usableFallback = fallbackQuote ? candidate : undefined;
+          if (error.retryAfterMs !== undefined && error.retryAfterMs > MAX_RETRY_AFTER_WAIT_MS && usableFallback) {
+            key.model = usableFallback;
+            switchedToFallback = true;
+            continue;
+          }
+          const waitMs = Math.min(error.retryAfterMs ?? DEFAULT_ARVAN_RETRY_WAIT_MS, MAX_RETRY_AFTER_WAIT_MS);
+          await waitForRetry(waitMs, options.signal);
+          if (arvanRateLimitRetries === MAX_ARVAN_RATE_LIMIT_RETRIES && usableFallback) {
+            key.model = usableFallback;
+            switchedToFallback = true;
+          }
+          continue;
+        }
         throw error;
       }
     }
@@ -264,7 +321,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
       const estimatedCostToman = estimateToman(tariff, inputTokens, outputTokens);
       await settleUsage(reservation, {
         projectId: options.projectId,
-        provider: key.usedPlatformKey && key.gatewayBaseUrl && arvanEnabled() ? "arvan" : options.provider,
+        provider: useArvan ? "arvan" : options.provider,
         model: result.model,
         purpose: options.purpose,
         inputTokens,
@@ -279,7 +336,8 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
 
     if (truncated) {
       const nextLimit = Math.min(maxOutputTokens * 2, 32768);
-      if (attempt >= 1 || nextLimit <= maxOutputTokens) throw truncated;
+      if (truncationRetries >= 1 || nextLimit <= maxOutputTokens) throw truncated;
+      truncationRetries++;
       maxOutputTokens = nextLimit;
       continue;
     }

@@ -1,6 +1,6 @@
 import { randomUUID, createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { isDeveloperAccount } from "../platform/config";
+import { isDeveloperEmail } from "../platform/developer";
 import { db, schema } from "../db";
 import { HttpError } from "../http";
 import { enforce } from "../rate-limit";
@@ -33,10 +33,12 @@ export async function enqueueWorkflow(user: schema.User, project: schema.Project
     throw new HttpError(400, "ابتدا نیازمندی‌ها را تأیید کنید.");
   if ((input.kind === "edit" || input.kind === "fix") && !project.currentGenerationId)
     throw new HttpError(400, "کد قبلی پیدا نشد.");
-  const isDev = isDeveloperAccount(user.email);
+  const isDev = isDeveloperEmail(user.email);
   if (!isDev) {
     await enforce("workflow", user.id, 20, 3600, "درخواست ساخت با تیم هوش مصنوعی");
   }
+  // Developers are exempt from cumulative workflow token limits in reserve_ai_usage_exempt;
+  // regular users keep the configured WORKFLOW_MAX_TOKENS ceiling.
   const maxTokens = isDev ? 10_000_000 : Number(process.env.WORKFLOW_MAX_TOKENS ?? 250000);
   if (!Number.isSafeInteger(maxTokens) || maxTokens < 1000 || maxTokens > 10_000_000)
     throw new Error("Invalid WORKFLOW_MAX_TOKENS");

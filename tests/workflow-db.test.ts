@@ -14,6 +14,7 @@ import { WorkflowYield } from "../src/lib/workflows/yield";
 import { configuredLiaraPrice, saveTariff } from "../src/lib/ai/admin-pricing";
 import { projectCost } from "../src/lib/billing/project-cost";
 import { saveVisualProject, loadVisualProject } from "../src/lib/visual/store";
+import { PRIMARY_DEVELOPER_EMAIL, getPlatformConfig } from "../src/lib/platform/config";
 
 const h = vi.hoisted(() => ({ database: null as unknown, agents: vi.fn() }));
 vi.mock("../src/lib/db", async () => ({
@@ -345,6 +346,94 @@ describe("atomic toman reservations", () => {
   it("never treats legacy unknown usage as zero", async () => {
     await database.insert(schema.usageRecords).values({ userId: user!.id, provider: "openai", model: "old", purpose: "spec", inputTokens: 1, outputTokens: 1, usedPlatformKey: true });
     await expect(reserveUsage(user!.id, undefined, 100, true, { amount: 1 })).rejects.toMatchObject({ status: 429 });
+  });
+});
+
+describe("developer quota exemption and platform-key accounting", () => {
+  const tightLimits = { platform_day: 10, platform_month: 10, user_day: 10, user_month: 10, project_day: 10, project_month: 10, run: 10 };
+  beforeEach(() => vi.stubEnv("AI_TOMAN_LIMITS_JSON", JSON.stringify({ common: tightLimits, free: tightLimits })));
+  afterAll(() => vi.unstubAllEnvs());
+
+  it("allows developers above internal token, monetary, and workflow run caps while recording used_platform_key=true", async () => {
+    const [dev] = await database.insert(schema.users).values({ email: PRIMARY_DEVELOPER_EMAIL }).returning();
+    const [devProject] = await database
+      .insert(schema.projects)
+      .values({ userId: dev!.id, name: "DevApp", slug: "dev-app", idea: "Developer project", aiProvider: "openai" })
+      .returning();
+    const runId = await enqueueWorkflow(dev!, devProject!, input);
+    await claimRun(runId);
+    // Simulate a legacy run with a tight max_tokens ceiling.
+    await client.query("update workflow_runs set max_tokens=1000 where id=$1", [runId]);
+
+    // Reserve well above workflow max_tokens (1000), plan tokens, and money limits (10 toman).
+    const res1 = await reserveUsage(dev!.id, runId, 500_000, true, { projectId: devProject!.id, amount: 50_000 });
+    const res2 = await reserveUsage(dev!.id, runId, 500_000, true, { projectId: devProject!.id, amount: 50_000 });
+    await settleUsage(res1, {
+      projectId: devProject!.id,
+      provider: "arvan",
+      model: "Kimi-K2.6",
+      purpose: "code",
+      inputTokens: 12_000,
+      outputTokens: 8_000,
+      runId,
+      role: "frontend",
+      estimatedCostToman: 14_000,
+    });
+    await settleUsage(res2, {
+      projectId: devProject!.id,
+      provider: "arvan",
+      model: "Gemini-2.5-Pro",
+      purpose: "code",
+      inputTokens: 10_000,
+      outputTokens: 5_000,
+      runId,
+      role: "architect",
+      estimatedCostToman: 10_000,
+    });
+
+    const reservations = await database.select().from(schema.usageReservations);
+    expect(reservations).toHaveLength(2);
+    expect(reservations.every((r) => r.usedPlatformKey === true)).toBe(true);
+
+    const records = await database.select().from(schema.usageRecords);
+    expect(records).toHaveLength(2);
+    expect(records.every((r) => r.usedPlatformKey === true)).toBe(true);
+    expect(records.reduce((sum, r) => sum + (r.estimatedCostToman ?? 0), 0)).toBe(24_000);
+  });
+
+  it("never ignores allowed=false for developers when the workflow run is not running", async () => {
+    const [dev] = await database.insert(schema.users).values({ email: PRIMARY_DEVELOPER_EMAIL }).returning();
+    const [devProject] = await database
+      .insert(schema.projects)
+      .values({ userId: dev!.id, name: "DevApp2", slug: "dev-app-2", idea: "Developer project", aiProvider: "openai" })
+      .returning();
+    const runId = await enqueueWorkflow(dev!, devProject!, input);
+    // Run is still queued (not running), so reserve_ai_usage_exempt must return false and reserveUsage must throw.
+    await expect(reserveUsage(dev!.id, runId, 5000, true, { projectId: devProject!.id, amount: 50 })).rejects.toMatchObject({ status: 409 });
+    expect(await database.select().from(schema.usageReservations)).toHaveLength(0);
+  });
+
+  it("keeps regular users on Max subscription or with panel developer label subject to internal caps", async () => {
+    const [maxUser] = await database.insert(schema.users).values({ email: "max-subscriber@example.com" }).returning();
+    const [maxProject] = await database
+      .insert(schema.projects)
+      .values({ userId: maxUser!.id, name: "MaxApp", slug: "max-app", idea: "Max subscriber project", aiProvider: "openai" })
+      .returning();
+    await database.insert(schema.subscriptions).values({
+      userId: maxUser!.id,
+      plan: "max",
+      currentPeriodEnd: new Date(Date.now() + 30 * 86400_000),
+    });
+    // Even if a panel label marks them as developer, it must NOT grant quota exemption.
+    const cfg = getPlatformConfig();
+    cfg.userRoles["max-subscriber@example.com"] = "developer";
+    try {
+      await expect(
+        reserveUsage(maxUser!.id, undefined, 1000, true, { projectId: maxProject!.id, amount: 50 }),
+      ).rejects.toMatchObject({ status: 429 });
+    } finally {
+      delete cfg.userRoles["max-subscriber@example.com"];
+    }
   });
 });
 

@@ -9,6 +9,21 @@ describe("user-facing errors", () => {
     expect(friendlyError('AI provider error 402: {"secret":"raw"}')).toContain("اعتبار");
     expect(friendlyError("401 Unauthorized")).toContain("وارد حساب");
   });
+  it("separates Arvan and upstream gateway 429s from internal quota exhaustion", () => {
+    const arvan429 = friendlyError("محدودیت نرخ درخواست درگاه هوش مصنوعی آروان فعال شده است.");
+    expect(arvan429).toContain("درگاه هوش مصنوعی آروان");
+    expect(arvan429).toContain("خارج از سهمیهٔ داخلی");
+
+    const upstream429 = friendlyError("AI provider error 429: rate limit exceeded");
+    expect(upstream429).toContain("بالادست");
+    expect(upstream429).toContain("خارج از سهمیهٔ داخلی");
+
+    const arvanCredit = friendlyError("اعتبار درگاه هوش مصنوعی آروان کافی نیست.");
+    expect(arvanCredit).toContain("اعتبار درگاه هوش مصنوعی آروان");
+
+    const internalQuota = friendlyError("بودجهٔ باقی‌مانده کافی نیست یا مصرف قبلی نیاز به بررسی دارد.");
+    expect(internalQuota).toContain("سهمیهٔ داخلی");
+  });
   it("translates workflow and setup errors into plain non-technical guidance", () => {
     expect(friendlyError("حساب GitHub متصل نیست.")).toContain("GitHub");
     expect(friendlyError("پس از دو دور اصلاح، بررسی کیفیت هنوز موفق نیست")).toContain("چند قدم کوچک‌تر");

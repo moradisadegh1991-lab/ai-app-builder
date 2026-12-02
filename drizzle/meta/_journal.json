@@ -92,6 +92,13 @@
       "when": 1795000000004,
       "tag": "0012_panoramic_champions",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795000000005,
+      "tag": "0013_developer_quota_exemption",
+      "breakpoints": true
     }
   ]
 }

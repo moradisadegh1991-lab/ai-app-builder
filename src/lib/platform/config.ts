@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { AGENT_ROLES, type AgentRole } from "@/lib/agents/contracts";
+import { isDeveloperEmail } from "./developer";
 import {
   DEFAULT_AGENT_PAIRS_BY_TIER,
   DEFAULT_DYNAMIC_PLANS,
@@ -97,9 +98,11 @@ export function clearPlatformConfigCache() {
 
 export function resolveUserRole(email: string | null | undefined, userId?: string): UserRole {
   const normalized = (email ?? "").trim().toLowerCase();
-  if (normalized === PRIMARY_DEVELOPER_EMAIL) return "developer";
+  if (isDeveloperEmail(normalized)) return "developer";
   const cfg = getPlatformConfig();
-  if (normalized && cfg.userRoles[normalized]) return cfg.userRoles[normalized]!;
+  const panelRole = normalized ? cfg.userRoles[normalized] : undefined;
+  // Panel labels alone never grant developer status; only authoritative server config does.
+  if (panelRole && panelRole !== "developer") return panelRole;
   // Respect legacy PRICING_ADMIN_USER_IDS env allowlist as admin.
   if (userId) {
     const raw = process.env.PRICING_ADMIN_USER_IDS;
@@ -111,7 +114,7 @@ export function resolveUserRole(email: string | null | undefined, userId?: strin
 }
 
 export function isDeveloperAccount(email: string | null | undefined): boolean {
-  return resolveUserRole(email) === "developer";
+  return isDeveloperEmail(email);
 }
 
 export function isAdminOrDeveloper(email: string | null | undefined, userId?: string): boolean {

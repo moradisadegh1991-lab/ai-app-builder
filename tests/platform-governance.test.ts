@@ -1,23 +1,47 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_AGENT_PAIRS_BY_TIER,
   PRIMARY_DEVELOPER_EMAIL,
   calculateRecommendedPrices,
+  clearPlatformConfigCache,
   estimateStageAndProject,
+  getPlatformConfig,
   hasFeatureAccess,
   isAdminOrDeveloper,
   isDeveloperAccount,
   resolveUserRole,
 } from "@/lib/platform/config";
+import { isDeveloperEmail } from "@/lib/platform/developer";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  clearPlatformConfigCache();
+});
 
 describe("platform governance, RBAC, pricing calculator, and stage estimator", () => {
   it("recognizes Moradisadegh1991@gmail.com as primary developer and admin", () => {
     expect(resolveUserRole("Moradisadegh1991@gmail.com")).toBe("developer");
     expect(resolveUserRole(PRIMARY_DEVELOPER_EMAIL)).toBe("developer");
     expect(isDeveloperAccount("MORADISADEGH1991@GMAIL.COM")).toBe(true);
+    expect(isDeveloperEmail("MORADISADEGH1991@GMAIL.COM")).toBe(true);
     expect(isAdminOrDeveloper("Moradisadegh1991@gmail.com")).toBe(true);
     expect(hasFeatureAccess("Moradisadegh1991@gmail.com", "manageRoles")).toBe(true);
     expect(hasFeatureAccess("Moradisadegh1991@gmail.com", "manageUserQuotas")).toBe(true);
+  });
+
+  it("unifies UNLIMITED_EMAILS developer detection and ignores panel developer labels", () => {
+    vi.stubEnv("UNLIMITED_EMAILS", "dev-team@example.com, SecondDev@Example.com");
+    expect(isDeveloperEmail("dev-team@example.com")).toBe(true);
+    expect(isDeveloperAccount("seconddev@example.com")).toBe(true);
+    expect(resolveUserRole("seconddev@example.com")).toBe("developer");
+
+    // Mutate in-memory panel config with a panel-only developer label for a regular user.
+    const cfg = getPlatformConfig();
+    cfg.userRoles["labeled@example.com"] = "developer";
+    expect(isDeveloperEmail("labeled@example.com")).toBe(false);
+    expect(isDeveloperAccount("labeled@example.com")).toBe(false);
+    expect(resolveUserRole("labeled@example.com")).toBe("customer");
+    delete cfg.userRoles["labeled@example.com"];
   });
 
   it("defaults regular users to customer role without admin/developer privileges", () => {

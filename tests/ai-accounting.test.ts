@@ -1,13 +1,15 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { z } from "zod";
 import { generateStructured } from "../src/lib/ai";
-import { CompletionTruncatedError } from "../src/lib/ai/errors";
+import { AiProviderError, CompletionTruncatedError } from "../src/lib/ai/errors";
 const h = vi.hoisted(() => ({
   call: vi.fn(),
   reserve: vi.fn(),
   settle: vi.fn(),
   release: vi.fn(),
   own: vi.fn(),
+  enforce: vi.fn(),
+  activePlan: vi.fn(),
 }));
 vi.mock("../src/lib/ai/admin-pricing", async () => {
   const { liaraModelPrice } = await import("../src/lib/ai/liara-pricing");
@@ -17,9 +19,9 @@ vi.mock("../src/lib/ai/providers", () => ({ callProvider: h.call }));
 vi.mock("../src/lib/integrations/store", () => ({
   getIntegration: h.own,
 }));
-vi.mock("../src/lib/rate-limit", () => ({ enforce: async () => undefined }));
+vi.mock("../src/lib/rate-limit", () => ({ enforce: h.enforce }));
 vi.mock("../src/lib/billing/subscription", () => ({
-  activePlan: async () => ({ plan: { modelTier: "economy" } }),
+  activePlan: h.activePlan,
   usageSummary: async () => ({
     plan: { name: "Free" },
     window: { used: 0, limit: 100000 },
@@ -44,6 +46,8 @@ const options = {
 beforeEach(() => {
   vi.resetAllMocks();
   h.own.mockResolvedValue(null);
+  h.enforce.mockResolvedValue(undefined);
+  h.activePlan.mockResolvedValue({ plan: { id: "free", modelTier: "economy" }, currentPeriodEnd: null, isDeveloper: false });
   vi.stubEnv("OPENAI_API_KEY", "test-key");
   vi.stubEnv("AI_GATEWAY_API_KEY", "test-key");
   vi.stubEnv("AI_GATEWAY_BASE_URL", "https://ai.liara.ir/v1");
@@ -198,5 +202,67 @@ describe("AI accounting around provider failures", () => {
     vi.stubEnv("AGENT_DESIGNER_ECONOMY_MODEL", "economy-model");
     await generateStructured({ ...options, role: "designer" });
     expect(h.call).toHaveBeenCalledWith("openai", expect.objectContaining({ model: "openai/economy-model" }));
+  });
+
+  it("reserves with usedPlatformKey=true for developers, skips rate-limit enforce, and never calls the model if reservation fails", async () => {
+    vi.stubEnv("AI_GATEWAY_KIND", "arvan");
+    vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
+    h.activePlan.mockResolvedValue({ plan: { id: "max", modelTier: "standard" }, currentPeriodEnd: null, isDeveloper: true });
+    h.call.mockResolvedValue({ text: '{"ok":true}', model: "Kimi-K2.6", inputTokens: 100, outputTokens: 20 });
+
+    await generateStructured({ ...options, role: "frontend", projectId: "proj-1" });
+    expect(h.enforce).not.toHaveBeenCalled();
+    expect(h.reserve).toHaveBeenCalledWith("user", undefined, 1000, true, expect.objectContaining({ projectId: "proj-1" }));
+    expect(h.settle).toHaveBeenCalledOnce();
+
+    h.call.mockClear();
+    h.reserve.mockRejectedValueOnce(new Error("reservation rejected"));
+    await expect(generateStructured({ ...options, role: "frontend" })).rejects.toThrow("reservation rejected");
+    expect(h.call).not.toHaveBeenCalled();
+  });
+
+  it("handles Arvan 429 with Retry-After, bounded retries, fallback model, and separate reservations", async () => {
+    vi.stubEnv("AI_GATEWAY_KIND", "arvan");
+    vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
+    h.activePlan.mockResolvedValue({ plan: { id: "max", modelTier: "standard" }, currentPeriodEnd: null, isDeveloper: true });
+    h.reserve.mockResolvedValueOnce("res-1").mockResolvedValueOnce("res-2").mockResolvedValueOnce("res-3");
+    h.call
+      .mockRejectedValueOnce(new AiProviderError(429, "محدودیت نرخ درخواست درگاه هوش مصنوعی آروان", { gatewayKind: "arvan", reason: "rate_limit", retryAfterMs: 0 }))
+      .mockRejectedValueOnce(new AiProviderError(429, "محدودیت نرخ درخواست درگاه هوش مصنوعی آروان", { gatewayKind: "arvan", reason: "rate_limit", retryAfterMs: 0 }))
+      .mockResolvedValueOnce({ text: '{"ok":true}', model: "Gemini-2.5-Pro", inputTokens: 50, outputTokens: 10 });
+
+    const out = await generateStructured({ ...options, role: "frontend" });
+    expect(out).toEqual({ data: { ok: true }, model: "Gemini-2.5-Pro" });
+    expect(h.call.mock.calls.map(([, req]) => req.model)).toEqual(["Kimi-K2.6", "Kimi-K2.6", "Gemini-2.5-Pro"]);
+    expect(h.release).toHaveBeenCalledWith("res-1");
+    expect(h.release).toHaveBeenCalledWith("res-2");
+    expect(h.reserve).toHaveBeenCalledTimes(3);
+    expect(h.settle).toHaveBeenCalledWith("res-3", expect.objectContaining({ model: "Gemini-2.5-Pro", provider: "arvan" }));
+  });
+
+  it("switches immediately to Arvan fallback when Retry-After is too long and stops after bounded retries", async () => {
+    vi.stubEnv("AI_GATEWAY_KIND", "arvan");
+    vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
+    h.activePlan.mockResolvedValue({ plan: { id: "max", modelTier: "standard" }, currentPeriodEnd: null, isDeveloper: true });
+    const longWait429 = new AiProviderError(429, "محدودیت نرخ درخواست درگاه هوش مصنوعی آروان", {
+      gatewayKind: "arvan",
+      reason: "rate_limit",
+      retryAfterMs: 60_000,
+    });
+    const quick429 = new AiProviderError(429, "محدودیت نرخ درخواست درگاه هوش مصنوعی آروان", {
+      gatewayKind: "arvan",
+      reason: "rate_limit",
+      retryAfterMs: 0,
+    });
+    h.call.mockRejectedValueOnce(longWait429).mockRejectedValueOnce(quick429).mockRejectedValueOnce(quick429);
+
+    await expect(generateStructured({ ...options, role: "architect" })).rejects.toMatchObject({
+      status: 429,
+      gatewayKind: "arvan",
+      reason: "rate_limit",
+    });
+    expect(h.call.mock.calls.map(([, req]) => req.model)).toEqual(["Gemini-2.5-Pro", "Kimi-K2.6", "Kimi-K2.6"]);
+    expect(h.call).toHaveBeenCalledTimes(3);
+    expect(h.release).toHaveBeenCalledTimes(3);
   });
 });

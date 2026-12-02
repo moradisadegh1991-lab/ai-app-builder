@@ -7,8 +7,8 @@ import { queryRows } from "../workflows/sql";
 /** An uncertain external action retains its admission to prevent repeated builds. */
 export async function admitBuild(userId: string, projectId: string, template: string, trigger: "push" | "dispatch") {
   if (template === "web") return null;
-  const { plan } = await activePlan(userId);
-  if (plan.id !== "free") return null;
+  const { plan, isDeveloper } = await activePlan(userId);
+  if (isDeveloper || plan.id !== "free") return null;
   const raw = process.env.FREE_BUILDS_PER_30_DAYS;
   if (!raw || !/^\d{1,4}$/.test(raw)) throw new HttpError(503, "سهمیه ساخت رایگان تنظیم نشده است؛ بعداً دوباره تلاش کنید.");
   const id = randomUUID();
