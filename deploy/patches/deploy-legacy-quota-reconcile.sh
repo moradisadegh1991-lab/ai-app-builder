@@ -59,16 +59,16 @@ for svc in "${SERVICES[@]}"; do
   sub="$(systemctl show "$svc" -p SubState --value)"
   pid="$(systemctl show "$svc" -p MainPID --value)"
   wd="$(systemctl show "$svc" -p WorkingDirectory --value)"
-  ef_raw="$(systemctl show "$svc" -p EnvironmentFiles --value | awk '{print $1}')"
-  ef="${ef_raw#-}"
+  ef_raw="$(systemctl show "$svc" -p EnvironmentFiles --value)"
+  ef_display="$(printf '%s\n' "$ef_raw" | awk 'NF {printf "%s%s", sep, $1; sep=","}')"
   [[ -n "$wd" && -d "$wd" ]] || die "WorkingDirectory for $svc is missing: ${wd:-<empty>}"
   wd="$(cd -- "$wd" && pwd -P)"
   SVC_DIR["$svc"]="$wd"
-  SVC_ENV["$svc"]="$ef"
+  SVC_ENV["$svc"]="$ef_raw"
   SVC_UID["$svc"]="$(stat -c '%u' "$wd")"
   SVC_GID["$svc"]="$(stat -c '%g' "$wd")"
   add_unique_dir "$wd"
-  echo "  $svc: state=${state}/${sub} pid=${pid} dir=${wd} env=${ef:-<none>}"
+  echo "  $svc: state=${state}/${sub} pid=${pid} dir=${wd} env=${ef_display:-<none>}"
 done
 
 WEB_DIR="${SVC_DIR[$WEB_SERVICE]}"
@@ -76,9 +76,18 @@ WEB_DIR="${SVC_DIR[$WEB_SERVICE]}"
 SOURCE_REPO="$(cd -- "$SOURCE_REPO" && pwd -P)"
 ORIGIN_URL="$(git -C "$SOURCE_REPO" remote get-url origin)"
 if [[ -z "$ENV_FILE" ]]; then
-  ENV_FILE="${SVC_ENV[$WEB_SERVICE]}"
+  # systemd may return several EnvironmentFiles on separate lines. The last
+  # readable file defining DATABASE_URL has the same precedence as systemd.
+  while IFS= read -r ef; do
+    ef="${ef%% *}"
+    ef="${ef#-}"
+    [[ -n "$ef" && -r "$ef" ]] || continue
+    if awk '/^[[:space:]]*DATABASE_URL=/{found=1} END{exit !found}' "$ef"; then
+      ENV_FILE="$ef"
+    fi
+  done <<< "${SVC_ENV[$WEB_SERVICE]}"
 fi
-[[ -n "$ENV_FILE" && -r "$ENV_FILE" ]] || die "Service env file is missing or unreadable: ${ENV_FILE:-<empty>}. Set ENV_FILE=/path/to/env."
+[[ -n "$ENV_FILE" && -r "$ENV_FILE" ]] || die "No readable web EnvironmentFile contains DATABASE_URL. Set ENV_FILE=/path/to/database-env."
 
 echo "  Using ENV_FILE=$ENV_FILE"
 echo "  Git source: $SOURCE_REPO (HEAD $(git -C "$SOURCE_REPO" rev-parse HEAD))"
