@@ -3,7 +3,8 @@ set -Eeuo pipefail
 umask 077
 
 # Backport PR #56 (sanitized Arvan 502/503/504 errors, 402 pre-inference release,
-# and non-sensitive retained-reservation audit logging) to the legacy 848fc2a
+# and non-sensitive retained-reservation audit logging), plus the independent
+# truncation retry counter already used on main, to the legacy 848fc2a
 # worker checkout. Works both when legacy-worker-arvan-424.patch is already
 # applied (production state) and on a clean 848fc2a checkout (staging state).
 # Never modifies usage_reservations or resumes any workflow.
@@ -16,12 +17,12 @@ PATCH_502_FILE="${PATCH_502_FILE:-$PATCH_DIR/legacy-worker-arvan-502-audit.patch
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/moradi-ideaapp}"
 EXPECTED_HEAD="848fc2a9a0078f542bd7db6ba4a4b2c1a45b8747"
 EXPECTED_PATCH_424_SHA256="74e3d85b7a10ceb84d276a5f021fbf89632077ce812ab46d8dc3a2096b166072"
-EXPECTED_PATCH_502_SHA256="48b49ce282394bb5ae3dd6b15ecf6920e24397a1a018dba50eae212ae5298a22"
+EXPECTED_PATCH_502_SHA256="3fa0fa3e8e5a661895e4924dde37009f3b7ea743a66fcc0cf8ea969cb9ebc461"
 FILES=(src/lib/ai/arvan-reference.ts src/lib/ai/providers.ts src/lib/ai/index.ts)
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 [[ $(id -u) -eq 0 ]] || die "Run as root."
-for tool in git sha256sum runuser psql systemctl npm curl cp chown chmod; do
+for tool in git sha256sum runuser psql systemctl npm curl cp chown chmod mktemp; do
   command -v "$tool" >/dev/null || die "Missing command: $tool"
 done
 [[ -f "$PATCH_424_FILE" ]] || die "424 patch file missing: $PATCH_424_FILE"
@@ -57,9 +58,8 @@ running="$(runuser -u postgres -- psql -X -Atqc "select count(*) from workflow_r
 systemctl is-active --quiet "$SPEC_SERVICE" || die "$SPEC_SERVICE is not active."
 systemctl is-active --quiet "$CODE_SERVICE" || die "$CODE_SERVICE is not active."
 
-backup="$BACKUP_DIR/worker-ai-before-502-audit-$(date -u +%Y%m%dT%H%M%SZ)"
-[[ ! -e "$backup" ]] || die "Backup path already exists: $backup"
-mkdir -p "$backup"
+mkdir -p "$BACKUP_DIR"
+backup="$(mktemp -d "$BACKUP_DIR/worker-ai-before-502-audit-$(date -u +%Y%m%dT%H%M%SZ).XXXXXX")"
 for file in "${FILES[@]}"; do
   mkdir -p "$backup/$(dirname "$file")"
   cp -a "$APP_DIR/$file" "$backup/$file"

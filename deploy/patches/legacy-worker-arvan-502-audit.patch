@@ -2,6 +2,19 @@ diff --git a/src/lib/ai/index.ts b/src/lib/ai/index.ts
 index 3073183..b764e12 100644
 --- a/src/lib/ai/index.ts
 +++ b/src/lib/ai/index.ts
+@@ -194,10 +194,11 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>):
+     if (model) key.model = key.gatewayBaseUrl ? gatewayModel(options.provider, model) : model;
+   }
+   let maxOutputTokens = options.maxOutputTokens;
++  let truncationRetries = 0;
+   let switchedToFallback = false;
+   // One bounded retry, separately reserved and metered, leaves room for models
+   // whose reasoning consumes part of the completion limit (e.g. Gemini Pro).
+-  for (let attempt = 0; ; attempt++) {
++  for (;;) {
+     options.signal?.throwIfAborted();
+     const reserved = tokenReservation(options.system, options.prompt, maxOutputTokens, options.images);
+     // Refuse platform-funded calls when model pricing or vision billing is unknown.
 @@ -237,8 +237,33 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>):
            error instanceof Error && "status" in error
              ? Number(error.status)
@@ -37,6 +50,18 @@ index 3073183..b764e12 100644
          if (key.usedPlatformKey && key.gatewayBaseUrl && arvanEnabled() && status === 424 && !switchedToFallback) {
            const candidate = arvanFallbackModel(key.model);
            if (candidate && await gatewayPrice(key.gatewayBaseUrl, "platform", candidate)) {
+@@ -286,9 +312,10 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>):
+     }
+
+     if (truncated) {
+       const nextLimit = Math.min(maxOutputTokens * 2, 32768);
+-      if (attempt >= 1 || nextLimit <= maxOutputTokens) throw truncated;
++      if (truncationRetries >= 1 || nextLimit <= maxOutputTokens) throw truncated;
++      truncationRetries++;
+       maxOutputTokens = nextLimit;
+       continue;
+     }
+     const parsed = options.schema.safeParse(extractJsonObject(result.text));
 diff --git a/src/lib/ai/providers.ts b/src/lib/ai/providers.ts
 index febcb38..a76a247 100644
 --- a/src/lib/ai/providers.ts

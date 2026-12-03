@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+export REAL_NPM="$(command -v npm)"
 fixture="$(mktemp -d /tmp/legacy-worker-502-audit.XXXXXX)"
 trap 'rm -rf "$fixture"' EXIT
 git clone --quiet --shared "$repo" "$fixture/app"
@@ -37,7 +38,7 @@ if [[ "${FAIL_TYPECHECK:-0}" == 1 ]]; then
   exit 1
 fi
 if [[ "${REAL_TYPECHECK:-0}" == 1 ]]; then
-  exec /usr/bin/npm "$@"
+  exec "$REAL_NPM" "$@"
 fi
 exit 0
 SH
@@ -80,9 +81,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { eq } from "drizzle-orm";
+import { z } from "zod";
 import { readdirSync, readFileSync } from "node:fs";
 import * as schema from "../src/lib/db/schema";
-import { enqueueWorkflow } from "../src/lib/workflows/queue";
+import { generateStructured } from "../src/lib/ai/index";
+import { CompletionTruncatedError } from "../src/lib/ai/errors";
+import { claimRun, enqueueWorkflow, taskStore } from "../src/lib/workflows/queue";
 import { workOne } from "../src/lib/workflows/worker";
 
 const h = vi.hoisted(() => ({ database: null as unknown }));
@@ -163,6 +167,117 @@ afterEach(() => {
 });
 
 describe("Legacy 848fc2a worker PR #56 backport staging test", () => {
+  it("keeps the truncation retry independent of a 424 fallback", async () => {
+    const completion = (finishReason: string, outputTokens: number) =>
+      new Response(JSON.stringify({
+        choices: [{ message: { content: '{"ok":true}' }, finish_reason: finishReason }],
+        model: "moonshotai/kimi-k2.6",
+        usage: { prompt_tokens: 100, completion_tokens: outputTokens },
+      }), { status: 200 });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('{"error":"failed dependency"}', { status: 424 }))
+      .mockResolvedValueOnce(completion("length", 6000))
+      .mockResolvedValueOnce(completion("stop", 7000));
+    vi.stubGlobal("fetch", fetchMock);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const runId = await enqueueWorkflow(user!, project!, { kind: "spec", provider: "gemini" });
+      const claimed = await claimRun(runId);
+      expect(claimed).not.toBeNull();
+      const result = await taskStore(claimed!, new AbortController().signal)
+        .step("design", "designer", { scenario: "fallback-truncation" }, () => generateStructured({
+        userId: user!.id, projectId: project!.id, runId, role: "designer",
+        provider: "gemini", purpose: "spec", system: "Design JSON", prompt: "Design the screen",
+        schema: z.object({ ok: z.boolean() }), maxOutputTokens: 6000,
+      }));
+      expect(result.data).toEqual({ ok: true });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(fetchMock.mock.calls.map(([, request]) => {
+        const body = JSON.parse(String(request?.body));
+        return [body.model, body.max_tokens];
+      })).toEqual([["Gemini-2.5-Pro", 6000], ["Kimi-K2.6", 6000], ["Kimi-K2.6", 12000]]);
+      const reservations = await database.select().from(schema.usageReservations)
+        .where(eq(schema.usageReservations.runId, runId));
+      expect(reservations.map((r) => r.state).sort()).toEqual(["held", "settled", "settled"].sort());
+      const records = await database.select().from(schema.usageRecords)
+        .where(eq(schema.usageRecords.runId, runId));
+      expect(records.map((r) => r.outputTokens).sort((a, b) => a - b)).toEqual([6000, 7000]);
+      expect(records.every((r) => r.estimatedCostToman !== null)).toBe(true);
+      const tasks = await database.select().from(schema.agentTasks)
+        .where(eq(schema.agentTasks.runId, runId));
+      expect(tasks).toMatchObject([{ key: "design", status: "succeeded" }]);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("stops after the one expanded-output retry following fallback", async () => {
+    const truncated = (outputTokens: number) => new Response(JSON.stringify({
+      choices: [{ message: { content: '{"ok":' }, finish_reason: "length" }],
+      model: "moonshotai/kimi-k2.6",
+      usage: { prompt_tokens: 100, completion_tokens: outputTokens },
+    }), { status: 200 });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('{"error":"failed dependency"}', { status: 424 }))
+      .mockResolvedValueOnce(truncated(6000))
+      .mockResolvedValueOnce(truncated(12000));
+    vi.stubGlobal("fetch", fetchMock);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const runId = await enqueueWorkflow(user!, project!, { kind: "spec", provider: "gemini" });
+      const claimed = await claimRun(runId);
+      expect(claimed).not.toBeNull();
+      await expect(taskStore(claimed!, new AbortController().signal)
+        .step("design", "designer", { scenario: "double-truncation" }, () => generateStructured({
+        userId: user!.id, projectId: project!.id, runId, role: "designer",
+        provider: "gemini", purpose: "spec", system: "Design JSON", prompt: "Design the screen",
+        schema: z.object({ ok: z.boolean() }), maxOutputTokens: 6000,
+      }))).rejects.toBeInstanceOf(CompletionTruncatedError);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      const reservations = await database.select().from(schema.usageReservations)
+        .where(eq(schema.usageReservations.runId, runId));
+      expect(reservations.map((r) => r.state).sort()).toEqual(["held", "settled", "settled"].sort());
+      const tasks = await database.select().from(schema.agentTasks)
+        .where(eq(schema.agentTasks.runId, runId));
+      expect(tasks).toMatchObject([{ key: "design", status: "failed" }]);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("does not send the expanded-output call when its separate reservation is rejected", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('{"error":"failed dependency"}', { status: 424 }))
+      .mockImplementationOnce(async () => {
+        const limits = JSON.parse(process.env.AI_TOMAN_LIMITS_JSON!);
+        limits.common.run = 1;
+        limits.free.run = 1;
+        vi.stubEnv("AI_TOMAN_LIMITS_JSON", JSON.stringify(limits));
+        return new Response(JSON.stringify({
+          choices: [{ message: { content: '{"ok":' }, finish_reason: "length" }],
+          model: "moonshotai/kimi-k2.6",
+          usage: { prompt_tokens: 100, completion_tokens: 6000 },
+        }), { status: 200 });
+      });
+    vi.stubGlobal("fetch", fetchMock);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const runId = await enqueueWorkflow(user!, project!, { kind: "spec", provider: "gemini" });
+      expect(await claimRun(runId)).not.toBeNull();
+      await expect(generateStructured({
+        userId: user!.id, projectId: project!.id, runId, role: "designer",
+        provider: "gemini", purpose: "spec", system: "Design JSON", prompt: "Design the screen",
+        schema: z.object({ ok: z.boolean() }), maxOutputTokens: 6000,
+      })).rejects.toMatchObject({ status: 429 });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const reservations = await database.select().from(schema.usageReservations)
+        .where(eq(schema.usageReservations.runId, runId));
+      expect(reservations.map((r) => r.state).sort()).toEqual(["held", "settled"].sort());
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   it("handles 424 -> 502 nginx HTML without leakage or extra retries, retains both holds, and logs safe audit metadata", async () => {
     const fetchMock = vi
       .fn()
