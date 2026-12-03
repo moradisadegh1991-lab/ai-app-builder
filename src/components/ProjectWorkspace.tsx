@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button, Progress, Select } from "glisse";
 import type { ProjectView } from "@/lib/projects";
 import { api, type ProviderInfo, type ProvidersResponse } from "./api";
 import { friendlyError } from "./friendly-error";
 import { StatusBadge } from "./StatusBadge";
 import { Icon } from "./ui/Icon";
+import { TONE_BADGE } from "./ui/status";
 import { ActivityPanel } from "./workspace/ActivityPanel";
 import { AgentModelPreferences } from "./workspace/AgentModelPreferences";
 import { AgentTeamPanel } from "./workspace/AgentTeamPanel";
@@ -15,7 +17,14 @@ import { CodeSection } from "./workspace/CodeSection";
 import { CostEstimate } from "./workspace/CostEstimate";
 import { VisualStudio } from "./workspace/VisualStudio";
 import { CloudDeploySection, LocalDeploySection, VpsDeploySection } from "./workspace/DeploySection";
-import { currentSection, nextAction, workspaceFacts, workspaceSections, type SectionId } from "./workspace/model";
+import {
+  currentSection,
+  nextAction,
+  workspaceFacts,
+  workspacePrimaryState,
+  workspaceSections,
+  type SectionId,
+} from "./workspace/model";
 import { OverviewSection } from "./workspace/OverviewSection";
 import { PreviewSection } from "./workspace/PreviewSection";
 import { RequirementsSection } from "./workspace/RequirementsSection";
@@ -181,12 +190,41 @@ export function ProjectWorkspace({
   const facts = workspaceFacts(project);
   const sections = useMemo(() => workspaceSections(project, disabled), [project, disabled]);
   const next = nextAction(project, githubConnected);
+  const busyMessage = busy ? BUSY_MESSAGES[busy] : null;
+  const primary = useMemo(
+    () => workspacePrimaryState(project, githubConnected, busyMessage),
+    [project, githubConnected, busyMessage],
+  );
   // The live preview disappears when the site is no longer deployed.
   const activeSection: SectionId = section === "preview" && !facts.previewUrl ? "overview" : section;
   const activeProvider = providers.find((item) => item.id === provider);
+  const providerItems = useMemo(
+    () =>
+      providers.length === 0
+        ? [{ value: provider, label: "در حال بارگذاری…" }]
+        : providers.map((item) => ({
+            value: item.id,
+            label: `${item.label} — ${item.model}${!item.available ? " (غیرفعال)" : ""}`,
+            disabled: !item.available,
+          })),
+    [providers, provider],
+  );
+
+  const handleResumeWorkflow = useCallback(() => {
+    const kind = project.workflow?.kind ?? "spec";
+    void run(kind, `${base}/workflow`, "POST", {});
+  }, [project.workflow?.kind, run, base]);
+
+  const handlePrimaryAction = useCallback(() => {
+    if (primary.actionKind === "resume-workflow") {
+      handleResumeWorkflow();
+      return;
+    }
+    go(primary.targetSection);
+  }, [primary.actionKind, primary.targetSection, handleResumeWorkflow, go]);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5" data-glisse-refraction="off">
       {/* Project bar */}
       <div className="workspace-project-bar flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
         <div className="min-w-0">
@@ -213,20 +251,16 @@ export function ProjectWorkspace({
           <label htmlFor="workspace-ai-provider" className="text-xs font-semibold text-muted">
             ارائه‌دهندهٔ پیش‌فرض تیم
           </label>
-          <select
+          <Select
             id="workspace-ai-provider"
-            className="input"
+            size="lg"
+            items={providerItems}
             value={provider}
-            onChange={(event) => setProvider(event.target.value as ProviderInfo["id"])}
-          >
-            {providers.length === 0 && <option value={provider}>در حال بارگذاری…</option>}
-            {providers.map((item) => (
-              <option key={item.id} value={item.id} disabled={!item.available}>
-                {item.label} — {item.model}
-                {!item.available ? " (غیرفعال)" : ""}
-              </option>
-            ))}
-          </select>
+            onValueChange={(value) => {
+              if (isAiProviderId(value)) setProvider(value);
+            }}
+            className="w-full"
+          />
           {activeProvider && !activeProvider.available && (
             <span className="text-xs text-warning-fg">
               این مدل در دسترس نیست؛ در صفحهٔ اتصال‌ها کلید آن را وارد کنید.
@@ -234,6 +268,79 @@ export function ProjectWorkspace({
           )}
         </div>
       </div>
+
+      {/* Current state, single primary next action, progress, and compact cost summary — shown before secondary tabs */}
+      <section aria-label="وضعیت فعلی و اقدام بعدی" className="panel overflow-hidden shadow-xs">
+        <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="eyebrow">{primary.eyebrow}</span>
+              <span className={`${TONE_BADGE[primary.tone]} badge-dot`} role="status">
+                {primary.statusText}
+              </span>
+              {primary.settlementPending && (
+                <span className="badge badge-warning">
+                  {project.cost.heldCalls.toLocaleString("fa-IR")} درخواست در حال تسویه
+                </span>
+              )}
+              {primary.verificationPending && !primary.loading && (
+                <span className="badge badge-warning">بازبینی در انتظار تأیید</span>
+              )}
+            </div>
+            <h2 className="text-base font-extrabold text-fg sm:text-lg">{primary.title}</h2>
+            <p className="text-xs leading-6 text-muted sm:text-sm">{primary.description}</p>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="filled"
+              size="lg"
+              loading={primary.loading}
+              disabled={primary.actionKind === "resume-workflow" && disabled}
+              onClick={handlePrimaryAction}
+              icon={
+                primary.actionKind === "resume-workflow" ? (
+                  <Icon name="refresh" size={16} />
+                ) : (
+                  <Icon name="arrow-left" size={16} />
+                )
+              }
+              className="min-h-11 w-full justify-center text-sm font-bold sm:w-auto"
+            >
+              {primary.actionLabel}
+            </Button>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-3 border-t border-line bg-surface-2/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <span className="shrink-0 text-xs font-semibold text-muted">
+              پیشرفت: {primary.completedSteps.toLocaleString("fa-IR")} از {primary.totalSteps.toLocaleString("fa-IR")}
+            </span>
+            <Progress
+              value={primary.completedSteps}
+              max={Math.max(1, primary.totalSteps)}
+              aria-label="پیشرفت مراحل پروژه"
+              className="flex-1"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted" aria-label="خلاصه هزینه مصرف">
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 font-medium text-fg-2">
+              <Icon name="credit-card" size={13} className="text-primary" />
+              {project.cost.pricedCalls > 0
+                ? `${project.cost.estimatedToman.toLocaleString("fa-IR")} تومان (تخمینی)`
+                : "بدون مصرف ثبت‌شده"}
+            </span>
+            {project.cost.unpricedCalls > 0 && (
+              <span className="text-[11px] text-warning-fg">
+                {project.cost.unpricedCalls.toLocaleString("fa-IR")} مورد بدون نرخ
+              </span>
+            )}
+          </div>
+        </div>
+      </section>
 
       <WorkspaceNav variant="tabs" sections={sections} active={activeSection} onSelect={go} />
 
@@ -297,10 +404,7 @@ export function ProjectWorkspace({
             base={base}
             cost={project.cost}
             needsBackend={project.spec?.needsBackend ?? project.needsCloud ?? false}
-            onResume={() => {
-              const kind = project.workflow?.kind ?? "spec";
-              void run(kind, `${base}/workflow`, "POST", {});
-            }}
+            onResume={handleResumeWorkflow}
           />
 
           {estimate && <CostEstimate key={`${estimate.kind}-${provider}`} kind={estimate.kind} textLength={project.idea.length} screens={project.spec?.screens.length ?? 1} needsBackend={project.spec?.needsBackend ?? project.needsCloud ?? false} attachments={project.attachments.length} provider={activeProvider?.label ?? provider} model={activeProvider?.model} disabled={disabled} onCancel={() => setEstimate(null)} onConfirm={() => {

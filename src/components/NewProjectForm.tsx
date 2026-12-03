@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { Button, SegmentedControl, Select } from "glisse";
 import type { Attachment } from "@/lib/attachments";
 import { prepareAttachments } from "@/lib/attachments-client";
 import { api, type ProviderInfo, type ProvidersResponse } from "./api";
@@ -205,6 +206,24 @@ export function NewProjectForm() {
   const [activeStep, setActiveStep] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const providerSelectItems = useMemo(() => {
+    if (providerLoading) return [{ value: "", label: "در حال دریافت مدل‌ها...", disabled: true }];
+    if (providers.length === 0) return [{ value: "", label: "مدلی در دسترس نیست", disabled: true }];
+    return providers.map((item) => ({
+      value: item.id,
+      label: `${item.label}${item.available ? ` — ${item.model}` : " (غیرفعال)"}`,
+      disabled: !item.available,
+    }));
+  }, [providerLoading, providers]);
+
+  const templateSelectItems = useMemo(
+    () => [
+      { value: "capacitor", label: "React + Capacitor (پیشنهادی — با آزمون تصویری مرورگر)" },
+      { value: "expo", label: "React Native (Expo)" },
+    ],
+    [],
+  );
 
   useEffect(() => {
     try {
@@ -583,24 +602,34 @@ export function NewProjectForm() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="segmented" role="group" aria-label="حالت فرم ساخت پروژه">
-            <button
-              type="button"
-              aria-pressed={mode === "simple"}
-              onClick={() => switchMode("simple")}
-            >
-              <Icon name="sparkles" size={14} />
-              شروع آسان (پیشنهادی)
-            </button>
-            <button
-              type="button"
-              aria-pressed={mode === "advanced"}
-              onClick={() => switchMode("advanced")}
-            >
-              <Icon name="settings" size={14} />
-              تنظیمات پیشرفته
-            </button>
-          </div>
+          <SegmentedControl
+            aria-label="حالت فرم ساخت پروژه"
+            size="md"
+            value={mode}
+            onValueChange={(next) => {
+              if (next === "simple" || next === "advanced") switchMode(next);
+            }}
+            items={[
+              {
+                value: "simple",
+                label: (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                    <Icon name="sparkles" size={14} />
+                    شروع آسان (پیشنهادی)
+                  </span>
+                ),
+              },
+              {
+                value: "advanced",
+                label: (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                    <Icon name="settings" size={14} />
+                    تنظیمات پیشرفته
+                  </span>
+                ),
+              },
+            ]}
+          />
         </div>
       </div>
 
@@ -794,22 +823,15 @@ export function NewProjectForm() {
                   <label className="label" htmlFor="simple-provider">
                     هوش مصنوعی سازنده
                   </label>
-                  <select
+                  <Select
                     id="simple-provider"
-                    className="input"
+                    size="lg"
+                    className="w-full"
+                    items={providerSelectItems}
                     value={aiProvider}
-                    onChange={(event) => setAiProvider(event.target.value as ProviderInfo["id"])}
+                    onValueChange={(val) => setAiProvider(val as ProviderInfo["id"])}
                     disabled={providerLoading || providers.length === 0}
-                  >
-                    {providerLoading && <option value="">در حال دریافت مدل‌ها...</option>}
-                    {!providerLoading && providers.length === 0 && <option value="">مدلی در دسترس نیست</option>}
-                    {providers.map((provider) => (
-                      <option key={provider.id} value={provider.id} disabled={!provider.available}>
-                        {provider.label}
-                        {provider.available ? ` — ${provider.model}` : " (غیرفعال)"}
-                      </option>
-                    ))}
-                  </select>
+                  />
                   {providerError && (
                     <p className="form-hint !text-danger-fg">دریافت فهرست مدل‌ها ناموفق بود: {providerError}</p>
                   )}
@@ -1047,15 +1069,16 @@ export function NewProjectForm() {
                 <label className="label" htmlFor="template">
                   فناوری اپلیکیشن
                 </label>
-                <select
+                <Select
                   id="template"
-                  className="input"
+                  size="lg"
+                  className="w-full"
+                  items={templateSelectItems}
                   value={template}
-                  onChange={(event) => setTemplate(event.target.value as Template)}
-                >
-                  <option value="capacitor">React + Capacitor (پیشنهادی — با آزمون تصویری مرورگر)</option>
-                  <option value="expo">React Native (Expo)</option>
-                </select>
+                  onValueChange={(val) => {
+                    if (val === "capacitor" || val === "expo") setTemplate(val);
+                  }}
+                />
                 <p className="form-hint">Capacitor امکان پیش‌نمایش و آزمون بصری خودکار توسط تیم هوش مصنوعی را دارد.</p>
               </div>
             )}
@@ -1064,22 +1087,15 @@ export function NewProjectForm() {
               <label className="label" htmlFor="provider">
                 مدل هوش مصنوعی
               </label>
-              <select
+              <Select
                 id="provider"
-                className="input"
+                size="lg"
+                className="w-full"
+                items={providerSelectItems}
                 value={aiProvider}
-                onChange={(event) => setAiProvider(event.target.value as ProviderInfo["id"])}
+                onValueChange={(val) => setAiProvider(val as ProviderInfo["id"])}
                 disabled={providerLoading || providers.length === 0}
-              >
-                {providerLoading && <option value="">در حال دریافت مدل‌ها...</option>}
-                {!providerLoading && providers.length === 0 && <option value="">مدلی در دسترس نیست</option>}
-                {providers.map((provider) => (
-                  <option key={provider.id} value={provider.id} disabled={!provider.available}>
-                    {provider.label}
-                    {provider.available ? ` — ${provider.model}` : " (غیرفعال)"}
-                  </option>
-                ))}
-              </select>
+              />
               {providerError && (
                 <p className="form-hint !text-danger-fg">دریافت فهرست مدل‌ها ناموفق بود: {providerError}</p>
               )}
@@ -1147,9 +1163,13 @@ export function NewProjectForm() {
         )}
 
         {isLastStep ? (
-          <button
+          <Button
             key="submit-project"
             type="submit"
+            variant="filled"
+            size="lg"
+            loading={busy}
+            icon={<Icon name="sparkles" size={16} />}
             disabled={
               busy ||
               !kind ||
@@ -1158,34 +1178,26 @@ export function NewProjectForm() {
               !aiProvider ||
               !providers.some((provider) => provider.id === aiProvider && provider.available)
             }
-            className="btn-primary btn-lg"
+            className="min-h-11 justify-center text-sm font-bold"
           >
-            {busy ? (
-              <>
-                <span className="spinner" aria-hidden="true" />
-                در حال ساخت پروژه…
-              </>
-            ) : (
-              <>
-                <Icon name="sparkles" size={16} />
-                ساخت پروژه و شروع کار تیم هوشمند
-              </>
-            )}
-          </button>
+            {busy ? "در حال ساخت پروژه…" : "ساخت پروژه و شروع کار تیم هوشمند"}
+          </Button>
         ) : (
-          <button
+          <Button
             key="next-step"
             type="button"
+            variant="filled"
+            size="lg"
+            icon={<Icon name="arrow-left" size={16} />}
             onClick={(event) => {
               event.preventDefault();
               goNext();
             }}
             disabled={busy}
-            className="btn-primary btn-lg"
+            className="min-h-11 justify-center text-sm font-bold"
           >
             ادامه
-            <Icon name="arrow-left" size={16} />
-          </button>
+          </Button>
         )}
       </div>
     </form>

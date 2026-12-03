@@ -1,3 +1,6 @@
+"use client";
+
+import { Toolbar } from "glisse";
 import type { UserRole } from "@/lib/platform/shared";
 import { HeaderNavigation } from "./HeaderNavigation";
 import { LanguageSwitcher } from "./LanguageProvider";
@@ -25,7 +28,7 @@ export function HeaderBar({
   return (
     <header className="app-header">
       <div className="page-container">
-        <div className="flex h-17 items-center gap-3">
+        <div className="flex min-h-16 items-center gap-2.5 sm:gap-3">
           <NavDrawer
             displayName={displayName}
             email={email}
@@ -37,17 +40,26 @@ export function HeaderBar({
           <Brand href="/dashboard" />
           <div className="mx-1 hidden h-6 w-px bg-line lg:block" aria-hidden="true" />
           <HeaderNavigation variant="desktop" />
-          <div className="ms-auto flex items-center gap-2">
-            <div className="hidden sm:block">
-              <LanguageSwitcher />
-            </div>
-            <ThemeToggle compact />
-            <UserMenu
-              displayName={displayName}
-              email={email}
-              avatarUrl={avatarUrl}
-              planName={planName}
-              isAdmin={isAdmin}
+          <div className="ms-auto flex shrink-0 items-center">
+            <Toolbar
+              aria-label="ابزارهای نوار بالا"
+              className="!gap-2 !p-0"
+              items={[
+                <div key="lang" className="hidden sm:block">
+                  <LanguageSwitcher />
+                </div>,
+                <div key="theme" className="hidden sm:block">
+                  <ThemeToggle compact />
+                </div>,
+                <UserMenu
+                  key="user"
+                  displayName={displayName}
+                  email={email}
+                  avatarUrl={avatarUrl}
+                  planName={planName}
+                  isAdmin={isAdmin}
+                />,
+              ]}
             />
           </div>
         </div>

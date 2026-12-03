@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { Button, SearchField, SegmentedControl } from "glisse";
 import { Icon } from "./ui/Icon";
 import { TONE_BADGE, projectStatus } from "./ui/status";
 
@@ -15,9 +16,18 @@ export type ProjectItem = {
   updatedAt: Date | string;
 };
 
-type Filter = "all" | "app" | "website";
+export type ProjectFilter = "all" | "app" | "website";
 
 const HOSTING_LABEL: Record<ProjectItem["hosting"], string> = { none: "روی گوشی", vps: "VPS", vercel: "Vercel" };
+
+export function filterProjects(projects: ProjectItem[], query: string, filter: ProjectFilter): ProjectItem[] {
+  const q = query.trim().toLocaleLowerCase();
+  return projects.filter(
+    (project) =>
+      (filter === "all" || project.kind === filter) &&
+      (!q || project.name.toLocaleLowerCase().includes(q) || project.idea.toLocaleLowerCase().includes(q)),
+  );
+}
 
 function formatDate(value: Date | string) {
   const date = value instanceof Date ? value : new Date(value);
@@ -28,18 +38,11 @@ function formatDate(value: Date | string) {
 /** Searchable, filterable list of the user's projects. */
 export function ProjectList({ projects }: { projects: ProjectItem[] }) {
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<ProjectFilter>("all");
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLocaleLowerCase();
-    return projects.filter(
-      (project) =>
-        (filter === "all" || project.kind === filter) &&
-        (!q || project.name.toLocaleLowerCase().includes(q) || project.idea.toLocaleLowerCase().includes(q)),
-    );
-  }, [projects, query, filter]);
+  const filtered = useMemo(() => filterProjects(projects, query, filter), [projects, query, filter]);
 
-  const filters: { id: Filter; label: string; count: number }[] = [
+  const filters: { id: ProjectFilter; label: string; count: number }[] = [
     { id: "all", label: "همه", count: projects.length },
     { id: "app", label: "اپ‌ها", count: projects.filter((project) => project.kind === "app").length },
     { id: "website", label: "وب‌سایت‌ها", count: projects.filter((project) => project.kind === "website").length },
@@ -66,28 +69,36 @@ export function ProjectList({ projects }: { projects: ProjectItem[] }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative w-full sm:max-w-sm">
-          <Icon
-            name="search"
-            size={16}
-            className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-faint"
-          />
-          <input
-            type="search"
+        <div className="w-full sm:max-w-sm">
+          <SearchField
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onValueChange={setQuery}
+            size="lg"
             placeholder="جست‌وجو در نام و ایدهٔ پروژه‌ها"
             aria-label="جست‌وجوی پروژه‌ها"
-            className="input !ps-9"
+            className="w-full"
           />
         </div>
-        <div className="segmented self-start" role="group" aria-label="فیلتر نوع پروژه">
-          {filters.map((item) => (
-            <button key={item.id} type="button" onClick={() => setFilter(item.id)} aria-pressed={filter === item.id}>
-              {item.label}
-              <span className="text-xs text-faint">{item.count.toLocaleString("fa-IR")}</span>
-            </button>
-          ))}
+        <div className="self-start">
+          <SegmentedControl
+            aria-label="فیلتر نوع پروژه"
+            size="md"
+            value={filter}
+            onValueChange={(next) => {
+              if (next === "all" || next === "app" || next === "website") {
+                setFilter(next);
+              }
+            }}
+            items={filters.map((item) => ({
+              value: item.id,
+              label: (
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                  <span>{item.label}</span>
+                  <span className="text-[11px] opacity-70">{item.count.toLocaleString("fa-IR")}</span>
+                </span>
+              ),
+            }))}
+          />
         </div>
       </div>
 
@@ -97,16 +108,17 @@ export function ProjectList({ projects }: { projects: ProjectItem[] }) {
             <Icon name="search" />
           </span>
           <p className="font-semibold text-fg">پروژه‌ای با این مشخصات پیدا نشد</p>
-          <button
+          <Button
             type="button"
-            className="btn-secondary btn-sm mt-1"
+            size="md"
+            className="mt-1 text-xs font-semibold"
             onClick={() => {
               setQuery("");
               setFilter("all");
             }}
           >
             پاک کردن جست‌وجو و فیلتر
-          </button>
+          </Button>
         </div>
       ) : (
         <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">

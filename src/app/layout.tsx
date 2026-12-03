@@ -3,6 +3,7 @@ import { Vazirmatn } from "next/font/google";
 import { LanguageProvider } from "@/components/LanguageProvider";
 import { SupportWidget } from "@/components/SupportWidget";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
+import "glisse/styles.css";
 import "./globals.css";
 
 // Self-hosted at build time: no request to Google Fonts from the visitor's browser.

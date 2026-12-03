@@ -291,3 +291,144 @@ export function nextAction(project: ProjectView, githubConnected: boolean): Next
     section: f.previewUrl ? "preview" : "overview",
   };
 }
+
+export interface WorkspacePrimaryState {
+  eyebrow: string;
+  title: string;
+  description: string;
+  actionLabel: string;
+  actionKind: "resume-workflow" | "navigate";
+  targetSection: SectionId;
+  loading: boolean;
+  tone: "brand" | "info" | "warning" | "danger" | "success";
+  statusText: string;
+  settlementPending: boolean;
+  verificationPending: boolean;
+  completedSteps: number;
+  totalSteps: number;
+  checkpointCount: number;
+}
+
+/**
+ * Derives the top-of-workspace state and the single primary next action from real workflow,
+ * cost settlement, and lifecycle fields. Never reports success while settlement or verification
+ * is still pending.
+ */
+export function workspacePrimaryState(
+  project: ProjectView,
+  githubConnected: boolean,
+  busyMessage: string | null = null,
+): WorkspacePrimaryState {
+  const sections = workspaceSections(project, Boolean(busyMessage));
+  const pipeline = sections.filter((section) => section.id !== "overview" && section.id !== "preview");
+  const completedSteps = pipeline.filter((section) => section.state === "done").length;
+  const totalSteps = pipeline.length;
+  const next = nextAction(project, githubConnected);
+
+  const wf = project.workflow;
+  const teamActive = Boolean(wf && (wf.status === "queued" || wf.status === "running"));
+  const wfFailed = wf?.status === "failed";
+  const checkpointCount = wf ? wf.tasks.filter((task) => task.status === "succeeded").length : 0;
+
+  const settlementPending = (project.cost?.heldCalls ?? 0) > 0;
+  const verificationPending = Boolean(
+    wf && (teamActive || (wf.status === "succeeded" && wf.evaluation && wf.evaluation.status !== "passed")),
+  );
+
+  if (busyMessage) {
+    return {
+      eyebrow: "وضعیت فعلی",
+      title: next.title,
+      description: busyMessage,
+      actionLabel: "در حال اجرا…",
+      actionKind: "navigate",
+      targetSection: next.section,
+      loading: true,
+      tone: "info",
+      statusText: "در حال پردازش",
+      settlementPending,
+      verificationPending,
+      completedSteps,
+      totalSteps,
+      checkpointCount,
+    };
+  }
+
+  if (teamActive && wf) {
+    const runningTask = wf.tasks.find((task) => task.status === "running");
+    return {
+      eyebrow: "وضعیت تیم هوش مصنوعی",
+      title: wf.status === "queued" ? "درخواست در صف اجراست" : "تیم هوشمند در حال کار است",
+      description: runningTask
+        ? `مرحله فعال: ${runningTask.role} — پیشرفت خودکار ذخیره می‌شود و نیازی به باز نگه داشتن صفحه نیست.`
+        : "کار در پس‌زمینه ادامه دارد و وضعیت به‌صورت خودکار به‌روزرسانی می‌شود.",
+      actionLabel: "مشاهده مرحله فعلی",
+      actionKind: "navigate",
+      targetSection: next.section,
+      loading: true,
+      tone: "info",
+      statusText: wf.status === "queued" ? "در صف" : "در حال کار",
+      settlementPending,
+      verificationPending,
+      completedSteps,
+      totalSteps,
+      checkpointCount,
+    };
+  }
+
+  if (wfFailed && wf) {
+    return {
+      eyebrow: "نیاز به اقدام",
+      title: "اجرای تیم متوقف شد",
+      description:
+        checkpointCount > 0
+          ? `${checkpointCount.toLocaleString("fa-IR")} مرحله در Checkpoint ذخیره شده است؛ می‌توانید بدون تکرار مراحل قبلی از همین نقطه ادامه دهید.`
+          : "خطای ثبت‌شده را بررسی کنید و اجرای تیم را از همین نقطه دوباره آغاز کنید.",
+      actionLabel: "بازیابی و ادامه از Checkpoint",
+      actionKind: "resume-workflow",
+      targetSection: next.section,
+      loading: false,
+      tone: "danger",
+      statusText: "نیاز به بررسی",
+      settlementPending,
+      verificationPending,
+      completedSteps,
+      totalSteps,
+      checkpointCount,
+    };
+  }
+
+  const allDone = completedSteps === totalSteps && !next.running;
+  const canCelebrate = allDone && !settlementPending && !verificationPending;
+
+  return {
+    eyebrow: "اقدام بعدی",
+    title: next.title,
+    description: next.description,
+    actionLabel: next.running ? "در حال پیگیری…" : allDone ? "مشاهده خروجی" : "رفتن به این مرحله",
+    actionKind: "navigate",
+    targetSection: next.section,
+    loading: Boolean(next.running),
+    tone: canCelebrate
+      ? "success"
+      : settlementPending || verificationPending
+        ? "warning"
+        : next.running
+          ? "info"
+          : "brand",
+    statusText: canCelebrate
+      ? "آماده و تأییدشده"
+      : settlementPending
+        ? "در انتظار تسویه مصرف"
+        : verificationPending
+          ? "در انتظار تأیید بازبینی"
+          : next.running
+            ? "در حال اجرا"
+            : `مرحله ${Math.min(completedSteps + 1, totalSteps).toLocaleString("fa-IR")} از ${totalSteps.toLocaleString("fa-IR")}`,
+    settlementPending,
+    verificationPending,
+    completedSteps,
+    totalSteps,
+    checkpointCount,
+  };
+}

@@ -4,6 +4,7 @@ import type { ProjectView } from "@/lib/projects";
 import { AGENT_LABELS, type AgentRole } from "@/lib/agents/contracts";
 import { AGENT_STAGE_ESTIMATES } from "@/lib/platform/shared";
 import { useState } from "react";
+import { Button, Progress } from "glisse";
 import { Icon, type IconName } from "../ui/Icon";
 import { api } from "../api";
 
@@ -125,13 +126,26 @@ export function AgentTeamPanel({
   const completed = displayTasks.filter((task) => task.status === "succeeded").length;
   const runningTask = displayTasks.find((task) => task.status === "running");
 
+  const settlementPending = cost.heldCalls > 0;
+  const verificationPending = Boolean(
+    workflow.status === "succeeded" && workflow.evaluation && workflow.evaluation.status !== "passed",
+  );
+  const statusLabel =
+    workflow.status === "succeeded" && (settlementPending || verificationPending)
+      ? settlementPending
+        ? "در انتظار تسویه"
+        : "در انتظار تأیید"
+      : (STATUS[workflow.status] ?? workflow.status);
+
   const badge =
     workflow.status === "failed"
       ? "badge-danger"
       : active
         ? "badge-info"
         : workflow.status === "succeeded"
-          ? "badge-success"
+          ? settlementPending || verificationPending
+            ? "badge-warning"
+            : "badge-success"
           : "";
 
   const passedChecks = report?.verification?.checks.filter((c) => c.status === "passed").length ?? 0;
@@ -152,7 +166,7 @@ export function AgentTeamPanel({
           </div>
         </div>
         <span role="status" className={`badge ${badge}`}>
-          {STATUS[workflow.status] ?? workflow.status}
+          {statusLabel}
         </span>
       </div>
 
@@ -181,16 +195,11 @@ export function AgentTeamPanel({
               {completed.toLocaleString("fa-IR")} از {displayTasks.length.toLocaleString("fa-IR")} مرحله انجام شده
             </span>
           </div>
-          <div
-            role="progressbar"
+          <Progress
+            value={completed}
+            max={displayTasks.length}
             aria-label="پیشرفت مراحل کار تیم"
-            aria-valuemin={0}
-            aria-valuemax={displayTasks.length}
-            aria-valuenow={completed}
-            className="progress"
-          >
-            <span style={{ width: `${Math.max(active ? 6 : 0, (completed / displayTasks.length) * 100)}%` }} />
-          </div>
+          />
         </div>
       )}
 
@@ -275,10 +284,16 @@ export function AgentTeamPanel({
               ? `${completed.toLocaleString("fa-IR")} مرحله انجام‌شده ذخیره شده است؛ می‌توانید بدون از دست رفتن اطلاعات، از همین مرحله ادامه دهید.`
               : "می‌توانید اجرای تیم را دوباره از همین مرحله آغاز کنید."}
           </div>
-          <button type="button" className="btn-primary btn-sm shrink-0" onClick={onResume}>
-            <Icon name="refresh" size={14} />
+          <Button
+            type="button"
+            variant="filled"
+            size="md"
+            icon={<Icon name="refresh" size={14} />}
+            className="min-h-11 shrink-0 text-xs font-bold"
+            onClick={onResume}
+          >
             بازیابی و ادامه از همین مرحله
-          </button>
+          </Button>
         </div>
       )}
 
@@ -374,10 +389,13 @@ export function AgentTeamPanel({
         </span>
 
         {active && (
-          <button
+          <Button
             type="button"
-            className="btn-secondary btn-sm"
-            disabled={cancelling}
+            destructive
+            size="sm"
+            loading={cancelling}
+            icon={<Icon name="x" size={14} />}
+            className="text-xs font-semibold"
             onClick={async () => {
               setCancelling(true);
               setCancelError("");
@@ -390,9 +408,8 @@ export function AgentTeamPanel({
               }
             }}
           >
-            {cancelling ? <span className="spinner" /> : <Icon name="x" size={14} />}
             {cancelling ? "در حال توقف…" : "توقف اجرای تیم"}
-          </button>
+          </Button>
         )}
       </div>
 
