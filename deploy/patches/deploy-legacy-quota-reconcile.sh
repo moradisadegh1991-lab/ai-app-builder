@@ -12,6 +12,7 @@ umask 077
 
 TARGET_SHA="${TARGET_SHA:-30f6f8dc52bbea09bcc8cdbdd89eb26c1320d621}"
 EXPECTED_MIGRATION_TS="1795000000010"
+SOURCE_REPO="${SOURCE_REPO:-/opt/moradi-apps/ideaapp}"
 
 WEB_SERVICE="${WEB_SERVICE:-moradi-ideaapp.service}"
 SPEC_WORKER_SERVICE="${SPEC_WORKER_SERVICE:-moradi-ideaapp-spec-worker.service}"
@@ -60,7 +61,7 @@ for svc in "${SERVICES[@]}"; do
   wd="$(systemctl show "$svc" -p WorkingDirectory --value)"
   ef_raw="$(systemctl show "$svc" -p EnvironmentFiles --value | awk '{print $1}')"
   ef="${ef_raw#-}"
-  [[ -n "$wd" && -d "$wd/.git" ]] || die "WorkingDirectory for $svc is not a git repo: ${wd:-<empty>}"
+  [[ -n "$wd" && -d "$wd" ]] || die "WorkingDirectory for $svc is missing: ${wd:-<empty>}"
   wd="$(cd -- "$wd" && pwd -P)"
   SVC_DIR["$svc"]="$wd"
   SVC_ENV["$svc"]="$ef"
@@ -71,18 +72,26 @@ for svc in "${SERVICES[@]}"; do
 done
 
 WEB_DIR="${SVC_DIR[$WEB_SERVICE]}"
+[[ -d "$SOURCE_REPO/.git" ]] || die "Git source repository is missing: $SOURCE_REPO. Set SOURCE_REPO=/path/to/checkout."
+SOURCE_REPO="$(cd -- "$SOURCE_REPO" && pwd -P)"
+ORIGIN_URL="$(git -C "$SOURCE_REPO" remote get-url origin)"
 if [[ -z "$ENV_FILE" ]]; then
   ENV_FILE="${SVC_ENV[$WEB_SERVICE]}"
 fi
 [[ -n "$ENV_FILE" && -r "$ENV_FILE" ]] || die "Service env file is missing or unreadable: ${ENV_FILE:-<empty>}. Set ENV_FILE=/path/to/env."
 
 echo "  Using ENV_FILE=$ENV_FILE"
+echo "  Git source: $SOURCE_REPO (HEAD $(git -C "$SOURCE_REPO" rev-parse HEAD))"
 for d in "${UNIQUE_DIRS[@]}"; do
-  echo "  Installed HEAD ($d): $(git -C "$d" rev-parse HEAD)"
-  dirty="$(git -C "$d" status --porcelain)"
-  if [[ -n "$dirty" ]]; then
-    echo "  Local changes in $d (will be preserved in full pre-deploy backup):"
-    printf '%s\n' "$dirty" | sed 's/^/    /'
+  if [[ -d "$d/.git" ]]; then
+    echo "  Installed HEAD ($d): $(git -C "$d" rev-parse HEAD)"
+    dirty="$(git -C "$d" status --porcelain)"
+    if [[ -n "$dirty" ]]; then
+      echo "  Local changes in $d (will be preserved in full pre-deploy backup):"
+      printf '%s\n' "$dirty" | sed 's/^/    /'
+    fi
+  else
+    echo "  Installed release ($d): no .git; exact directory will be preserved for rollback"
   fi
 done
 
@@ -250,7 +259,6 @@ on_exit() {
 trap on_exit EXIT
 
 for d in "${UNIQUE_DIRS[@]}"; do
-  origin_url="$(git -C "$d" remote get-url origin)"
   stage="${d}.stage-${TS}"
   [[ ! -e "$stage" ]] || die "Staging path already exists: $stage"
   STAGE_DIR["$d"]="$stage"
@@ -259,8 +267,8 @@ for d in "${UNIQUE_DIRS[@]}"; do
   PREDEPLOY_DIR["$d"]="$pre"
   STAGE_CREATED+=("$stage")
 
-  echo "  Cloning $origin_url into $stage (reference: $d)"
-  git clone --no-checkout --reference-if-able "$d" --dissociate "$origin_url" "$stage"
+  echo "  Cloning pinned release into $stage (reference: $SOURCE_REPO)"
+  git clone --no-checkout --reference-if-able "$SOURCE_REPO" --dissociate "$ORIGIN_URL" "$stage"
   [[ ! -s "$stage/.git/objects/info/alternates" ]] || die "Staged git clone still depends on the live repository: $stage"
   git -C "$stage" fetch --prune origin
   git -C "$stage" cat-file -e "${TARGET_SHA}^{commit}" || die "Commit $TARGET_SHA not found in origin."
