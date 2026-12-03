@@ -37,6 +37,120 @@ export async function currentGeneration(project: schema.Project) {
   return job ?? null;
 }
 
+export interface GenerationHistoryItem {
+  id: string;
+  kind: schema.GenerationJob["kind"];
+  provider: string;
+  model: string;
+  notes: string | null;
+  fileCount: number;
+  createdAt: string;
+  isCurrent: boolean;
+}
+
+/** Lightweight history of restorable code snapshots for a project (excludes spec/failed runs). */
+export async function projectGenerationHistory(
+  projectId: string,
+  currentGenerationId: string | null,
+  limit = 15,
+): Promise<GenerationHistoryItem[]> {
+  const rows = await queryRows<{
+    id: string;
+    kind: schema.GenerationJob["kind"];
+    provider: string;
+    model: string;
+    notes: string | null;
+    file_count: number;
+    created_at: Date | string;
+  }>(sql`
+    select
+      id,
+      kind,
+      provider,
+      model,
+      notes,
+      coalesce(jsonb_array_length(files), 0)::int as file_count,
+      created_at
+    from generation_jobs
+    where project_id = ${projectId}::uuid
+      and status = 'succeeded'
+      and kind in ('code', 'edit', 'fix')
+      and files is not null
+      and jsonb_typeof(files) = 'array'
+      and jsonb_array_length(files) > 0
+    order by created_at desc
+    limit ${limit}
+  `);
+
+  return rows.map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    provider: row.provider,
+    model: row.model,
+    notes: row.notes,
+    fileCount: Number(row.file_count ?? 0),
+    createdAt: new Date(row.created_at).toISOString(),
+    isCurrent: row.id === currentGenerationId,
+  }));
+}
+
+/**
+ * Atomically switches the project's active snapshot to a previously succeeded code generation.
+ * Refuses to switch if an AI workflow is currently queued or running for this project.
+ */
+export async function restoreProjectGeneration(
+  userId: string,
+  projectId: string,
+  generationId: string,
+): Promise<schema.Project> {
+  if (!/^[0-9a-f-]{36}$/i.test(generationId)) {
+    throw new HttpError(404, "نسخهٔ مورد نظر پیدا نشد.");
+  }
+  const project = await getOwnedProject(userId, projectId);
+
+  const [target] = await db()
+    .select({
+      id: schema.generationJobs.id,
+      kind: schema.generationJobs.kind,
+      status: schema.generationJobs.status,
+      files: schema.generationJobs.files,
+    })
+    .from(schema.generationJobs)
+    .where(
+      and(
+        eq(schema.generationJobs.id, generationId),
+        eq(schema.generationJobs.projectId, project.id),
+      ),
+    )
+    .limit(1);
+
+  if (!target || target.status !== "succeeded" || target.kind === "spec" || !target.files?.length) {
+    throw new HttpError(404, "این نسخه قابل بازگردانی نیست یا متعلق به این پروژه نیست.");
+  }
+
+  const updated = await queryRows<{ id: string }>(sql`
+    update projects
+    set current_generation_id = ${target.id}::uuid,
+        status = 'generated'::project_status,
+        last_error = null,
+        updated_at = now()
+    where id = ${project.id}::uuid
+      and user_id = ${userId}::uuid
+      and not exists (
+        select 1 from workflow_runs
+        where project_id = ${project.id}::uuid
+          and status in ('queued', 'running')
+      )
+    returning id
+  `);
+
+  if (!updated.length) {
+    throw new HttpError(409, "تیم هوش مصنوعی در حال کار روی این پروژه است؛ پس از اتمام، دوباره تلاش کنید.");
+  }
+
+  return getOwnedProject(userId, project.id);
+}
+
 export async function latestBuild(projectId: string) {
   const [build] = await db()
     .select()
@@ -96,8 +210,9 @@ export function requireRepo(project: schema.Project) {
 
 /** Client-safe project view, used by pages and API responses. */
 export async function projectView(project: schema.Project) {
-  const [generation, build, deployment, agent, fixRounds, workflow, cost] = await Promise.all([
+  const [generation, generations, build, deployment, agent, fixRounds, workflow, cost] = await Promise.all([
     currentGeneration(project),
+    projectGenerationHistory(project.id, project.currentGenerationId),
     latestBuild(project.id),
     projectDeployment(project.id),
     projectAgent(project.id),
@@ -148,6 +263,7 @@ export async function projectView(project: schema.Project) {
           createdAt: generation.createdAt.toISOString(),
         }
       : null,
+    generations,
     build: build
       ? {
           id: build.id,

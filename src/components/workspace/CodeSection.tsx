@@ -70,12 +70,31 @@ function friendlyCheckLabel(name: string): string {
  * 2. During generation: Live progress view directly inside the Code Studio with active stage & checkpoint reassurance.
  * 3. Post-generation: Real TypeScript compiler verification badges, Interactive Product Preview, inline quick-edit bar, and full source explorer.
  */
+const GENERATION_KIND_LABELS: Record<string, string> = {
+  code: "ساخت اولیه",
+  edit: "ویرایش هوشمند",
+  fix: "اصلاح خطا",
+};
+
+function formatVersionTime(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString("fa-IR", {
+      timeZone: "Asia/Tehran",
+      dateStyle: "short",
+      timeStyle: "short",
+    });
+  } catch {
+    return iso;
+  }
+}
+
 export function CodeSection({
   project,
   base,
   disabled,
   onGenerate,
   onEdit,
+  onRestoreGeneration,
   onEditRequirements,
   onContinue,
   providerLabel,
@@ -85,17 +104,21 @@ export function CodeSection({
   disabled: boolean;
   onGenerate: () => void;
   onEdit?: (instruction: string) => Promise<boolean>;
+  onRestoreGeneration?: (generationId: string) => Promise<boolean>;
   onEditRequirements?: () => void;
   onContinue?: () => void;
   providerLabel?: string;
 }) {
   const files = useMemo(() => project.generation?.files ?? [], [project.generation?.files]);
+  const generations = useMemo(() => project.generations ?? [], [project.generations]);
   const [viewMode, setViewMode] = useState<ViewMode>("product");
   const [selectedPath, setSelectedPath] = useState("");
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState(false);
   const [quickEdit, setQuickEdit] = useState("");
   const [showTokenDetails, setShowTokenDetails] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [restoredBanner, setRestoredBanner] = useState<string | null>(null);
 
   useEffect(() => {
     setSelectedPath((current) => {
@@ -588,6 +611,123 @@ export function CodeSection({
                 </button>
               </div>
             </form>
+          )}
+
+          {/* Version History & Instant 1-Click Rollback */}
+          {generations.length > 0 && (
+            <details
+              className="rounded-2xl border border-line bg-surface p-4 shadow-xs"
+              open={generations.length > 1 && generations.length <= 4}
+            >
+              <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="grid size-8 place-items-center rounded-xl bg-primary-soft text-primary-soft-fg">
+                    <Icon name="clock" size={16} />
+                  </span>
+                  <div>
+                    <div className="text-xs font-extrabold text-fg sm:text-sm">
+                      تاریخچهٔ نسخه‌ها و بازگشت ۱-کلیکی ({generations.length.toLocaleString("fa-IR")} نسخه)
+                    </div>
+                    <div className="text-[11px] text-muted">
+                      هر تغییر بدون ریسک ذخیره می‌شود؛ هر زمان بخواهید رایگان و فوری به نسخهٔ قبلی برگردید
+                    </div>
+                  </div>
+                </div>
+                <span className="badge">
+                  <Icon name="refresh" size={12} />
+                  بدون مصرف توکن
+                </span>
+              </summary>
+
+              {restoredBanner && (
+                <div
+                  role="status"
+                  className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-success-line bg-success-soft px-3.5 py-2 text-xs font-semibold text-success-fg"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Icon name="check-circle" size={14} />
+                    {restoredBanner}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm !min-h-6 !px-1.5 !text-success-fg"
+                    onClick={() => setRestoredBanner(null)}
+                    aria-label="بستن اعلان"
+                  >
+                    <Icon name="x" size={13} />
+                  </button>
+                </div>
+              )}
+
+              <ol className="mt-3.5 space-y-2 border-t border-line pt-3.5">
+                {generations.map((item, idx) => {
+                  const versionNumber = generations.length - idx;
+                  const isRestoringThis = restoringId === item.id;
+                  return (
+                    <li
+                      key={item.id}
+                      className={`flex flex-col gap-2.5 rounded-xl border px-3.5 py-3 text-xs sm:flex-row sm:items-center sm:justify-between ${
+                        item.isCurrent
+                          ? "border-primary-line bg-primary-soft/40"
+                          : "border-line bg-surface-2"
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <strong className="text-fg">
+                            نسخهٔ {versionNumber.toLocaleString("fa-IR")}
+                          </strong>
+                          <span className="badge !py-0 !text-[10px]">
+                            {GENERATION_KIND_LABELS[item.kind] ?? item.kind}
+                          </span>
+                          {item.isCurrent && (
+                            <span className="badge badge-success !py-0 !text-[10px]">
+                              نسخهٔ فعال
+                            </span>
+                          )}
+                          <span className="text-[11px] text-muted">
+                            {formatVersionTime(item.createdAt)}
+                          </span>
+                        </div>
+                        {item.notes && (
+                          <p className="line-clamp-2 text-[11px] leading-5 text-fg-2">{item.notes}</p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted">
+                          <span>{item.fileCount.toLocaleString("fa-IR")} فایل</span>
+                          <span>·</span>
+                          <span className="ltr font-mono">{item.model}</span>
+                        </div>
+                      </div>
+
+                      {!item.isCurrent && onRestoreGeneration && (
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm shrink-0"
+                          disabled={disabled || restoringId !== null}
+                          onClick={async () => {
+                            setRestoringId(item.id);
+                            setRestoredBanner(null);
+                            try {
+                              const ok = await onRestoreGeneration(item.id);
+                              if (ok) {
+                                setRestoredBanner(
+                                  `نسخهٔ ${versionNumber.toLocaleString("fa-IR")} با موفقیت بازیابی و فعال شد.`,
+                                );
+                              }
+                            } finally {
+                              setRestoringId(null);
+                            }
+                          }}
+                        >
+                          <Icon name="refresh" size={13} />
+                          {isRestoringThis ? "در حال بازیابی…" : "بازگشت به این نسخه"}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            </details>
           )}
 
           {screenshots.length > 0 && (
