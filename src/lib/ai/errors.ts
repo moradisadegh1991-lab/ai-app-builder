@@ -15,6 +15,7 @@ export interface AiProviderErrorOptions {
   gatewayKind?: string;
   retryAfterMs?: number;
   reason?: AiProviderErrorReason;
+  requestId?: string;
 }
 
 /** Structured upstream AI provider/gateway error kept distinct from internal platform quotas. */
@@ -22,6 +23,7 @@ export class AiProviderError extends HttpError {
   public readonly gatewayKind?: string;
   public readonly retryAfterMs?: number;
   public readonly reason: AiProviderErrorReason;
+  public readonly requestId?: string;
 
   constructor(status: number, message: string, options: AiProviderErrorOptions = {}) {
     super(status, message);
@@ -29,6 +31,7 @@ export class AiProviderError extends HttpError {
     this.gatewayKind = options.gatewayKind;
     this.retryAfterMs = options.retryAfterMs;
     this.reason = options.reason ?? "provider_error";
+    this.requestId = options.requestId;
   }
 }
 

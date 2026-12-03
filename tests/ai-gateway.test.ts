@@ -122,6 +122,20 @@ describe("OpenAI-compatible gateway", () => {
     });
   });
 
+  it("preserves a safe Arvan request ID on a 424 without exposing the upstream body", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response('{"error":"failed dependency","secret":"upstream detail"}', {
+      status: 424,
+      headers: { "x-request-id": "f61fe2a9041e1901793899f666ab7915" },
+    })));
+    const error = await callProvider("openai", { ...request, gatewayKind: "arvan", model: "Gemini-2.5-Pro" }).catch((v: unknown) => v);
+    expect(error).toMatchObject({
+      name: "AiProviderError", status: 424, gatewayKind: "arvan",
+      requestId: "f61fe2a9041e1901793899f666ab7915",
+      message: expect.stringContaining("f61fe2a9041e1901793899f666ab7915"),
+    });
+    expect(String(error)).not.toContain("upstream detail");
+  });
+
   it("reports a truncated answer instead of returning partial JSON", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok('{"a":', "length")));
     await expect(callProvider("openai", request)).rejects.toMatchObject({

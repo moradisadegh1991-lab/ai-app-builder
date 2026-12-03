@@ -11,7 +11,7 @@ import { estimateToman } from "./cost-estimate";
 import { isLiaraGateway, liaraCatalogPrice, parseConfiguredModelPrice } from "./liara-pricing";
 import { configuredLiaraPrice } from "./admin-pricing";
 import { resolveRoleModelOverride } from "./agent-models";
-import { arvanDefaultModel, arvanFallbackModel, arvanReferenceRate } from "./arvan-reference";
+import { arvanDefaultModel, arvanFallbackModel, arvanReferenceRate, arvanResponseMatchesRequestedModel } from "./arvan-reference";
 import { AI_PROVIDERS, AI_PROVIDER_LABELS, type AiProviderId, type CompletionImage } from "./types";
 import { reserveUsage, settleUsage, tokenReservation, releaseUsage } from "../workflows/budgets";
 import type { AgentRole } from "../agents/contracts";
@@ -226,7 +226,8 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
   let arvanRateLimitRetries = 0;
   let switchedToFallback = false;
   // Bounded retries: at most one retry for output truncation and bounded retries
-  // (respecting Retry-After and fallback model) for Arvan gateway 429s.
+  // (respecting Retry-After and fallback model) for Arvan gateway 429s,
+  // and one fallback attempt for a 424 upstream dependency failure.
   // Every attempt is separately reserved before calling the provider.
   for (;;) {
     options.signal?.throwIfAborted();
@@ -282,6 +283,16 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
             : Number(String(error).match(/AI provider error (\d{3}):/)?.[1]);
         // Rejections before inference consume no generated tokens. Unknown failures keep their hold.
         if ([400, 401, 402, 403, 404, 422, 429].includes(status)) await releaseUsage(reservation);
+        if (useArvan && error instanceof AiProviderError && error.status === 424 && !switchedToFallback) {
+          const candidate = arvanFallbackModel(options.role, key.model);
+          const priced = candidate && Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate));
+          if (priced && candidate) {
+            // A 424 may have billed upstream; retain its hold and reserve the alternate call separately.
+            key.model = candidate;
+            switchedToFallback = true;
+            continue;
+          }
+        }
         if (
           useArvan &&
           error instanceof AiProviderError &&
@@ -323,7 +334,9 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
     ) {
       // Preserve whether a tariff came from saved rates or provisional environment estimates.
       // Vision and other providers remain unknown instead of reporting a false zero.
-      const tariff = !options.images?.length && result.model === key.model
+      const tariff = !options.images?.length && (useArvan
+        ? arvanResponseMatchesRequestedModel(key.model, result.model)
+        : result.model === key.model)
         ? quote
         : null;
       const estimatedCostToman = estimateToman(tariff, inputTokens, outputTokens);

@@ -12,7 +12,7 @@ export const arvanDefaultModels: Record<AgentRole, string> = {
 };
 export const arvanDefaultModel = "Gemini-2.5-Pro";
 
-/** Verified fallback model on Arvan gateway when the primary model returns 429. */
+/** Verified fallback model on Arvan gateway when the primary model is unavailable. */
 export function arvanFallbackModel(role: AgentRole | undefined, currentModel: string): string | undefined {
   const envRole = role ? process.env[`ARVAN_AGENT_${role.toUpperCase()}_FALLBACK_MODEL`]?.trim() : undefined;
   const envGlobal = process.env.ARVAN_FALLBACK_MODEL?.trim();
@@ -21,6 +21,11 @@ export function arvanFallbackModel(role: AgentRole | undefined, currentModel: st
     if (candidate && candidate !== currentModel) return candidate;
   }
   return undefined;
+}
+
+/** Arvan returns this canonical ID for requests sent as Kimi-K2.6. */
+export function arvanResponseMatchesRequestedModel(requested: string, returned: string): boolean {
+  return requested === returned || (requested === "Kimi-K2.6" && returned === "moonshotai/kimi-k2.6");
 }
 
 /** Only exact, verified IDs have snapshot prices. Unknown IDs must fail closed. */

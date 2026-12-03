@@ -266,6 +266,61 @@ describe("AI accounting around provider failures", () => {
     expect(h.release).toHaveBeenCalledTimes(3);
   });
 
+  it("falls back once on Arvan 424, retains its uncertain hold, and prices Kimi's canonical model ID", async () => {
+    vi.stubEnv("AI_GATEWAY_KIND", "arvan");
+    vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
+    vi.stubEnv("ARVAN_MODEL_PRICING_JSON", JSON.stringify({
+      "Gemini-2.5-Pro": { inputTomanPerMillion: 100000, outputTomanPerMillion: 200000, updatedAt: new Date().toISOString() },
+      "Kimi-K2.6": { inputTomanPerMillion: 100000, outputTomanPerMillion: 200000, updatedAt: new Date().toISOString() },
+    }));
+    h.activePlan.mockResolvedValue({ plan: { id: "max", modelTier: "standard" }, currentPeriodEnd: null, isDeveloper: true });
+    h.reserve.mockResolvedValueOnce("gemini-hold").mockResolvedValueOnce("kimi-hold");
+    h.call.mockRejectedValueOnce(new AiProviderError(424, "آروان ۴۲۴", { gatewayKind: "arvan", requestId: "request-1" }))
+      .mockResolvedValueOnce({ text: '{"ok":true}', model: "moonshotai/kimi-k2.6", inputTokens: 1000, outputTokens: 100 });
+
+    await expect(generateStructured({ ...options, role: "architect" })).resolves.toEqual({
+      data: { ok: true }, model: "moonshotai/kimi-k2.6",
+    });
+    expect(h.call.mock.calls.map(([, req]) => req.model)).toEqual(["Gemini-2.5-Pro", "Kimi-K2.6"]);
+    expect(h.reserve).toHaveBeenCalledTimes(2);
+    expect(h.release).not.toHaveBeenCalled();
+    expect(h.settle).toHaveBeenCalledWith("kimi-hold", expect.objectContaining({
+      provider: "arvan", model: "moonshotai/kimi-k2.6", estimatedCostToman: 120,
+      tariffSnapshot: expect.objectContaining({ source: "environment-estimate" }),
+    }));
+  });
+
+  it("does not switch back after a second Arvan 424", async () => {
+    vi.stubEnv("AI_GATEWAY_KIND", "arvan");
+    vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
+    h.activePlan.mockResolvedValue({ plan: { id: "max", modelTier: "standard" }, currentPeriodEnd: null, isDeveloper: true });
+    h.call.mockRejectedValue(new AiProviderError(424, "آروان ۴۲۴", { gatewayKind: "arvan" }));
+    await expect(generateStructured({ ...options, role: "architect" })).rejects.toMatchObject({ status: 424 });
+    expect(h.call.mock.calls.map(([, req]) => req.model)).toEqual(["Gemini-2.5-Pro", "Kimi-K2.6"]);
+    expect(h.release).not.toHaveBeenCalled();
+  });
+
+  it("does not route an Arvan 424 fallback to an unpriced model even for a developer", async () => {
+    vi.stubEnv("AI_GATEWAY_KIND", "arvan");
+    vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
+    vi.stubEnv("ARVAN_FALLBACK_MODEL", "unpriced-model");
+    h.activePlan.mockResolvedValue({ plan: { id: "max", modelTier: "standard" }, currentPeriodEnd: null, isDeveloper: true });
+    h.call.mockRejectedValue(new AiProviderError(424, "آروان ۴۲۴", { gatewayKind: "arvan" }));
+    await expect(generateStructured({ ...options, role: "architect" })).rejects.toMatchObject({ status: 424 });
+    expect(h.call).toHaveBeenCalledTimes(1);
+    expect(h.release).not.toHaveBeenCalled();
+  });
+
+  it("does not price an unrecognized model returned by the gateway", async () => {
+    vi.stubEnv("AI_GATEWAY_KIND", "arvan");
+    vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
+    h.call.mockResolvedValue({ text: '{"ok":true}', model: "some-other-model", inputTokens: 1000, outputTokens: 100 });
+    await generateStructured({ ...options, role: "frontend" });
+    expect(h.settle).toHaveBeenCalledWith("reservation", expect.objectContaining({
+      model: "some-other-model", estimatedCostToman: null, tariffSnapshot: null,
+    }));
+  });
+
   it("prices input bytes at the input rate and maxOutputTokens at the output rate when computing reservation maxCost", async () => {
     vi.stubEnv("AI_GATEWAY_KIND", "arvan");
     vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
