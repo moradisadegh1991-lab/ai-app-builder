@@ -9,7 +9,7 @@ export class CompletionTruncatedError extends Error {
   }
 }
 
-export type AiProviderErrorReason = "rate_limit" | "credit" | "provider_error";
+export type AiProviderErrorReason = "rate_limit" | "credit" | "gateway_error" | "provider_error";
 
 export interface AiProviderErrorOptions {
   gatewayKind?: string;
