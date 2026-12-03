@@ -300,6 +300,17 @@ describe("AI accounting around provider failures", () => {
     expect(h.release).not.toHaveBeenCalled();
   });
 
+  it("does not route an Arvan 424 fallback to an unpriced model even for a developer", async () => {
+    vi.stubEnv("AI_GATEWAY_KIND", "arvan");
+    vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
+    vi.stubEnv("ARVAN_FALLBACK_MODEL", "unpriced-model");
+    h.activePlan.mockResolvedValue({ plan: { id: "max", modelTier: "standard" }, currentPeriodEnd: null, isDeveloper: true });
+    h.call.mockRejectedValue(new AiProviderError(424, "آروان ۴۲۴", { gatewayKind: "arvan" }));
+    await expect(generateStructured({ ...options, role: "architect" })).rejects.toMatchObject({ status: 424 });
+    expect(h.call).toHaveBeenCalledTimes(1);
+    expect(h.release).not.toHaveBeenCalled();
+  });
+
   it("does not price an unrecognized model returned by the gateway", async () => {
     vi.stubEnv("AI_GATEWAY_KIND", "arvan");
     vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");

@@ -285,7 +285,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
         if ([400, 401, 402, 403, 404, 422, 429].includes(status)) await releaseUsage(reservation);
         if (useArvan && error instanceof AiProviderError && error.status === 424 && !switchedToFallback) {
           const candidate = arvanFallbackModel(options.role, key.model);
-          const priced = candidate && (isDeveloper || Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate)));
+          const priced = candidate && Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate));
           if (priced && candidate) {
             // A 424 may have billed upstream; retain its hold and reserve the alternate call separately.
             key.model = candidate;
