@@ -19,11 +19,14 @@ import { VisualStudio } from "./workspace/VisualStudio";
 import { CloudDeploySection, LocalDeploySection, VpsDeploySection } from "./workspace/DeploySection";
 import {
   currentSection,
+  initialWorkspaceError,
   nextAction,
+  reconcileSyncedError,
   workspaceFacts,
   workspacePrimaryState,
   workspaceSections,
   type SectionId,
+  type WorkspaceError,
 } from "./workspace/model";
 import { OverviewSection } from "./workspace/OverviewSection";
 import { PreviewSection } from "./workspace/PreviewSection";
@@ -66,9 +69,19 @@ export function ProjectWorkspace({
     isAiProviderId(initialProject.aiProvider) ? initialProject.aiProvider : "openai",
   );
   const [busy, setBusy] = useState<Busy>(null);
-  const [error, setError] = useState<string | null>(initialProject.lastError);
+  const [errorState, setErrorState] = useState<WorkspaceError>(() => initialWorkspaceError(initialProject));
   const [section, setSection] = useState<SectionId>(() => currentSection(initialProject));
   const [estimate, setEstimate] = useState<{ kind: "spec" | "code"; feedback?: string } | null>(null);
+  const error = errorState?.message ?? null;
+
+  const setRequestError = useCallback((message: string | null) => {
+    setErrorState(message ? { message, source: "request" } : null);
+  }, []);
+
+  const applySyncedProject = useCallback((nextProject: ProjectView) => {
+    setProject(nextProject);
+    setErrorState((current) => reconcileSyncedError(current, nextProject));
+  }, []);
 
   useEffect(() => {
     api<ProvidersResponse>("/api/ai/providers")
@@ -94,16 +107,17 @@ export function ProjectWorkspace({
     async (kind: Exclude<Busy, null>, url: string, method: string, body?: unknown) => {
       gate.beginOperation();
       setBusy(kind);
-      setError(null);
+      setErrorState(null);
       try {
         const data = await api<{ project: ProjectView }>(url, {
           method,
           body: body === undefined ? undefined : JSON.stringify(body),
         });
         setProject(data.project);
+        setErrorState(reconcileSyncedError(null, data.project));
         return true;
       } catch (e) {
-        setError((e as Error).message);
+        setErrorState({ message: (e as Error).message, source: "request" });
         return false;
       } finally {
         gate.endOperation();
@@ -116,9 +130,6 @@ export function ProjectWorkspace({
   const base = `/api/projects/${project.id}`;
   const teamActive = Boolean(project.workflow && ["queued", "running"].includes(project.workflow.status));
   const disabled = busy !== null || teamActive;
-  useEffect(() => {
-    if (project.workflow?.status === "failed") setError(project.workflow.error);
-  }, [project.workflow?.status, project.workflow?.error]);
 
   // ---------------------------------------------------------------- navigation
   const go = useCallback((id: SectionId) => {
@@ -184,7 +195,7 @@ export function ProjectWorkspace({
 
   // ---------------------------------------------------------------- following long-running work
   // One interval for builds, Vercel provisioning/deployment and VPS installs; cleared on terminal states.
-  useProjectSync(project, base, setProject, gate);
+  useProjectSync(project, base, applySyncedProject, gate);
 
   // ---------------------------------------------------------------- derived view
   const facts = workspaceFacts(project);
@@ -192,8 +203,8 @@ export function ProjectWorkspace({
   const next = nextAction(project, githubConnected);
   const busyMessage = busy ? BUSY_MESSAGES[busy] : null;
   const primary = useMemo(
-    () => workspacePrimaryState(project, githubConnected, busyMessage, error),
-    [project, githubConnected, busyMessage, error],
+    () => workspacePrimaryState(project, githubConnected, busyMessage, errorState),
+    [project, githubConnected, busyMessage, errorState],
   );
   // The live preview disappears when the site is no longer deployed.
   const activeSection: SectionId = section === "preview" && !facts.previewUrl ? "overview" : section;
@@ -335,7 +346,7 @@ export function ProjectWorkspace({
               <button
                 type="button"
                 className="btn-ghost btn-sm !min-h-8 !px-1.5 !text-danger-fg"
-                onClick={() => setError(null)}
+                onClick={() => setErrorState(null)}
                 aria-label="بستن پیام خطا"
               >
                 <Icon name="x" size={14} />
@@ -420,7 +431,7 @@ export function ProjectWorkspace({
               <button
                 type="button"
                 className="btn-ghost btn-sm !min-h-7 !px-1.5 !text-danger-fg"
-                onClick={() => setError(null)}
+                onClick={() => setErrorState(null)}
                 aria-label="بستن پیام خطا"
               >
                 <Icon name="x" size={14} />
@@ -530,8 +541,8 @@ export function ProjectWorkspace({
               <VpsDeploySection
                 project={project}
                 disabled={disabled}
-                onChange={setProject}
-                onError={setError}
+                onChange={applySyncedProject}
+                onError={setRequestError}
                 onFix={() => run("fix", `${base}/fix`, "POST", { provider })}
                 canFix={project.vps?.status === "error"}
                 track={track}

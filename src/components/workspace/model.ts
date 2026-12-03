@@ -294,6 +294,50 @@ export function nextAction(project: ProjectView, githubConnected: boolean): Next
   };
 }
 
+export type WorkspaceError = {
+  message: string;
+  source: "sync" | "request";
+} | null;
+
+/** Derives the initial synced error from a server-rendered project view. */
+export function initialWorkspaceError(project: ProjectView): WorkspaceError {
+  if (project.workflow?.status === "failed" && project.workflow.error) {
+    return { message: project.workflow.error, source: "sync" };
+  }
+  if (project.lastError) {
+    return { message: project.lastError, source: "sync" };
+  }
+  return null;
+}
+
+/**
+ * Reconciles local workspace error state when a fresher project snapshot arrives from
+ * useProjectSync (or an authoritative mutation response):
+ * - If the newly synced workflow is failed with an error, surface that failure.
+ * - If the current error came from a fresh user-initiated request, preserve it so background
+ *   polling never hides a request error.
+ * - Otherwise (stale synced error), clear it once the workflow moves to queued/running/succeeded
+ *   or once project.lastError is cleared.
+ */
+export function reconcileSyncedError(current: WorkspaceError, nextProject: ProjectView): WorkspaceError {
+  const wf = nextProject.workflow;
+  if (wf?.status === "failed") {
+    const failedTaskError = wf.tasks.find((task) => task.status === "failed")?.error ?? null;
+    const message = wf.error ?? failedTaskError ?? nextProject.lastError;
+    if (message) return { message, source: "sync" };
+  }
+
+  if (current?.source === "request") {
+    return current;
+  }
+
+  if (wf && ["queued", "running", "succeeded", "cancelled"].includes(wf.status)) {
+    return null;
+  }
+
+  return nextProject.lastError ? { message: nextProject.lastError, source: "sync" } : null;
+}
+
 export interface WorkspacePrimaryState {
   eyebrow: string;
   title: string;
@@ -329,7 +373,7 @@ export function workspacePrimaryState(
   project: ProjectView,
   githubConnected: boolean,
   busyMessage: string | null = null,
-  currentError: string | null = null,
+  currentError: WorkspaceError | string | null = null,
 ): WorkspacePrimaryState {
   const sections = workspaceSections(project, Boolean(busyMessage));
   const pipeline = sections.filter((section) => section.id !== "overview" && section.id !== "preview");
@@ -346,8 +390,15 @@ export function workspacePrimaryState(
     ? (AGENT_LABELS[failedTask.role as keyof typeof AGENT_LABELS] ?? failedTask.role)
     : null;
 
-  const rawError = currentError ?? (wfFailed ? (wf?.error ?? failedTask?.error ?? null) : project.lastError ?? null);
-  const errorSummary = !busyMessage && !teamActive && rawError ? friendlyError(rawError) : null;
+  const normalizedError: WorkspaceError =
+    typeof currentError === "string"
+      ? { message: currentError, source: "request" }
+      : currentError;
+  const isRequestError = normalizedError?.source === "request";
+  const rawError =
+    normalizedError?.message ??
+    (wfFailed ? (wf?.error ?? failedTask?.error ?? null) : !teamActive ? (project.lastError ?? null) : null);
+  const errorSummary = !busyMessage && (isRequestError || !teamActive) && rawError ? friendlyError(rawError) : null;
   const errorSolution = errorSummary
     ? wfFailed
       ? checkpointCount > 0
@@ -403,8 +454,8 @@ export function workspacePrimaryState(
       actionLoading: false,
       tone: "info",
       statusText: wf.status === "queued" ? "در صف" : "در حال کار",
-      errorSummary: null,
-      errorSolution: null,
+      errorSummary: isRequestError ? errorSummary : null,
+      errorSolution: isRequestError ? errorSolution : null,
       failedStageLabel: null,
       settlementPending,
       verificationPending,
