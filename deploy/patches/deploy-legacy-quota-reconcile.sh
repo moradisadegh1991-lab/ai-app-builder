@@ -77,7 +77,7 @@ WEB_DIR="${SVC_DIR[$WEB_SERVICE]}"
 DEPLOY_DIRS=("$WEB_DIR")
 [[ -d "$SOURCE_REPO/.git" ]] || die "Git source repository is missing: $SOURCE_REPO. Set SOURCE_REPO=/path/to/checkout."
 SOURCE_REPO="$(cd -- "$SOURCE_REPO" && pwd -P)"
-ORIGIN_URL="$(git -C "$SOURCE_REPO" remote get-url origin)"
+ORIGIN_URL="$(git -c safe.directory="$SOURCE_REPO" -C "$SOURCE_REPO" remote get-url origin)"
 env_has_database_url() {
   node - "$1" <<'NODE'
 const fs = require("node:fs");
@@ -115,11 +115,11 @@ fi
 [[ -n "$ENV_FILE" && -r "$ENV_FILE" ]] || die "DATABASE_URL was not found in the web EnvironmentFiles or the web/worker .env.local files. Set ENV_FILE=/path/to/database-env."
 
 echo "  Using ENV_FILE=$ENV_FILE"
-echo "  Git source: $SOURCE_REPO (HEAD $(git -C "$SOURCE_REPO" rev-parse HEAD))"
+echo "  Git source: $SOURCE_REPO (HEAD $(git -c safe.directory="$SOURCE_REPO" -C "$SOURCE_REPO" rev-parse HEAD))"
 for d in "${UNIQUE_DIRS[@]}"; do
   if [[ -d "$d/.git" ]]; then
-    echo "  Installed HEAD ($d): $(git -C "$d" rev-parse HEAD)"
-    dirty="$(git -C "$d" status --porcelain)"
+    echo "  Installed HEAD ($d): $(git -c safe.directory="$d" -C "$d" rev-parse HEAD)"
+    dirty="$(git -c safe.directory="$d" -C "$d" status --porcelain)"
     if [[ -n "$dirty" ]]; then
       echo "  Local changes in $d (will be preserved in full pre-deploy backup):"
       printf '%s\n' "$dirty" | sed 's/^/    /'
@@ -396,7 +396,7 @@ for d in "${DEPLOY_DIRS[@]}"; do
 
   mv "$d" "$pre"
   mv "$stage" "$d"
-  git -C "$d" cat-file -e "${TARGET_SHA}^{commit}" || die "Activated repository cannot read its own commit: $d"
+  git -c safe.directory="$d" -C "$d" cat-file -e "${TARGET_SHA}^{commit}" || die "Activated repository cannot read its own commit: $d"
   echo "  Activated $d -> $TARGET_SHA (previous live snapshot at $pre)"
 done
 
@@ -525,7 +525,7 @@ SQL
 ROLLBACK_ARMED=0
 info "Deployment completed and verified"
 for d in "${DEPLOY_DIRS[@]}"; do
-  echo "  Active dir: $d -> $(git -C "$d" rev-parse HEAD) (pre-deploy snapshot: ${PREDEPLOY_DIR[$d]}, archive: ${CODE_ARCHIVE[$d]})"
+  echo "  Active dir: $d -> $(git -c safe.directory="$d" -C "$d" rev-parse HEAD) (pre-deploy snapshot: ${PREDEPLOY_DIR[$d]}, archive: ${CODE_ARCHIVE[$d]})"
 done
 echo "  Fresh DB backup: $FRESH_BACKUP_DUMP"
 echo "  Resumable/recent workflow runs:"
