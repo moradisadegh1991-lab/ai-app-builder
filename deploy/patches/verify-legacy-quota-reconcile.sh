@@ -12,6 +12,17 @@ migration="$app/drizzle/0015_legacy_quota_reconcile.sql"
   exit 1
 }
 pg_restore --list "$dump" >/dev/null
+db_bytes=$(runuser -u postgres -- psql -X -Atqc "select pg_database_size('idea2app')")
+data_dir=$(runuser -u postgres -- psql -X -Atqc 'show data_directory')
+free_bytes=$(df -B1 --output=avail "$data_dir" | tail -n 1 | tr -d ' ')
+[[ "$db_bytes" =~ ^[0-9]+$ && "$free_bytes" =~ ^[0-9]+$ ]] || {
+  echo 'Could not verify free space for the restored copy.' >&2
+  exit 1
+}
+if (( free_bytes < db_bytes * 2 + 536870912 )); then
+  echo 'Insufficient free space for a disposable restored copy; use another PostgreSQL volume.' >&2
+  exit 1
+fi
 probe="ideaapp_quota_probe_$$"
 cleanup() { runuser -u postgres -- dropdb --if-exists --force "$probe" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
