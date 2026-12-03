@@ -202,9 +202,9 @@ SELECT column_name, data_type, column_default
 FROM information_schema.columns
 WHERE table_schema = 'public' AND table_name = 'usage_reservations' AND column_name = 'quota_exempt';
 
-SELECT proname, pg_get_function_identity_arguments(oid) AS args
+SELECT p.proname, pg_get_function_identity_arguments(p.oid) AS args
 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-WHERE n.nspname = 'public' AND proname IN ('reserve_ai_usage_exempt', 'reserve_ai_money');
+WHERE n.nspname = 'public' AND p.proname IN ('reserve_ai_usage_exempt', 'reserve_ai_money');
 
 SELECT id, status, attempts, left(coalesce(error, ''), 120) AS error_preview, updated_at
 FROM workflow_runs
