@@ -39,7 +39,8 @@ remaining=$(psql_probe -Atqc "select count(*) from usage_reservations r join use
 psql_probe >/dev/null <<'SQL'
 BEGIN;
 DO $verify$
-DECLARE developer uuid; allowed boolean;
+DECLARE developer uuid; allowed boolean; legacy_id uuid := gen_random_uuid();
+        legacy_result text; legacy_flag boolean;
 BEGIN
   SELECT id INTO developer FROM users WHERE lower(email)='moradisadegh1991@gmail.com' LIMIT 1;
   IF developer IS NULL THEN
@@ -47,8 +48,15 @@ BEGIN
   END IF;
   SELECT reserve_ai_usage_exempt(gen_random_uuid(),developer,NULL,NULL,100,true,1000) INTO allowed;
   IF allowed IS DISTINCT FROM true THEN RAISE EXCEPTION 'developer reservation rejected'; END IF;
+  -- The installed pre-upgrade app must still be able to reserve after a code rollback.
+  SELECT admit_ai_request(legacy_id,developer,NULL,NULL,100,100000,100000,100,
+    '{}'::jsonb,'quota-probe','architect',true) INTO legacy_result;
+  SELECT quota_exempt INTO legacy_flag FROM usage_reservations WHERE id=legacy_id;
+  IF legacy_result IS DISTINCT FROM 'allowed' OR legacy_flag IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'legacy developer reservation is not rollback compatible';
+  END IF;
 END;
 $verify$;
 ROLLBACK;
 SQL
-echo 'Restored-copy check passed: legacy ledger preserved, column present, reservation functions available, developer reservation admitted.'
+echo 'Restored-copy check passed: legacy ledger preserved, column present, both reservation paths admitted, rollback path marked exempt.'

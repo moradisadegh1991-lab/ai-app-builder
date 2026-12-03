@@ -558,6 +558,22 @@ $$;
 -- Existing usage and cost records remain intact.
 ALTER TABLE usage_reservations ADD COLUMN IF NOT EXISTS quota_exempt boolean NOT NULL DEFAULT false;
 
+-- The legacy admit_ai_request function remains callable after an app rollback.
+-- Its developer insert did not know this new column, so mark the immutable
+-- primary developer identity at the database boundary as well.
+CREATE OR REPLACE FUNCTION mark_primary_developer_quota_exempt() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.used_platform_key AND NOT NEW.quota_exempt AND EXISTS (
+    SELECT 1 FROM users WHERE id=NEW.user_id AND lower(email)='moradisadegh1991@gmail.com'
+  ) THEN NEW.quota_exempt := true; END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS usage_reservations_primary_developer_exempt ON usage_reservations;
+CREATE TRIGGER usage_reservations_primary_developer_exempt
+BEFORE INSERT OR UPDATE OF user_id, used_platform_key, quota_exempt ON usage_reservations
+FOR EACH ROW EXECUTE FUNCTION mark_primary_developer_quota_exempt();
+
 -- The original developer account had unlimited access before this flag existed.
 UPDATE usage_reservations SET quota_exempt = true
 WHERE NOT quota_exempt AND used_platform_key
@@ -653,6 +669,6 @@ INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('dc1b899d01dfa8
 INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('6d58504ea733857f298675a0e9d6a05ffcba4f05be0f88eb76a79486bfc7a5c2',1795000000004);
 INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('5a9c1af54dc47b0b58deb72b194956594846b76c39b14fba07c4cf4d36e96c3f',1795000000005);
 INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('b4bcdcffdef995a41ba0d1cb9b1a6a0e71f4cc1456855555b023fe4756a5e21f',1795000000006);
-INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('b6661c261799f07ca051e1eac69496877bb70ab439d751655bf18130419f2667',1795000000010);
+INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('be2ab7e86d1089489d25be5913a66047f903c9f8ec7367de251a5c9139eea2c4',1795000000010);
 END
 $setup$;

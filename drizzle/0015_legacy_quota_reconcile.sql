@@ -4,6 +4,22 @@
 -- Existing usage and cost records remain intact.
 ALTER TABLE usage_reservations ADD COLUMN IF NOT EXISTS quota_exempt boolean NOT NULL DEFAULT false;
 --> statement-breakpoint
+-- The legacy admit_ai_request function remains callable after an app rollback.
+-- Its developer insert did not know this new column, so mark the immutable
+-- primary developer identity at the database boundary as well.
+CREATE OR REPLACE FUNCTION mark_primary_developer_quota_exempt() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.used_platform_key AND NOT NEW.quota_exempt AND EXISTS (
+    SELECT 1 FROM users WHERE id=NEW.user_id AND lower(email)='moradisadegh1991@gmail.com'
+  ) THEN NEW.quota_exempt := true; END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS usage_reservations_primary_developer_exempt ON usage_reservations;
+CREATE TRIGGER usage_reservations_primary_developer_exempt
+BEFORE INSERT OR UPDATE OF user_id, used_platform_key, quota_exempt ON usage_reservations
+FOR EACH ROW EXECUTE FUNCTION mark_primary_developer_quota_exempt();
+--> statement-breakpoint
 -- The original developer account had unlimited access before this flag existed.
 UPDATE usage_reservations SET quota_exempt = true
 WHERE NOT quota_exempt AND used_platform_key
