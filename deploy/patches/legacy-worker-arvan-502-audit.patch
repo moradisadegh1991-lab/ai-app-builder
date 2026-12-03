@@ -1,0 +1,91 @@
+diff --git a/src/lib/ai/index.ts b/src/lib/ai/index.ts
+index 3073183..b764e12 100644
+--- a/src/lib/ai/index.ts
++++ b/src/lib/ai/index.ts
+@@ -194,10 +194,11 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>):
+     if (model) key.model = key.gatewayBaseUrl ? gatewayModel(options.provider, model) : model;
+   }
+   let maxOutputTokens = options.maxOutputTokens;
++  let truncationRetries = 0;
+   let switchedToFallback = false;
+   // One bounded retry, separately reserved and metered, leaves room for models
+   // whose reasoning consumes part of the completion limit (e.g. Gemini Pro).
+-  for (let attempt = 0; ; attempt++) {
++  for (;;) {
+     options.signal?.throwIfAborted();
+     const reserved = tokenReservation(options.system, options.prompt, maxOutputTokens, options.images);
+     // Refuse platform-funded calls when model pricing or vision billing is unknown.
+@@ -237,8 +237,33 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>):
+           error instanceof Error && "status" in error
+             ? Number(error.status)
+             : Number(String(error).match(/AI provider error (\d{3}):/)?.[1]);
++        const requestId =
++          error instanceof Error && "requestId" in error && typeof error.requestId === "string"
++            ? error.requestId
++            : null;
+         // Rejections before inference consume no generated tokens. Unknown failures keep their hold.
+-        if ([400, 401, 403, 404, 422, 429].includes(status)) await releaseUsage(reservation);
++        const releasedBeforeInference = [400, 401, 402, 403, 404, 422, 429].includes(status);
++        if (releasedBeforeInference) {
++          await releaseUsage(reservation);
++        } else if (key.usedPlatformKey) {
++          // Record non-sensitive correlation metadata so retained holds can be reconciled against gateway invoices.
++          console.warn(
++            "AI call failed with retained reservation",
++            JSON.stringify({
++              reservationId: reservation,
++              runId: options.runId ?? null,
++              projectId: options.projectId ?? null,
++              role: options.role ?? null,
++              purpose: options.purpose,
++              gateway: key.gatewayBaseUrl ? new URL(key.gatewayBaseUrl).hostname : null,
++              model: key.model,
++              maxOutputTokens,
++              status: Number.isFinite(status) ? status : null,
++              requestId,
++              fallbackAttempt: switchedToFallback,
++            }),
++          );
++        }
+         if (key.usedPlatformKey && key.gatewayBaseUrl && arvanEnabled() && status === 424 && !switchedToFallback) {
+           const candidate = arvanFallbackModel(key.model);
+           if (candidate && await gatewayPrice(key.gatewayBaseUrl, "platform", candidate)) {
+@@ -286,9 +312,10 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>):
+     }
+
+     if (truncated) {
+       const nextLimit = Math.min(maxOutputTokens * 2, 32768);
+-      if (attempt >= 1 || nextLimit <= maxOutputTokens) throw truncated;
++      if (truncationRetries >= 1 || nextLimit <= maxOutputTokens) throw truncated;
++      truncationRetries++;
+       maxOutputTokens = nextLimit;
+       continue;
+     }
+     const parsed = options.schema.safeParse(extractJsonObject(result.text));
+diff --git a/src/lib/ai/providers.ts b/src/lib/ai/providers.ts
+index febcb38..a76a247 100644
+--- a/src/lib/ai/providers.ts
++++ b/src/lib/ai/providers.ts
+@@ -46,10 +46,19 @@ async function postJson(
+     if (response.status === 402) {
+       throw new HttpError(402, "اعتبار سرویس هوش مصنوعی برای مدل انتخاب‌شده کافی نیست. موجودی سرویس را بررسی کنید یا از بخش اتصالات یک کلید شخصی و مدل در دسترس انتخاب کنید؛ سپس دوباره تلاش کنید.");
+     }
++    const rawRequestId = response.headers.get("x-request-id");
++    const requestId = rawRequestId && /^[A-Za-z0-9._-]{1,128}$/.test(rawRequestId) ? rawRequestId : undefined;
+     if (gatewayKind === "arvan" && response.status === 424) {
+-      const rawRequestId = response.headers.get("x-request-id");
+-      const requestId = rawRequestId && /^[A-Za-z0-9._-]{1,128}$/.test(rawRequestId) ? rawRequestId : undefined;
+-      throw new HttpError(424, `مدل انتخاب‌شده در درگاه آروان موقتاً در دسترس نیست.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`);
++      throw Object.assign(
++        new HttpError(424, `مدل انتخاب‌شده در درگاه آروان موقتاً در دسترس نیست.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`),
++        requestId ? { requestId } : {},
++      );
++    }
++    if (gatewayKind === "arvan" && (response.status === 502 || response.status === 503 || response.status === 504)) {
++      throw Object.assign(
++        new HttpError(response.status, `درگاه هوش مصنوعی آروان با خطای موقت HTTP ${response.status} پاسخ داد.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`),
++        requestId ? { requestId } : {},
++      );
+     }
+     throw new Error(`AI provider error ${response.status}: ${text.slice(0, 500)}`);
+   }
