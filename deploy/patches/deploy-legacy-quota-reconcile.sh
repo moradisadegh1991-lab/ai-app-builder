@@ -5,10 +5,10 @@ umask 077
 # Safe production rollout for IdeaApp Builder legacy quota reconciliation (0015 / 1795000000010).
 # - Inspects all three real systemd services (web + spec worker + code worker).
 # - Keeps any existing backup read-only for the disposable DB probe and takes a fresh DB backup pre-deploy.
-# - Backs up the live installed source + .next and builds in an isolated staging directory.
+# - Backs up the installed web release and builds a new one in an isolated staging directory.
 # - Drains active workflow runs, stops workers, applies only unapplied migrations (never all-in-one.sql),
-#   and activates web + both workers from the exact same release build.
-# - Rolls back to the exact live pre-deploy snapshot (source + .next + node_modules) on failure.
+#   then activates the new web release and restarts the unchanged workers.
+# - Preserves local worker patches and entrypoints; rolls back the exact web release on failure.
 
 TARGET_SHA="${TARGET_SHA:-30f6f8dc52bbea09bcc8cdbdd89eb26c1320d621}"
 EXPECTED_MIGRATION_TS="1795000000010"
@@ -72,6 +72,9 @@ for svc in "${SERVICES[@]}"; do
 done
 
 WEB_DIR="${SVC_DIR[$WEB_SERVICE]}"
+# Workers contain local, untracked entrypoints and patched source. Keep their
+# directories intact; the legacy reservation path was verified against 0015.
+DEPLOY_DIRS=("$WEB_DIR")
 [[ -d "$SOURCE_REPO/.git" ]] || die "Git source repository is missing: $SOURCE_REPO. Set SOURCE_REPO=/path/to/checkout."
 SOURCE_REPO="$(cd -- "$SOURCE_REPO" && pwd -P)"
 ORIGIN_URL="$(git -C "$SOURCE_REPO" remote get-url origin)"
@@ -154,14 +157,18 @@ const out = {
   IDEAAPP_DETECTED_PORT: port,
 };
 for (const [k, v] of Object.entries(out)) {
-  process.stdout.write(`${k}=${Buffer.from(v, "utf8").toString("base64")}\n`);
+  process.stdout.write(`${k}\t${Buffer.from(v, "utf8").toString("base64")}\n`);
 }
 NODE
 )" || die "Failed to parse $ENV_FILE safely."
 
-  while IFS='=' read -r k b64; do
+  while IFS=$'\t' read -r k b64; do
     [[ -n "$k" ]] || continue
-    val="$(printf '%s' "$b64" | base64 -d)"
+    case "$k" in
+      PGHOST|PGPORT|PGDATABASE|PGUSER|PGPASSWORD|PGSSLMODE|IDEAAPP_DETECTED_PORT) ;;
+      *) die "Unexpected database setting from parser: $k" ;;
+    esac
+    val="$(printf '%s' "$b64" | base64 -d)" || die "Could not decode database setting $k."
     if [[ -n "$val" ]]; then
       export "$k=$val"
     else
@@ -236,7 +243,7 @@ on_exit() {
     local d failed restore_failed=0
     # A failed second mv leaves the live path absent. Inspect every original
     # directory, including the one whose swap did not finish.
-    for d in "${UNIQUE_DIRS[@]}"; do
+    for d in "${DEPLOY_DIRS[@]}"; do
       failed="${d}.failed-${TS}"
       [[ -d "${PREDEPLOY_DIR[$d]}" ]] || continue
       if [[ -e "$d" ]]; then
@@ -257,11 +264,14 @@ on_exit() {
       systemctl restart "$WEB_SERVICE" >/dev/null 2>&1 || restore_failed=1
     fi
     if [[ "$restore_failed" -eq 0 ]]; then
-      echo "!!! Code rolled back to pre-deploy snapshot and $WEB_SERVICE restarted." >&2
+      systemctl start "$SPEC_WORKER_SERVICE" "$CODE_WORKER_SERVICE" >/dev/null 2>&1 || restore_failed=1
+    fi
+    if [[ "$restore_failed" -eq 0 ]]; then
+      echo "!!! Web release restored; unchanged workers restarted." >&2
     else
       echo "!!! Automatic rollback incomplete. Inspect the live and .predeploy paths before restarting services." >&2
     fi
-    echo "!!! Workers remain stopped for safety. Fresh DB backup: ${FRESH_BACKUP_DUMP:-<none>}" >&2
+    echo "!!! Fresh DB backup: ${FRESH_BACKUP_DUMP:-<none>}" >&2
   fi
   local s
   for s in "${STAGE_CREATED[@]}"; do
@@ -271,7 +281,7 @@ on_exit() {
 }
 trap on_exit EXIT
 
-for d in "${UNIQUE_DIRS[@]}"; do
+for d in "${DEPLOY_DIRS[@]}"; do
   stage="${d}.stage-${TS}"
   [[ ! -e "$stage" ]] || die "Staging path already exists: $stage"
   STAGE_DIR["$d"]="$stage"
@@ -322,10 +332,10 @@ fi
 bash "$WEB_STAGE/deploy/patches/verify-legacy-quota-reconcile.sh" "$PROBE_DUMP"
 
 info "6) Archiving live installed source + .next before cutover"
-for d in "${UNIQUE_DIRS[@]}"; do
+for d in "${DEPLOY_DIRS[@]}"; do
   slug="$(printf '%s' "$d" | tr '/ ' '__' | sed 's/^_*//')"
   arch="$BACKUP_DIR/code-${slug}-${TS}.tar.gz"
-  tar -czf "$arch" --exclude='./node_modules' --exclude='./.git' -C "$d" .
+  tar -czf "$arch" --exclude='./node_modules' --exclude='./.git' --exclude='./.next-recovery-old-*' -C "$d" .
   tar -tzf "$arch" >/dev/null || die "Code backup archive verification failed: $arch"
   CODE_ARCHIVE["$d"]="$arch"
   echo "  Live source + .next archived: $arch"
@@ -362,7 +372,7 @@ systemctl stop "$SPEC_WORKER_SERVICE" "$CODE_WORKER_SERVICE"
 (cd "$WEB_STAGE" && node --env-file="$ENV_FILE" --import tsx scripts/migrate.ts)
 
 # Atomic directory swap preserving runtime .data and any local .env* files + original ownership
-for d in "${UNIQUE_DIRS[@]}"; do
+for d in "${DEPLOY_DIRS[@]}"; do
   stage="${STAGE_DIR[$d]}"
   pre="${PREDEPLOY_DIR[$d]}"
   uid="$(stat -c '%u' "$d")"
@@ -507,7 +517,7 @@ SQL
 
 ROLLBACK_ARMED=0
 info "Deployment completed and verified"
-for d in "${UNIQUE_DIRS[@]}"; do
+for d in "${DEPLOY_DIRS[@]}"; do
   echo "  Active dir: $d -> $(git -C "$d" rev-parse HEAD) (pre-deploy snapshot: ${PREDEPLOY_DIR[$d]}, archive: ${CODE_ARCHIVE[$d]})"
 done
 echo "  Fresh DB backup: $FRESH_BACKUP_DUMP"
