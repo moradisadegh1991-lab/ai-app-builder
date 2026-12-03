@@ -15,7 +15,7 @@ FILES=(src/lib/ai/arvan-reference.ts src/lib/ai/providers.ts src/lib/ai/index.ts
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 [[ $(id -u) -eq 0 ]] || die "Run as root."
-for tool in git sha256sum runuser psql systemctl npm curl cp chown; do
+for tool in git sha256sum runuser psql systemctl npm curl cp chown chmod; do
   command -v "$tool" >/dev/null || die "Missing command: $tool"
 done
 [[ -f "$PATCH_FILE" ]] || die "Patch file missing: $PATCH_FILE"
@@ -60,7 +60,19 @@ trap on_exit EXIT
 
 systemctl stop "$SPEC_SERVICE" "$CODE_SERVICE"
 git -c safe.directory="$APP_DIR" -C "$APP_DIR" apply "$PATCH_FILE"
-for file in "${FILES[@]}"; do chown --reference="$backup/$file" "$APP_DIR/$file"; done
+for file in "${FILES[@]}"; do
+  chown --reference="$backup/$file" "$APP_DIR/$file"
+  chmod --reference="$backup/$file" "$APP_DIR/$file"
+done
+for service in "$SPEC_SERVICE" "$CODE_SERVICE"; do
+  service_user="$(systemctl show "$service" -p User --value)"
+  if [[ -n "$service_user" ]]; then
+    for file in "${FILES[@]}"; do
+      runuser -u "$service_user" -- test -r "$APP_DIR/$file" \
+        || die "$service cannot read $file after patching."
+    done
+  fi
+done
 (cd "$APP_DIR" && npm run typecheck)
 git -c safe.directory="$APP_DIR" -C "$APP_DIR" diff --check -- "${FILES[@]}"
 systemctl start "$SPEC_SERVICE" "$CODE_SERVICE"
