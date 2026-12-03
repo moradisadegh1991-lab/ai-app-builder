@@ -136,6 +136,28 @@ describe("OpenAI-compatible gateway", () => {
     expect(String(error)).not.toContain("upstream detail");
   });
 
+  it.each([502, 503, 504])("sanitizes Arvan HTTP %i HTML/nginx gateway errors without retrying", async (status) => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        `<html>\r\n<head><title>${status} Bad Gateway</title></head>\r\n<body><center><h1>${status} Bad Gateway</h1></center><hr><center>nginx</center></body>\r\n</html>`,
+        { status, headers: { "content-type": "text/html", "x-request-id": `arvan-${status}-req` } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const error = await callProvider("openai", { ...request, gatewayKind: "arvan", model: "Kimi-K2.6" }).catch((v: unknown) => v);
+    expect(error).toMatchObject({
+      name: "AiProviderError",
+      status,
+      gatewayKind: "arvan",
+      reason: "gateway_error",
+      requestId: `arvan-${status}-req`,
+      message: expect.stringContaining(`HTTP ${status}`),
+    });
+    expect(String(error)).toContain(`arvan-${status}-req`);
+    expect(String(error)).not.toMatch(/<html|nginx|Bad Gateway/i);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("reports a truncated answer instead of returning partial JSON", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok('{"a":', "length")));
     await expect(callProvider("openai", request)).rejects.toMatchObject({

@@ -27,6 +27,15 @@ describe("user-facing errors", () => {
 
     const internalQuota = friendlyError("بودجهٔ باقی‌مانده کافی نیست یا مصرف قبلی نیاز به بررسی دارد.");
     expect(internalQuota).toContain("سهمیهٔ داخلی");
+
+    const arvan502 = friendlyError("درگاه هوش مصنوعی آروان با خطای موقت HTTP 502 پاسخ داد. شناسهٔ درخواست: req-502");
+    expect(arvan502).toContain("درگاه هوش مصنوعی آروان");
+    expect(arvan502).toContain("خارج از سهمیهٔ داخلی");
+    expect(arvan502).not.toMatch(/<html|nginx/i);
+
+    const raw502 = friendlyError("AI provider error 502: <html><title>502 Bad Gateway</title><body>nginx</body></html>");
+    expect(raw502).toContain("خارج از سهمیهٔ داخلی");
+    expect(raw502).not.toMatch(/<html|nginx/i);
   });
   it("translates workflow and setup errors into plain non-technical guidance", () => {
     expect(friendlyError("حساب GitHub متصل نیست.")).toContain("GitHub");

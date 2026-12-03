@@ -65,6 +65,15 @@ async function postJson(
       const message = `مدل انتخاب‌شده در درگاه آروان موقتاً در دسترس نیست.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
       throw new AiProviderError(424, message, { gatewayKind, requestId });
     }
+    if (gatewayKind === "arvan" && (response.status === 502 || response.status === 503 || response.status === 504)) {
+      const message = `درگاه هوش مصنوعی آروان با خطای موقت HTTP ${response.status} پاسخ داد.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
+      throw new AiProviderError(response.status, message, {
+        gatewayKind,
+        requestId,
+        retryAfterMs,
+        reason: "gateway_error",
+      });
+    }
     throw new Error(`AI provider error ${response.status}: ${text.slice(0, 500)}`);
   }
   return JSON.parse(text);

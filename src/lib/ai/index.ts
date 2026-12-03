@@ -282,7 +282,28 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
             ? Number(error.status)
             : Number(String(error).match(/AI provider error (\d{3}):/)?.[1]);
         // Rejections before inference consume no generated tokens. Unknown failures keep their hold.
-        if ([400, 401, 402, 403, 404, 422, 429].includes(status)) await releaseUsage(reservation);
+        const releasedBeforeInference = [400, 401, 402, 403, 404, 422, 429].includes(status);
+        if (releasedBeforeInference) {
+          await releaseUsage(reservation);
+        } else if (key.usedPlatformKey) {
+          // Record non-sensitive correlation metadata so retained holds can be reconciled against gateway invoices.
+          console.warn(
+            "AI call failed with retained reservation",
+            JSON.stringify({
+              reservationId: reservation,
+              runId: options.runId ?? null,
+              projectId: options.projectId ?? null,
+              role: options.role ?? null,
+              purpose: options.purpose,
+              gateway: key.gatewayBaseUrl ? new URL(key.gatewayBaseUrl).hostname : null,
+              model: key.model,
+              maxOutputTokens,
+              status: Number.isFinite(status) ? status : null,
+              requestId: error instanceof AiProviderError ? (error.requestId ?? null) : null,
+              fallbackAttempt: switchedToFallback,
+            }),
+          );
+        }
         if (useArvan && error instanceof AiProviderError && error.status === 424 && !switchedToFallback) {
           const candidate = arvanFallbackModel(options.role, key.model);
           const priced = candidate && Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate));

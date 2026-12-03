@@ -300,6 +300,102 @@ describe("AI accounting around provider failures", () => {
     expect(h.release).not.toHaveBeenCalled();
   });
 
+  it("handles Arvan 424 -> 502 by retaining both holds, never retrying 502, and logging safe correlation metadata", async () => {
+    vi.stubEnv("AI_GATEWAY_KIND", "arvan");
+    vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
+    h.activePlan.mockResolvedValue({ plan: { id: "max", modelTier: "standard" }, currentPeriodEnd: null, isDeveloper: true });
+    h.reserve.mockResolvedValueOnce("gemini-424-hold").mockResolvedValueOnce("kimi-502-hold");
+    h.call
+      .mockRejectedValueOnce(new AiProviderError(424, "آروان ۴۲۴", { gatewayKind: "arvan", requestId: "req-424" }))
+      .mockRejectedValueOnce(new AiProviderError(502, "درگاه هوش مصنوعی آروان با خطای موقت HTTP 502 پاسخ داد.", {
+        gatewayKind: "arvan",
+        requestId: "req-502",
+        reason: "gateway_error",
+      }));
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      await expect(generateStructured({
+        ...options,
+        role: "architect",
+        projectId: "proj-1",
+        runId: "run-1",
+        prompt: "SECRET_PROMPT_DO_NOT_LOG",
+      })).rejects.toMatchObject({
+        name: "AiProviderError",
+        status: 502,
+        gatewayKind: "arvan",
+        reason: "gateway_error",
+        requestId: "req-502",
+      });
+
+      expect(h.call.mock.calls.map(([, req]) => req.model)).toEqual(["Gemini-2.5-Pro", "Kimi-K2.6"]);
+      expect(h.call).toHaveBeenCalledTimes(2);
+      expect(h.reserve).toHaveBeenCalledTimes(2);
+      expect(h.release).not.toHaveBeenCalled();
+      expect(h.settle).not.toHaveBeenCalled();
+
+      expect(warnSpy).toHaveBeenCalledTimes(2);
+      const firstLog = JSON.parse(String(warnSpy.mock.calls[0]?.[1]));
+      const secondLog = JSON.parse(String(warnSpy.mock.calls[1]?.[1]));
+      expect(firstLog).toMatchObject({
+        reservationId: "gemini-424-hold",
+        runId: "run-1",
+        projectId: "proj-1",
+        role: "architect",
+        model: "Gemini-2.5-Pro",
+        status: 424,
+        requestId: "req-424",
+        fallbackAttempt: false,
+      });
+      expect(secondLog).toMatchObject({
+        reservationId: "kimi-502-hold",
+        runId: "run-1",
+        projectId: "proj-1",
+        role: "architect",
+        model: "Kimi-K2.6",
+        status: 502,
+        requestId: "req-502",
+        fallbackAttempt: true,
+      });
+      const serialized = warnSpy.mock.calls.flat().join(" ");
+      expect(serialized).not.toContain("SECRET_PROMPT_DO_NOT_LOG");
+      expect(serialized).not.toContain("test-key");
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("does not retry a direct Arvan 502 and retains its reservation hold", async () => {
+    vi.stubEnv("AI_GATEWAY_KIND", "arvan");
+    vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
+    h.activePlan.mockResolvedValue({ plan: { id: "max", modelTier: "standard" }, currentPeriodEnd: null, isDeveloper: true });
+    h.reserve.mockResolvedValueOnce("direct-502-hold");
+    h.call.mockRejectedValueOnce(new AiProviderError(502, "درگاه هوش مصنوعی آروان با خطای موقت HTTP 502 پاسخ داد.", {
+      gatewayKind: "arvan",
+      reason: "gateway_error",
+    }));
+
+    await expect(generateStructured({ ...options, role: "architect" })).rejects.toMatchObject({ status: 502 });
+    expect(h.call).toHaveBeenCalledTimes(1);
+    expect(h.reserve).toHaveBeenCalledTimes(1);
+    expect(h.release).not.toHaveBeenCalled();
+    expect(h.settle).not.toHaveBeenCalled();
+  });
+
+  it("never calls the Arvan 424 fallback if the second reservation is rejected", async () => {
+    vi.stubEnv("AI_GATEWAY_KIND", "arvan");
+    vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
+    h.activePlan.mockResolvedValue({ plan: { id: "max", modelTier: "standard" }, currentPeriodEnd: null, isDeveloper: false });
+    h.reserve.mockResolvedValueOnce("gemini-hold").mockRejectedValueOnce(new Error("budget exhausted"));
+    h.call.mockRejectedValueOnce(new AiProviderError(424, "آروان ۴۲۴", { gatewayKind: "arvan" }));
+
+    await expect(generateStructured({ ...options, role: "architect" })).rejects.toThrow("budget exhausted");
+    expect(h.call).toHaveBeenCalledTimes(1);
+    expect(h.reserve).toHaveBeenCalledTimes(2);
+    expect(h.release).not.toHaveBeenCalled();
+  });
+
   it("does not route an Arvan 424 fallback to an unpriced model even for a developer", async () => {
     vi.stubEnv("AI_GATEWAY_KIND", "arvan");
     vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
