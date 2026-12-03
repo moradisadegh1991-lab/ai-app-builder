@@ -329,7 +329,14 @@ else
   echo "  Using fresh backup for disposable migration probe: $PROBE_DUMP"
 fi
 
-bash "$WEB_STAGE/deploy/patches/verify-legacy-quota-reconcile.sh" "$PROBE_DUMP"
+# Scrub exported app PG* credentials so verify-legacy-quota-reconcile.sh's
+# `runuser -u postgres` commands connect as local superuser postgres over the
+# Unix socket rather than as the non-superuser app role.
+env \
+  -u PGHOST -u PGHOSTADDR -u PGPORT -u PGDATABASE -u PGUSER \
+  -u PGPASSWORD -u PGPASSFILE -u PGSERVICE -u PGSERVICEFILE \
+  -u PGSSLMODE -u PGCONNECT_TIMEOUT -u PGOPTIONS \
+  bash "$WEB_STAGE/deploy/patches/verify-legacy-quota-reconcile.sh" "$PROBE_DUMP"
 
 info "6) Archiving live installed source + .next before cutover"
 for d in "${DEPLOY_DIRS[@]}"; do
