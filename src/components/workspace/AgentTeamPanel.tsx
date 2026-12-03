@@ -19,12 +19,12 @@ const ROLE_ICONS: Record<string, IconName> = {
 };
 
 const ROLE_DESCRIPTIONS: Record<string, string> = {
-  architect: "نقشهٔ صفحات، مسیر حرکت کاربر و ارتباط بخش‌ها را طراحی می‌کند",
+  architect: "قرارداد دقیق API، جدول‌های دیتابیس و ساختار بخش‌ها را از روی نقشه قفل می‌کند",
   designer: "چیدمان موبایل و دسکتاپ، رنگ‌بندی و خوانایی فارسی را مشخص می‌کند",
-  frontend: "صفحات، دکمه‌ها، فرم‌ها و تجربهٔ کاربری را می‌سازد",
-  backend: "بخش ذخیرهٔ اطلاعات و ارتباط امن با پایگاه داده را می‌سازد",
+  frontend: "تمام صفحات، فرم‌ها، داده‌های نمونه و رابط کاربری را دقیقاً بر اساس نقشه می‌سازد",
+  backend: "مسیرهای API و جداول امن پایگاه داده را هماهنگ با رابط کاربری می‌سازد",
   reviewer: "کیفیت ظاهر، عملکرد و انطباق با خواستهٔ شما را بازبینی می‌کند",
-  debugger: "ایرادهای احتمالی را برطرف می‌کند تا برنامه بی‌نقص کار کند",
+  debugger: "خطاهای شناسایی‌شده توسط کامپایلر را به‌صورت دقیق و هدفمند اصلاح می‌کند",
   publisher: "نسخهٔ تأییدشده را در مخزن GitHub ثبت می‌کند",
 };
 
@@ -46,7 +46,10 @@ const STATUS: Record<string, string> = {
 
 function friendlyCheckName(name: string): string {
   const staticMap: Record<string, string> = {
-    typecheck: "بررسی صحت ساختار کدها",
+    typecheck: "بررسی ساختار TypeScript و JSX",
+    "entry-exports": "بررسی فایل‌های ورودی اصلی",
+    "relative-imports": "بررسی ایمپورت‌های داخلی فایل‌ها",
+    "api-alignment": "هماهنگی مسیرهای API فرانت‌اند و سرور",
     "backend-typecheck": "بررسی صحت بخش سرور",
     build: "ساخت نسخهٔ نهایی قابل اجرا",
     "metro-export": "آماده‌سازی خروجی اندروید",
@@ -59,6 +62,7 @@ function friendlyCheckName(name: string): string {
     "runtime-mobile": "کارکرد بدون خطا در موبایل",
     "native-visual": "پیش‌نمایش بومی شبیه‌ساز اندروید",
     "source-contract": "بررسی استاندارد فایل‌ها و کتابخانه‌ها",
+    "security-scan": "بررسی امنیتی کد (SQL، XSS و کلیدهای محرمانه)",
     render: "آماده‌سازی فایل‌های پروژه",
     browser: "اجرای مرورگر آزمایشی",
   };
@@ -70,8 +74,8 @@ function friendlyCheckName(name: string): string {
 
 function plannedRolesFor(kind: string, needsBackend: boolean): string[] {
   if (kind === "spec") return ["architect"];
-  if (kind === "fix") return ["debugger", "reviewer"];
-  return ["architect", "designer", "frontend", ...(needsBackend ? ["backend"] : []), "reviewer"];
+  if (kind === "fix") return ["debugger"];
+  return needsBackend ? ["architect", "frontend", "backend"] : ["frontend"];
 }
 
 export function AgentTeamPanel({
@@ -351,8 +355,10 @@ export function AgentTeamPanel({
           </summary>
           <p className="mt-2 leading-6 text-muted">
             {workflow.evaluation?.status === "passed"
-              ? "بازبینی کد تکمیل شد. آزمون فنی و مرورگر انجام نشده است."
-              : "برخی موارد در بازبینی علامت‌گذاری شده‌اند و نیاز به بررسی دارند."}
+              ? totalChecks > 0
+                ? `کد پروژه توسط کامپایلر TypeScript و بررسی‌کنندهٔ خودکار (${passedChecks.toLocaleString("fa-IR")} از ${totalChecks.toLocaleString("fa-IR")} آزمون) تأیید شد.`
+                : "بازبینی کد تکمیل و تأیید شد."
+              : "برخی موارد در بررسی فنی علامت‌گذاری شده‌اند و برای اصلاح ثبت شدند."}
           </p>
           <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
             {report.verification?.checks.map((check, index) => (

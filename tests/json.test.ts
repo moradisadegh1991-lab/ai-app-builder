@@ -34,4 +34,16 @@ describe("extractJsonObject", () => {
     expect(() => extractJsonObject(String.raw`{"content":"/\w+/"`)).toThrow();
     expect(() => extractJsonObject(String.raw`{"a":"/\w+/" "b":1}`)).toThrow();
   });
+  it("handles outer markdown fences when generated source strings contain nested triple backticks", () => {
+    const raw = '```json\n{"files":[{"path":"src/App.tsx","content":"const md = \\"```ts\\\\nconst x = 1;\\\\n```\\";"}]}\n```';
+    expect(extractJsonObject(raw)).toEqual({
+      files: [{ path: "src/App.tsx", content: 'const md = "```ts\\nconst x = 1;\\n```";' }],
+    });
+  });
+  it("strips harmless trailing commas outside strings", () => {
+    expect(extractJsonObject('{"files":[{"path":"src/App.tsx","content":"a,}",},],"libraries":[],}')).toEqual({
+      files: [{ path: "src/App.tsx", content: "a,}" }],
+      libraries: [],
+    });
+  });
 });

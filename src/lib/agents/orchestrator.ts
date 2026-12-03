@@ -1,18 +1,16 @@
 import { z } from "zod";
 import { generateStructured } from "../ai";
-import { SPEC_SYSTEM, specPrompt, codeOutputSchema, codeSystemPrompt, type CodeOutput } from "../ai/prompts";
-import { imagesOf } from "../attachments";
+import { SPEC_SYSTEM, specPrompt, codeOutputSchema, codeSystemPrompt } from "../ai/prompts";
+import { imagesOf, textFilesOf } from "../attachments";
 import type { schema } from "../db";
 import { appSpecSchema, type AppSpec } from "../spec";
-import { renderProject, templateLockedPaths } from "../templates";
+import { templateLockedPaths } from "../templates";
 import { ALLOWED_LIBRARIES } from "../templates/libraries";
 import type { GeneratedFile } from "../templates/types";
 import type { TaskStore } from "../workflows/queue";
 import { WorkflowYield } from "../workflows/yield";
 import {
   architectureSchema,
-  designSchema,
-  reviewSchema,
   mergeOwnedFiles,
   ownsAgentPath,
   roleProvider,
@@ -21,6 +19,7 @@ import {
   type Verification,
 } from "./contracts";
 import { ROLE_PROMPTS } from "./prompts";
+import { healAndVerifyProject, type StaticVerificationResult } from "./verifier";
 
 export interface AgentContext {
   runId: string;
@@ -39,6 +38,7 @@ export interface AgentContext {
     journeys: z.infer<typeof architectureSchema>["journeys"],
   ) => Promise<Verification>;
 }
+
 export interface AgentResult {
   spec?: AppSpec;
   code?: {
@@ -50,13 +50,82 @@ export interface AgentResult {
     model: string;
   };
 }
-export const MAX_REPAIR_ROUNDS = 2;
-const MAX_VISUAL_REPAIR_ROUNDS = 1;
-const VISUAL_REPAIR_RULES = `This is the final focused visual repair after the reviewer found a blocking UX issue. Fix the supplied blocking UX findings without rewriting working logic.
-src/index.css and src/main.tsx are template-owned and cannot be edited. Put application styles and custom Tailwind v4 @theme tokens in a NEW AI-owned CSS file such as src/app-theme.css, and import it from the AI-owned src/App.tsx. A Tailwind theme stylesheet must import "tailwindcss" to generate its custom utilities. Preserve the existing template font and safe-area behavior. Never output package.json or other readOnlyPaths. Return only changed/new files and any additional library requests. The result will undergo another source review. Do not claim browser or device tests ran.`;
 
+export const MAX_REPAIR_ROUNDS = 2;
+
+/**
+ * Builds a deterministic, zero-token design & engineering blueprint directly from
+ * the user's approved Stage 1 specification (AppSpec) + text reference attachments.
+ * Eliminates redundant LLM architect/designer calls and guarantees 100% fidelity to Stage 1.
+ */
+export function buildSpecBlueprint(project: schema.Project, spec: AppSpec) {
+  const rtl = spec.language === "fa";
+  const textAttachments = textFilesOf(project.attachments).map((file) => ({
+    name: file.name,
+    excerpt: file.text.slice(0, 3000),
+  }));
+
+  return {
+    productType: project.kind === "website" ? "responsive-website" : "android-app",
+    template: project.template,
+    brand: {
+      name: spec.appName,
+      primaryColor: spec.primaryColor,
+      language: spec.language,
+      direction: rtl ? "rtl" : "ltr",
+      font: rtl ? "Vazirmatn Variable (already bundled — do not fetch external fonts)" : "system-ui",
+    },
+    designSystem: {
+      palette: {
+        primary: spec.primaryColor,
+        surface: "#ffffff",
+        mutedSurface: "#f8fafc",
+        text: "#0f172a",
+      },
+      layoutRules: [
+        project.kind === "website"
+          ? "Responsive website: sticky header navigation, clear hero/overview, clean card sections, responsive grid, mobile menu/tabs."
+          : "Mobile-first Android app: touch-friendly 44px+ targets, clean top header, bottom tab bar or simple screen switcher, smooth forms.",
+        "Every approved screen must be reachable and interactive with realistic starter data, empty/loading/error states, and zero dead buttons.",
+        rtl
+          ? "Full RTL layout with natural Persian copy, logical spacing (ms-/me-/ps-/pe-/text-start/text-end), and Jalali dates / Toman prices via src/lib/fa.ts."
+          : "Clean LTR layout with crisp microcopy and accessible labels.",
+      ],
+      notes: spec.designNotes,
+    },
+    screens: spec.screens,
+    features: spec.features,
+    dataModel: spec.dataModel,
+    needsBackend: spec.needsBackend,
+    devicePermissions: spec.devicePermissions,
+    ...(textAttachments.length ? { referenceFiles: textAttachments } : {}),
+  };
+}
+
+function summarizeVerification(result: StaticVerificationResult, notesFromModel: string): string {
+  const passed = result.verification.checks.filter((c) => c.status === "passed").length;
+  const total = result.verification.checks.length;
+  const autoFixText =
+    result.autoFixes.length > 0
+      ? ` (${result.autoFixes.length.toLocaleString("fa-IR")} بهینه‌سازی خودکار اعمال شد)`
+      : "";
+  if (notesFromModel.trim()) {
+    return `${notesFromModel.trim()} — ${passed.toLocaleString("fa-IR")} از ${total.toLocaleString("fa-IR")} بررسی فنی با موفقیت تأیید شد${autoFixText}.`;
+  }
+  return `کد پروژه بر اساس نقشهٔ تأییدشده ساخته شد و ${passed.toLocaleString("fa-IR")} از ${total.toLocaleString("fa-IR")} بررسی فنی (TypeScript، ایمپورت‌ها و پکیج‌ها) با موفقیت تأیید شد${autoFixText}.`;
+}
+
+/**
+ * Lean Spec-Driven Compiler-Verified Agent Engine:
+ * - Stage 1 ("spec"): Generates structured AppSpec from idea + attachments.
+ * - Stage 2 ("code" / "edit"):
+ *     * Offline apps/websites (needsBackend=false): Deterministic Spec Blueprint -> 1 Frontend Builder call -> Auto-Heal & In-Process TS Compiler Verification -> Surgical Debugger only if compiler finds real errors.
+ *     * Full-stack apps/websites (needsBackend=true): Compact API/DB Contract Architect -> Parallel Frontend + Backend Builders -> Auto-Heal & In-Process TS Compiler + API Alignment Verification -> Surgical Debugger only if compiler finds real errors.
+ * - Repair ("fix"): Direct Surgical Debugger -> Auto-Heal & In-Process TS Compiler Verification.
+ */
 export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
   const { project, input, store } = ctx;
+
   async function call<T>(
     key: string,
     role: AgentRole,
@@ -67,7 +136,7 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
     images?: { mime: string; data: string }[],
   ) {
     const provider = roleProvider(role, input.provider);
-    return store.step(key, role, { provider, prompt, system, images, schemaVersion: 1 }, () =>
+    return store.step(key, role, { provider, prompt, system, images, schemaVersion: 2 }, () =>
       generateStructured({
         userId: ctx.userId,
         projectId: project.id,
@@ -84,6 +153,8 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
       }),
     );
   }
+
+  // ---------------------------------------------------------------- Stage 1: Requirements
   if (input.kind === "spec") {
     const result = await call(
       "requirements",
@@ -106,46 +177,67 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
     if (project.kind === "app") result.data.needsBackend = project.needsCloud;
     return { spec: result.data };
   }
-  if (!project.spec || !project.specApprovedAt) throw new Error("نیازمندی‌های تأییدشده پیدا نشد.");
+
+  // ---------------------------------------------------------------- Stage 2: Code / Edit / Fix
+  if (!project.spec || !project.specApprovedAt) {
+    throw new Error("نیازمندی‌های تأییدشده پیدا نشد.");
+  }
+
   const spec = project.spec;
+  const blueprint = buildSpecBlueprint(project, spec);
   const codingRules = codeSystemPrompt(project.template, spec.needsBackend);
+
   let aiFiles = ctx.existing?.aiFiles ?? [];
-  let libraries = ctx.existing?.libraries ?? [];
+  let libraries = (ctx.existing?.libraries ?? []).filter((name) =>
+    Object.hasOwn(ALLOWED_LIBRARIES[project.template], name),
+  );
   let model = "";
+  let modelNotes = "";
   const ignoredChanges = new Set<string>();
   let readOnlyPaths = templateLockedPaths(project.template, project.slug, spec, libraries);
+
   function applyChanges(files: GeneratedFile[], role: "frontend" | "backend" | "debugger") {
-    const accepted = files.filter((file) => {
-      if (ownsAgentPath(role, file.path) && !readOnlyPaths.includes(file.path)) return true;
-      ignoredChanges.add(`${role}: تغییر غیرمجاز ${file.path} اعمال نشد.`);
+    const accepted = files.filter((rawFile) => {
+      const normalizedPath = rawFile.path.trim().replace(/^\.\/+/, "");
+      // Allow rescuing misplaced root App.tsx -> src/App.tsx on web/capacitor
+      const targetPath =
+        role !== "backend" &&
+        project.template !== "expo" &&
+        normalizedPath === "App.tsx" &&
+        !files.some((f) => f.path.trim().replace(/^\.\/+/, "") === "src/App.tsx")
+          ? "src/App.tsx"
+          : normalizedPath;
+      if (ownsAgentPath(role, targetPath) && !readOnlyPaths.includes(targetPath)) {
+        return true;
+      }
+      ignoredChanges.add(`${role}: تغییر غیرمجاز ${rawFile.path} اعمال نشد.`);
       return false;
     });
-    aiFiles = mergeOwnedFiles(aiFiles, accepted, role);
-  }
-  function reviewableFiles(files: GeneratedFile[]): GeneratedFile[] {
-    return files.filter(
-      (file) =>
-        !file.path.startsWith(".github/") &&
-        !file.path.startsWith("scripts/") &&
-        file.path !== "README.md" &&
-        file.path !== ".gitignore" &&
-        file.path !== "idea2app.json" &&
-        file.path !== "src/lib/fa.ts",
-    );
+    const normalizedAccepted = accepted.map((file) => {
+      const normalizedPath = file.path.trim().replace(/^\.\/+/, "");
+      const targetPath =
+        role !== "backend" &&
+        project.template !== "expo" &&
+        normalizedPath === "App.tsx" &&
+        !accepted.some((f) => f.path.trim().replace(/^\.\/+/, "") === "src/App.tsx")
+          ? "src/App.tsx"
+          : normalizedPath;
+      return { path: targetPath, content: file.content };
+    });
+    aiFiles = mergeOwnedFiles(aiFiles, normalizedAccepted, role);
   }
 
   let architectureData: z.infer<typeof architectureSchema> | null = null;
-  let designData: z.infer<typeof designSchema> | null = null;
 
   if (input.kind === "fix" && aiFiles.length > 0) {
-    // Build/deployment fixes already have approved requirements and generated code.
-    // Skipping fresh architecture/design calls avoids token waste and contract drift.
+    // Direct surgical repair without re-architecting
     const result = await call(
       "initial-fix",
       "debugger",
       codeOutputSchema,
       JSON.stringify({
         spec,
+        blueprint,
         template: project.template,
         instruction: input.instruction,
         readOnlyPaths,
@@ -160,6 +252,7 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
       Object.hasOwn(ALLOWED_LIBRARIES[project.template], name),
     );
     model = result.model;
+    modelNotes = result.data.notes;
   } else {
     const existingSummary = aiFiles.length
       ? {
@@ -169,37 +262,28 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
             .map((file) => ({ path: file.path, content: file.content.slice(0, 12000) })),
         }
       : undefined;
-    const context = JSON.stringify({
-      spec,
-      template: project.template,
-      instruction: input.instruction,
-      failureLog: ctx.failureLog,
-      ...(existingSummary ?? {}),
-    });
-    const architecture = await call("architecture", "architect", architectureSchema, context, 4000);
-    architectureData = architecture.data;
-    const design = await call(
-      "design",
-      "designer",
-      designSchema,
-      JSON.stringify({
+
+    // Only invoke the compact API/DB Contract Architect when the project actually needs a backend.
+    // Offline apps/websites already have a complete, user-approved AppSpec + deterministic blueprint!
+    if (spec.needsBackend) {
+      const archContext = JSON.stringify({
         spec,
-        architecture: architecture.data,
+        template: project.template,
         instruction: input.instruction,
-        existingPaths: existingSummary?.existingPaths,
-      }),
-      6000,
-      undefined,
-      imagesOf(project.attachments),
-    );
-    designData = design.data;
+        ...(existingSummary ?? {}),
+      });
+      const architecture = await call("architecture", "architect", architectureSchema, archContext, 3500);
+      architectureData = architecture.data;
+    }
+
     const sharedContract = {
       spec,
-      architecture: architectureData,
-      design: designData,
+      blueprint,
+      ...(architectureData ? { architecture: architectureData } : {}),
       instruction: input.instruction,
       readOnlyPaths,
     };
+
     if (input.kind === "fix") {
       const result = await call(
         "initial-fix",
@@ -210,16 +294,21 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
         `${codingRules}\n${ROLE_PROMPTS.debugger}`,
       );
       applyChanges(result.data.files, "debugger");
-      libraries = [...new Set([...libraries, ...result.data.libraries])];
+      libraries = [...new Set([...libraries, ...result.data.libraries])].filter((name) =>
+        Object.hasOwn(ALLOWED_LIBRARIES[project.template], name),
+      );
       model = result.model;
+      modelNotes = result.data.notes;
     } else {
       const hasExistingBackend =
         aiFiles.some((file) => file.path === "server/app.ts") &&
         aiFiles.some((file) => file.path === "db/schema.sql");
       const runBackend =
         spec.needsBackend &&
-        !(input.kind === "edit" && hasExistingBackend && architectureData.touchBackend === false);
-      // Promise.allSettled drains both calls on failure before a worker can release/retry the run.
+        !(input.kind === "edit" && hasExistingBackend && architectureData?.touchBackend === false);
+
+      // Run frontend and (when needed) backend specialists in parallel with strict path ownership.
+      // Promise.allSettled ensures both settle cleanly before propagating any error.
       const results = await Promise.allSettled([
         call(
           "frontend",
@@ -246,166 +335,154 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
             )
           : Promise.resolve(null),
       ]);
+
       for (let i = 0; i < results.length; i++) {
-        const result = results[i]!;
-        if (result.status === "rejected") throw result.reason;
-        if (result.value) {
-          applyChanges(result.value.data.files, i === 0 ? "frontend" : "backend");
-          libraries = [...new Set([...libraries, ...result.value.data.libraries])];
-          model = result.value.model;
+        const res = results[i]!;
+        if (res.status === "rejected") throw res.reason;
+        if (res.value) {
+          applyChanges(res.value.data.files, i === 0 ? "frontend" : "backend");
+          libraries = [...new Set([...libraries, ...res.value.data.libraries])].filter((name) =>
+            Object.hasOwn(ALLOWED_LIBRARIES[project.template], name),
+          );
+          model = res.value.model;
+          if (res.value.data.notes) modelNotes = res.value.data.notes;
         }
       }
     }
   }
+
+  // ---------------------------------------------------------------- Stage 3: Deterministic Auto-Heal + TS Compiler Verification + Surgical Self-Healing
   const shared = {
     spec,
-    architecture: architectureData,
-    design: designData,
+    blueprint,
+    ...(architectureData ? { architecture: architectureData } : {}),
     instruction: input.instruction,
   };
-  for (let round = 0; round <= MAX_REPAIR_ROUNDS + MAX_VISUAL_REPAIR_ROUNDS; round++) {
+
+  for (let round = 0; round <= MAX_REPAIR_ROUNDS; round++) {
     ctx.signal.throwIfAborted();
-    let rendered: ReturnType<typeof renderProject> | undefined;
-    let verification: Verification;
+    let checkResult: StaticVerificationResult;
     try {
-      rendered = renderProject({
+      const lockedSet = new Set(templateLockedPaths(project.template, project.slug, spec, libraries));
+      checkResult = healAndVerifyProject({
         template: project.template,
         slug: project.slug,
         spec,
         aiFiles,
-        requestedLibraries: libraries,
+        libraries,
+        lockedPaths: lockedSet,
       });
-      aiFiles = rendered.aiFiles;
-      const editable = new Set(aiFiles.map((file) => file.path));
-      readOnlyPaths = rendered.files.filter((file) => !editable.has(file.path)).map((file) => file.path);
-      if (
-        rendered.unresolvedImports.length ||
-        rendered.warnings.some((w) => /نادیده گرفته شد|رد شد|مجاز نیست|بزرگ|خارج از فهرست/.test(w))
-      ) {
-        verification = {
-          status: "failed",
-          checks: [
-            {
-              name: "source-contract",
-              status: "failed",
-              detail: rendered.warnings.join("\n"),
-            },
-          ],
-          log: JSON.stringify(rendered.unresolvedImports),
-          screenshots: [],
-        };
-      } else {
-        verification = {
-          status: "skipped",
-          checks: [],
-          log: "آزمایش فنی و مرورگر در تیم ساخت غیرفعال است.",
-          screenshots: [],
-        };
-      }
     } catch (error) {
       if (error instanceof WorkflowYield) throw error;
-      verification = {
-        status: "failed",
-        checks: [{ name: "render", status: "failed", detail: String(error) }],
-        log: String(error),
-        screenshots: [],
+      const detail = error instanceof Error ? error.message : String(error);
+      checkResult = {
+        verification: {
+          status: "failed",
+          checks: [{ name: "render", status: "failed", detail }],
+          log: detail,
+          screenshots: [],
+        },
+        issues: [
+          {
+            severity: "blocking",
+            category: "entry",
+            file: project.template === "expo" ? "App.tsx" : "src/App.tsx",
+            message: detail,
+            fix: `Resolve project rendering error: ${detail}`,
+          },
+        ],
+        autoFixes: [],
+        aiFiles,
+        libraries,
       };
     }
-    if (verification.status === "blocked") {
-      await store.evaluation(
-        round,
-        {
-          ignoredChanges: [...ignoredChanges],
-          verification: {
-            ...verification,
-            screenshots: verification.screenshots.map((s) => ({
-              name: s.name,
-            })),
-          },
-        },
-        false,
-      );
-      throw new Error(`ابزار ارزیابی در دسترس نیست: ${verification.log}`);
+
+    aiFiles = checkResult.aiFiles;
+    libraries = checkResult.libraries;
+    if (checkResult.rendered) {
+      const editable = new Set(aiFiles.map((file) => file.path));
+      readOnlyPaths = checkResult.rendered.files.filter((file) => !editable.has(file.path)).map((file) => file.path);
     }
-    const inspectableFiles = rendered ? reviewableFiles(rendered.files) : aiFiles;
-    const reviewed = await call(
-      `review-${round}`,
-      "reviewer",
-      reviewSchema,
-      JSON.stringify({
-        ...shared,
-        files: inspectableFiles,
-        readOnlyPaths,
-        ignoredChanges: [...ignoredChanges],
-        evidence: {
-          ...verification,
-          screenshots: verification.screenshots.map((s) => s.name),
-        },
-      }),
-      12000,
-      undefined,
-      verification.screenshots.map(({ mime, data }) => ({ mime, data })),
-    );
-    const passed = verification.status === "skipped" && !reviewed.data.issues.some((i) => i.severity === "blocking");
+
+    const passed = checkResult.verification.status === "passed" && Boolean(checkResult.rendered);
+    const summary = passed
+      ? summarizeVerification(checkResult, modelNotes)
+      : `تعداد ${checkResult.issues.filter((i) => i.severity === "blocking").length.toLocaleString("fa-IR")} خطای فنی در بررسی خودکار شناسایی شد و برای اصلاح ارسال گردید.`;
+
     await store.evaluation(
       round,
       {
+        engine: "spec-driven-compiler-v2",
+        autoFixes: checkResult.autoFixes,
         ignoredChanges: [...ignoredChanges],
         verification: {
-          ...verification,
-          screenshots: verification.screenshots.map((s) => ({ name: s.name })),
+          ...checkResult.verification,
+          screenshots: [],
         },
-        review: reviewed.data,
+        review: {
+          summary,
+          issues: checkResult.issues.map((issue) => ({
+            severity: issue.severity,
+            category: issue.category === "security" ? "security" : "code",
+            file: issue.file,
+            evidence: issue.message,
+            fix: issue.fix,
+          })),
+        },
       },
       passed,
     );
-    if (passed && rendered)
+
+    if (passed && checkResult.rendered) {
       return {
         code: {
           aiFiles,
           libraries,
-          files: rendered.files,
-          warnings: [...rendered.warnings, ...ignoredChanges, ...reviewed.data.issues.map((i) => i.evidence)],
-          notes: reviewed.data.summary,
+          files: checkResult.rendered.files,
+          warnings: [
+            ...checkResult.rendered.warnings,
+            ...checkResult.autoFixes,
+            ...ignoredChanges,
+          ],
+          notes: summary,
           model,
         },
       };
-    const blocking = reviewed.data.issues.filter((issue) => issue.severity === "blocking");
-    // A compiled app can still miss its visual contract. Permit exactly one
-    // focused styling correction, without extending the compiler/debugging loop.
-    const visualRepair =
-      round === MAX_REPAIR_ROUNDS &&
-      project.template !== "expo" &&
-      verification.status === "skipped" &&
-      blocking.length > 0 &&
-      blocking.every((issue) => issue.category === "ux");
-    if (round >= MAX_REPAIR_ROUNDS && !visualRepair)
-      throw new Error(round === MAX_REPAIR_ROUNDS
-        ? "پس از دو دور اصلاح، بررسی کیفیت هنوز موفق نیست؛ گزارش تیم را بررسی کنید."
-        : "پس از اصلاح نهایی ظاهر، بررسی کیفیت هنوز موفق نیست؛ گزارش تیم را بررسی کنید.");
-    // A reviewer's speculation about infrastructure must not stop repair of a
-    // real failed check. Actual tool outages are already handled as blocked above.
-    if (verification.status === "skipped" && reviewed.data.issues.some((i) => i.severity === "blocking" && i.category === "infrastructure"))
-      throw new Error(reviewed.data.summary);
+    }
+
+    if (round >= MAX_REPAIR_ROUNDS) {
+      const topErrors = checkResult.issues
+        .filter((i) => i.severity === "blocking")
+        .slice(0, 3)
+        .map((i) => `${i.file}: ${i.message}`)
+        .join(" | ");
+      throw new Error(
+        `پس از دو دور اصلاح خودکار، هنوز خطای فنی در کد باقی مانده است (${topErrors || "خطای ساختار فایل‌ها"}).`,
+      );
+    }
+
+    // Surgical Debugger pass driven by exact deterministic compiler & import diagnostics
     const patch = await call(
       `repair-${round}`,
       "debugger",
       codeOutputSchema,
       JSON.stringify({
         ...shared,
-        files: inspectableFiles,
+        files: aiFiles,
         readOnlyPaths,
-        verification: { ...verification, screenshots: [] },
-        review: reviewed.data,
+        verification: checkResult.verification,
+        issues: checkResult.issues,
       }),
       24000,
-      `${codingRules}\n${ROLE_PROMPTS.debugger}${visualRepair ? `\n${VISUAL_REPAIR_RULES}` : ""}`,
+      `${codingRules}\n${ROLE_PROMPTS.debugger}`,
     );
     applyChanges(patch.data.files, "debugger");
-    // A rejected dependency must not poison every later repair round. Keep the
-    // vetted dependencies and let real type/build checks verify patched imports.
-    libraries = [...new Set([...libraries, ...patch.data.libraries])].filter((name) => Object.hasOwn(ALLOWED_LIBRARIES[project.template], name));
+    libraries = [...new Set([...libraries, ...patch.data.libraries])].filter((name) =>
+      Object.hasOwn(ALLOWED_LIBRARIES[project.template], name),
+    );
     model = patch.model;
+    if (patch.data.notes) modelNotes = patch.data.notes;
   }
+
   throw new Error("Unreachable workflow state");
 }

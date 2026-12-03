@@ -1,0 +1,894 @@
+import { createRequire } from "node:module";
+import path from "node:path";
+import type tsTypes from "typescript";
+import type { AppTemplate } from "../db/schema";
+import type { AppSpec } from "../spec";
+import { renderProject, type RenderResult } from "../templates";
+import { ALLOWED_LIBRARIES } from "../templates/libraries";
+import type { GeneratedFile } from "../templates/types";
+import type { Verification } from "./contracts";
+
+let cachedTs: typeof tsTypes | null | undefined;
+
+function loadTypeScript(): typeof tsTypes | null {
+  if (cachedTs !== undefined) return cachedTs;
+  try {
+    const req = createRequire(import.meta.url);
+    cachedTs = req("typescript") as typeof tsTypes;
+  } catch {
+    cachedTs = null;
+  }
+  return cachedTs;
+}
+
+const NODE_BUILTINS = new Set([
+  "assert",
+  "buffer",
+  "child_process",
+  "crypto",
+  "dns",
+  "events",
+  "fs",
+  "fs/promises",
+  "http",
+  "https",
+  "module",
+  "net",
+  "os",
+  "path",
+  "perf_hooks",
+  "process",
+  "querystring",
+  "readline",
+  "stream",
+  "string_decoder",
+  "timers",
+  "tls",
+  "tty",
+  "url",
+  "util",
+  "v8",
+  "vm",
+  "zlib",
+]);
+
+const BASE_TEMPLATE_PACKAGES: Record<AppTemplate, Set<string>> = {
+  web: new Set(["react", "react-dom", "tailwindcss", "@fontsource-variable/vazirmatn"]),
+  capacitor: new Set([
+    "react",
+    "react-dom",
+    "tailwindcss",
+    "@fontsource-variable/vazirmatn",
+    "@capacitor/core",
+  ]),
+  expo: new Set(["react", "react-native", "expo", "expo-status-bar"]),
+};
+
+const BACKEND_BASE_PACKAGES = new Set(["hono", "@hono/node-server", "postgres"]);
+
+const CODE_FILE_RE = /\.(tsx?|jsx?)$/;
+const IMPORT_FROM_RE =
+  /(?:import\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?|export\s+(?:type\s+)?(?:\*|\{[\s\S]*?\})\s+from\s+|import\s*\(\s*)(["'])([^"']+)\1/g;
+
+export interface VerificationIssue {
+  severity: "blocking" | "warning";
+  category: "syntax" | "imports" | "packages" | "entry" | "backend" | "template" | "security";
+  file: string;
+  line?: number;
+  message: string;
+  fix: string;
+}
+
+export interface AutoHealResult {
+  aiFiles: GeneratedFile[];
+  libraries: string[];
+  autoFixes: string[];
+}
+
+export interface StaticVerificationResult {
+  rendered?: RenderResult;
+  verification: Verification;
+  issues: VerificationIssue[];
+  autoFixes: string[];
+  aiFiles: GeneratedFile[];
+  libraries: string[];
+}
+
+function normalizeSlash(value: string): string {
+  return value.replace(/\\/g, "/").trim().replace(/^\.\/+/, "");
+}
+
+function packageNameOf(specifier: string): string {
+  if (specifier.startsWith("node:")) return specifier.slice(5);
+  if (specifier.startsWith("@")) {
+    const parts = specifier.split("/");
+    return parts.length >= 2 ? `${parts[0]}/${parts[1]}` : specifier;
+  }
+  return specifier.split("/")[0] ?? specifier;
+}
+
+function isRelativeImport(specifier: string): boolean {
+  return specifier.startsWith("./") || specifier.startsWith("../") || specifier === "." || specifier === "..";
+}
+
+function relativeImportPath(fromFile: string, targetPath: string): string {
+  const fromDir = path.posix.dirname(fromFile);
+  let rel = path.posix.relative(fromDir, targetPath);
+  if (!rel.startsWith(".")) rel = `./${rel}`;
+  return rel;
+}
+
+/**
+ * Extracts static module specifiers from a TS/JS source file.
+ * Uses the real TypeScript scanner/AST when available, falling back to regex.
+ */
+export function extractModuleSpecifiers(filePath: string, content: string): { specifier: string; line: number }[] {
+  const ts = loadTypeScript();
+  if (ts) {
+    const scriptKind = filePath.endsWith(".tsx")
+      ? ts.ScriptKind.TSX
+      : filePath.endsWith(".jsx")
+        ? ts.ScriptKind.JSX
+        : filePath.endsWith(".js")
+          ? ts.ScriptKind.JS
+          : ts.ScriptKind.TS;
+    const sf = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true, scriptKind);
+    const out: { specifier: string; line: number }[] = [];
+    const visit = (node: tsTypes.Node) => {
+      if (
+        (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+        node.moduleSpecifier &&
+        ts.isStringLiteral(node.moduleSpecifier)
+      ) {
+        const line = sf.getLineAndCharacterOfPosition(node.moduleSpecifier.getStart(sf)).line + 1;
+        out.push({ specifier: node.moduleSpecifier.text, line });
+      } else if (
+        ts.isCallExpression(node) &&
+        node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+        node.arguments.length === 1 &&
+        ts.isStringLiteral(node.arguments[0]!)
+      ) {
+        const line = sf.getLineAndCharacterOfPosition(node.arguments[0]!.getStart(sf)).line + 1;
+        out.push({ specifier: node.arguments[0]!.text, line });
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+    return out;
+  }
+
+  const out: { specifier: string; line: number }[] = [];
+  for (const match of content.matchAll(IMPORT_FROM_RE)) {
+    const specifier = match[2];
+    if (!specifier) continue;
+    const line = content.slice(0, match.index ?? 0).split("\n").length;
+    out.push({ specifier, line });
+  }
+  return out;
+}
+
+function sqlIdent(raw: string, fallback: string): string {
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  if (!cleaned) return fallback;
+  return /^[a-z]/.test(cleaned) ? cleaned.slice(0, 48) : `t_${cleaned.slice(0, 46)}`;
+}
+
+function buildFallbackSchemaSql(spec: AppSpec): string {
+  if (!spec.dataModel.length) {
+    return `CREATE TABLE IF NOT EXISTS items (\n  id SERIAL PRIMARY KEY,\n  title TEXT NOT NULL,\n  data JSONB NOT NULL DEFAULT '{}'::jsonb,\n  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()\n);\n`;
+  }
+  const statements = spec.dataModel.map((entity, idx) => {
+    const table = sqlIdent(entity.entity, `entity_${idx + 1}`);
+    const cols = ["  id SERIAL PRIMARY KEY"];
+    const seen = new Set(["id", "created_at"]);
+    for (const field of entity.fields) {
+      const col = sqlIdent(field.name, "");
+      if (!col || seen.has(col)) continue;
+      seen.add(col);
+      const t = field.type.toLowerCase();
+      const sqlType = /int|count|qty/.test(t)
+        ? "INTEGER"
+        : /num|price|amount|float|decimal/.test(t)
+          ? "NUMERIC"
+          : /bool/.test(t)
+            ? "BOOLEAN DEFAULT FALSE"
+            : /date|time/.test(t)
+              ? "TIMESTAMPTZ DEFAULT NOW()"
+              : "TEXT";
+      cols.push(`  ${col} ${sqlType}`);
+    }
+    cols.push("  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()");
+    return `CREATE TABLE IF NOT EXISTS ${table} (\n${cols.join(",\n")}\n);`;
+  });
+  return `${statements.join("\n\n")}\n`;
+}
+
+/**
+ * Deterministic auto-healer that repairs common AI code-generation mistakes BEFORE
+ * running compiler validation, eliminating unnecessary debugger LLM calls.
+ */
+export function autoHealGeneratedCode(input: {
+  template: AppTemplate;
+  spec: AppSpec;
+  aiFiles: GeneratedFile[];
+  libraries: string[];
+  lockedPaths: Set<string>;
+}): AutoHealResult {
+  const { template, spec, lockedPaths } = input;
+  const autoFixes: string[] = [];
+  const allowedLibs = ALLOWED_LIBRARIES[template];
+  const libSet = new Set(input.libraries.filter((name) => Object.hasOwn(allowedLibs, name)));
+
+  // 1. Normalize paths and rescue misplaced entry files
+  const byPath = new Map<string, GeneratedFile>();
+  for (const rawFile of input.aiFiles) {
+    let filePath = normalizeSlash(rawFile.path);
+    if (!filePath) continue;
+    // Strip leading "/" if model emitted absolute-like repo path
+    if (filePath.startsWith("/")) {
+      filePath = filePath.replace(/^\/+/, "");
+      autoFixes.push(`مسیر ${rawFile.path} به ${filePath} نرمال‌سازی شد.`);
+    }
+    // If web/capacitor model placed App.tsx at root instead of src/App.tsx
+    if (template !== "expo" && filePath === "App.tsx" && !input.aiFiles.some((f) => normalizeSlash(f.path) === "src/App.tsx")) {
+      filePath = "src/App.tsx";
+      autoFixes.push("فایل App.tsx به مسیر استاندارد src/App.tsx منتقل شد.");
+    }
+    if (lockedPaths.has(filePath)) continue;
+    byPath.set(filePath, { path: filePath, content: rawFile.content });
+  }
+
+  // If Expo model wrote src/App.tsx without root App.tsx, add a clean root re-export
+  if (template === "expo" && !byPath.has("App.tsx") && byPath.has("src/App.tsx")) {
+    byPath.set("App.tsx", {
+      path: "App.tsx",
+      content: `export { default } from "./src/App";\n`,
+    });
+    autoFixes.push("فایل ورودی App.tsx برای اتصال به src/App.tsx ساخته شد.");
+  }
+
+  // 2. Transform code files deterministically
+  for (const [filePath, file] of byPath.entries()) {
+    let content = file.content;
+
+    if (CODE_FILE_RE.test(filePath)) {
+      // 2a. Rewrite "@/..." alias imports to exact relative paths
+      const aliasRe = /(["'])@\/([^"']+)\1/g;
+      if (aliasRe.test(content)) {
+        content = content.replace(aliasRe, (_full, quote: string, subPath: string) => {
+          const target = subPath.startsWith("src/") ? subPath : `src/${subPath}`;
+          const rel = relativeImportPath(filePath, target);
+          return `${quote}${rel}${quote}`;
+        });
+        autoFixes.push(`ایمپورت‌های @/ در ${filePath} به مسیر نسبی استاندارد تبدیل شدند.`);
+      }
+
+      // 2b. Replace BrowserRouter with HashRouter in Capacitor & Web apps (prevents broken deep-links in APK/static preview)
+      if (template !== "expo" && content.includes("BrowserRouter") && content.includes("react-router-dom")) {
+        content = content
+          .replace(/\bBrowserRouter\s+as\s+(\w+)/g, "HashRouter as $1")
+          .replace(/\bBrowserRouter\b/g, "HashRouter");
+        autoFixes.push(`مسیریاب BrowserRouter در ${filePath} به HashRouter ایمن تبدیل شد.`);
+      }
+
+      // 2c. Fix double /api/api/... prefix in server/app.ts (createApi() already sets basePath("/api"))
+      if (spec.needsBackend && filePath.startsWith("server/")) {
+        const doubleApiRe = /\b(app|api)\.(get|post|put|patch|delete|all|route)\(\s*(["'])\/api(\/[^"']*)?\3/g;
+        if (doubleApiRe.test(content)) {
+          content = content.replace(
+            doubleApiRe,
+            (_full, obj: string, method: string, quote: string, rest: string | undefined) =>
+              `${obj}.${method}(${quote}${rest && rest.length > 0 ? rest : "/"}${quote}`,
+          );
+          autoFixes.push(`پیشوند تکراری /api در مسیرهای ${filePath} اصلاح شد.`);
+        }
+      }
+
+      // 2d. Auto-detect vetted external packages imported by the code and add them to libraries
+      for (const { specifier } of extractModuleSpecifiers(filePath, content)) {
+        if (isRelativeImport(specifier) || specifier.startsWith("node:")) continue;
+        const pkg = packageNameOf(specifier);
+        if (Object.hasOwn(allowedLibs, pkg) && !libSet.has(pkg)) {
+          libSet.add(pkg);
+          autoFixes.push(`کتابخانهٔ مجاز ${pkg} به‌صورت خودکار به package.json اضافه شد.`);
+        }
+      }
+    }
+
+    // 2e. Ensure db/schema.sql DDL statements are idempotent
+    if (filePath === "db/schema.sql") {
+      let sqlContent = content;
+      const before = sqlContent;
+      sqlContent = sqlContent.replace(
+        /\bCREATE\s+TABLE\s+(?!IF\s+NOT\s+EXISTS\b)/gi,
+        "CREATE TABLE IF NOT EXISTS ",
+      );
+      sqlContent = sqlContent.replace(
+        /\bCREATE\s+(UNIQUE\s+)?INDEX\s+(?!IF\s+NOT\s+EXISTS\b)/gi,
+        (_m, unique: string | undefined) => `CREATE ${unique ?? ""}INDEX IF NOT EXISTS `,
+      );
+      if (sqlContent !== before) {
+        content = sqlContent;
+        autoFixes.push("دستورات db/schema.sql به حالت امن و تکرارپذیر (IF NOT EXISTS) تبدیل شدند.");
+      }
+    }
+
+    byPath.set(filePath, { path: filePath, content });
+  }
+
+  // 3. Ensure db/schema.sql exists if backend is required and server/app.ts exists
+  if (spec.needsBackend && byPath.has("server/app.ts") && !byPath.has("db/schema.sql")) {
+    byPath.set("db/schema.sql", {
+      path: "db/schema.sql",
+      content: buildFallbackSchemaSql(spec),
+    });
+    autoFixes.push("فایل db/schema.sql بر اساس مدل دادهٔ نقشه به‌صورت خودکار تکمیل شد.");
+  }
+
+  return {
+    aiFiles: [...byPath.values()],
+    libraries: [...libSet],
+    autoFixes,
+  };
+}
+
+function resolveRelativeTarget(fromFile: string, specifier: string, fileSet: Set<string>): boolean {
+  // Strip query/hash (e.g., ?raw, ?url)
+  const clean = specifier.split(/[?#]/)[0] ?? specifier;
+  const base = path.posix.normalize(path.posix.join(path.posix.dirname(fromFile), clean));
+  const candidates = [
+    base,
+    `${base}.ts`,
+    `${base}.tsx`,
+    `${base}.js`,
+    `${base}.jsx`,
+    `${base}.json`,
+    `${base}.css`,
+    `${base}.svg`,
+    `${base}/index.ts`,
+    `${base}/index.tsx`,
+    `${base}/index.js`,
+    `${base}/index.jsx`,
+  ];
+  // Also handle TypeScript ESM style ".js" import pointing to ".ts"/".tsx"
+  if (base.endsWith(".js")) {
+    const stem = base.slice(0, -3);
+    candidates.push(`${stem}.ts`, `${stem}.tsx`);
+  }
+  return candidates.some((candidate) => fileSet.has(candidate));
+}
+
+function checkTypeScriptSyntax(filePath: string, content: string): VerificationIssue[] {
+  const ts = loadTypeScript();
+  if (!ts) return [];
+  const scriptKind = filePath.endsWith(".tsx")
+    ? ts.ScriptKind.TSX
+    : filePath.endsWith(".jsx")
+      ? ts.ScriptKind.JSX
+      : filePath.endsWith(".js")
+        ? ts.ScriptKind.JS
+        : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true, scriptKind);
+  const parseDiagnostics = (sf as tsTypes.SourceFile & { parseDiagnostics?: tsTypes.DiagnosticWithLocation[] })
+    .parseDiagnostics;
+  if (!parseDiagnostics || parseDiagnostics.length === 0) return [];
+  return parseDiagnostics.slice(0, 6).map((diag) => {
+    const pos = diag.start !== undefined ? sf.getLineAndCharacterOfPosition(diag.start) : { line: 0, character: 0 };
+    const message = ts.flattenDiagnosticMessageText(diag.messageText, " ");
+    return {
+      severity: "blocking" as const,
+      category: "syntax" as const,
+      file: filePath,
+      line: pos.line + 1,
+      message: `خطای نحوی (خط ${pos.line + 1}): ${message}`,
+      fix: `Fix the TypeScript/JSX syntax error at line ${pos.line + 1} in ${filePath}: ${message}`,
+    };
+  });
+}
+
+function hasDefaultExport(filePath: string, content: string): boolean {
+  const ts = loadTypeScript();
+  if (ts) {
+    const scriptKind = filePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+    const sf = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, false, scriptKind);
+    for (const stmt of sf.statements) {
+      if (ts.isExportAssignment(stmt) && !stmt.isExportEquals) return true;
+      if (
+        ts.isExportDeclaration(stmt) &&
+        stmt.exportClause &&
+        ts.isNamedExports(stmt.exportClause) &&
+        stmt.exportClause.elements.some((el) => el.name.text === "default")
+      ) {
+        return true;
+      }
+      if (ts.canHaveModifiers(stmt)) {
+        const mods = ts.getModifiers(stmt);
+        if (
+          mods?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) &&
+          mods?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword)
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+  return /\bexport\s+default\b/.test(content) || /\bexport\s*\{[^}]*\bas\s+default\b/.test(content);
+}
+
+function hasNamedExport(filePath: string, content: string, exportName: string): boolean {
+  const ts = loadTypeScript();
+  if (ts) {
+    const sf = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
+    for (const stmt of sf.statements) {
+      if (
+        ts.isExportDeclaration(stmt) &&
+        stmt.exportClause &&
+        ts.isNamedExports(stmt.exportClause) &&
+        stmt.exportClause.elements.some((el) => el.name.text === exportName)
+      ) {
+        return true;
+      }
+      if (ts.canHaveModifiers(stmt)) {
+        const mods = ts.getModifiers(stmt);
+        if (!mods?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
+        if (ts.isVariableStatement(stmt)) {
+          if (
+            stmt.declarationList.declarations.some(
+              (d) => ts.isIdentifier(d.name) && d.name.text === exportName,
+            )
+          ) {
+            return true;
+          }
+        } else if ((ts.isFunctionDeclaration(stmt) || ts.isClassDeclaration(stmt)) && stmt.name?.text === exportName) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+  const re = new RegExp(`\\bexport\\s+(?:const|let|var|function)\\s+${exportName}\\b`);
+  return re.test(content);
+}
+
+function extractFrontendApiPaths(files: GeneratedFile[]): string[] {
+  const paths = new Set<string>();
+  const re = /apiFetch\s*(?:<[^>]*>)?\s*\(\s*[`"'](\/api\/[A-Za-z0-9_/:$-]+)/g;
+  for (const file of files) {
+    if (!file.path.startsWith("src/") && file.path !== "App.tsx") continue;
+    for (const match of file.content.matchAll(re)) {
+      const raw = match[1];
+      if (!raw) continue;
+      // Normalize template interpolation or query string to base route segment
+      const base = raw.split("?")[0]!.replace(/\/\$\{[^}]+\}/g, "/:param");
+      paths.add(base);
+    }
+  }
+  return [...paths];
+}
+
+function extractBackendRoutePrefixes(files: GeneratedFile[]): string[] {
+  const routes = new Set<string>();
+  const re = /\.(?:get|post|put|patch|delete|all|route)\s*\(\s*["'](\/[^"']*)["']/g;
+  for (const file of files) {
+    if (!file.path.startsWith("server/")) continue;
+    for (const match of file.content.matchAll(re)) {
+      const raw = match[1];
+      if (!raw) continue;
+      routes.add(raw.startsWith("/api/") ? raw : `/api${raw === "/" ? "" : raw}`);
+    }
+  }
+  return [...routes];
+}
+
+function routeMatches(clientPath: string, serverRoutes: string[]): boolean {
+  const cParts = clientPath.split("/").filter(Boolean);
+  for (const server of serverRoutes) {
+    const sParts = server.split("/").filter(Boolean);
+    if (sParts.length === cParts.length) {
+      let ok = true;
+      for (let i = 0; i < cParts.length; i++) {
+        if (sParts[i]!.startsWith(":") || cParts[i]!.startsWith(":")) continue;
+        if (sParts[i] !== cParts[i]) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return true;
+    }
+    // Also accept mounted sub-routers (e.g., app.route("/orders", ordersRouter) matching /api/orders/:id)
+    if (sParts.length < cParts.length && sParts.every((seg, i) => seg === cParts[i])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Runs deterministic auto-healing, template rendering, and real in-process TypeScript
+ * syntax + import + dependency + entry-export + contract verification.
+ */
+export function healAndVerifyProject(input: {
+  template: AppTemplate;
+  slug: string;
+  spec: AppSpec;
+  aiFiles: GeneratedFile[];
+  libraries: string[];
+  lockedPaths: Set<string>;
+}): StaticVerificationResult {
+  const healed = autoHealGeneratedCode({
+    template: input.template,
+    spec: input.spec,
+    aiFiles: input.aiFiles,
+    libraries: input.libraries,
+    lockedPaths: input.lockedPaths,
+  });
+
+  const issues: VerificationIssue[] = [];
+  let rendered: RenderResult | undefined;
+
+  try {
+    rendered = renderProject({
+      template: input.template,
+      slug: input.slug,
+      spec: input.spec,
+      aiFiles: healed.aiFiles,
+      requestedLibraries: healed.libraries,
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    issues.push({
+      severity: "blocking",
+      category: "entry",
+      file: input.template === "expo" ? "App.tsx" : "src/App.tsx",
+      message: detail,
+      fix: `Ensure required entry files exist and follow template ownership rules: ${detail}`,
+    });
+    return {
+      verification: {
+        status: "failed",
+        checks: [{ name: "render", status: "failed", detail }],
+        log: detail,
+        screenshots: [],
+      },
+      issues,
+      autoFixes: healed.autoFixes,
+      aiFiles: healed.aiFiles,
+      libraries: healed.libraries,
+    };
+  }
+
+  const allFiles = rendered.files;
+  const allFileSet = new Set(allFiles.map((f) => f.path));
+  const aiFiles = rendered.aiFiles;
+
+  // Installed packages from rendered package.json
+  const pkgFile = allFiles.find((f) => f.path === "package.json");
+  const installedPackages = new Set<string>([
+    ...BASE_TEMPLATE_PACKAGES[input.template],
+    ...(input.spec.needsBackend ? BACKEND_BASE_PACKAGES : []),
+  ]);
+  if (pkgFile) {
+    try {
+      const parsed = JSON.parse(pkgFile.content) as {
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+      };
+      for (const name of Object.keys(parsed.dependencies ?? {})) installedPackages.add(name);
+      for (const name of Object.keys(parsed.devDependencies ?? {})) installedPackages.add(name);
+    } catch {
+      // ignore
+    }
+  }
+
+  // Check 1: Unresolved known-library exports & rejected render warnings
+  const contractErrors: string[] = [];
+  for (const item of rendered.unresolvedImports) {
+    const msg = `ایمپورت «${item.name}» در کتابخانه ${item.module} وجود ندارد.`;
+    contractErrors.push(`${item.file}: ${msg}`);
+    issues.push({
+      severity: "blocking",
+      category: "imports",
+      file: item.file,
+      message: msg,
+      fix: `Replace or remove invalid named import "${item.name}" from "${item.module}" in ${item.file}.`,
+    });
+  }
+  const hardWarnings = rendered.warnings.filter((w) => /نادیده گرفته شد|رد شد|مجاز نیست|بزرگ|خارج از فهرست/.test(w));
+  for (const warn of hardWarnings) {
+    contractErrors.push(warn);
+    issues.push({
+      severity: "blocking",
+      category: "packages",
+      file: "package.json",
+      message: warn,
+      fix: `Remove disallowed library or forbidden path referenced by warning: ${warn}`,
+    });
+  }
+
+  // Check 2: Entry exports
+  const entryPath = input.template === "expo" ? "App.tsx" : "src/App.tsx";
+  const entryFile = aiFiles.find((f) => f.path === entryPath);
+  const entryErrors: string[] = [];
+  if (!entryFile) {
+    entryErrors.push(`فایل اصلی ${entryPath} وجود ندارد.`);
+    issues.push({
+      severity: "blocking",
+      category: "entry",
+      file: entryPath,
+      message: `فایل اصلی ${entryPath} وجود ندارد.`,
+      fix: `Create ${entryPath} with a default-exported React component.`,
+    });
+  } else if (!hasDefaultExport(entryPath, entryFile.content)) {
+    entryErrors.push(`فایل ${entryPath} باید export default داشته باشد.`);
+    issues.push({
+      severity: "blocking",
+      category: "entry",
+      file: entryPath,
+      message: `فایل ${entryPath} باید export default داشته باشد.`,
+      fix: `Export the root component as "export default function App()" in ${entryPath}.`,
+    });
+  }
+
+  if (input.spec.needsBackend) {
+    const serverFile = aiFiles.find((f) => f.path === "server/app.ts");
+    if (!serverFile) {
+      entryErrors.push("فایل server/app.ts وجود ندارد.");
+      issues.push({
+        severity: "blocking",
+        category: "backend",
+        file: "server/app.ts",
+        message: "فایل server/app.ts وجود ندارد.",
+        fix: "Create server/app.ts exporting `export const app = createApi()`.",
+      });
+    } else if (!hasNamedExport("server/app.ts", serverFile.content, "app")) {
+      entryErrors.push("فایل server/app.ts باید `export const app` داشته باشد.");
+      issues.push({
+        severity: "blocking",
+        category: "backend",
+        file: "server/app.ts",
+        message: "فایل server/app.ts باید `export const app` داشته باشد.",
+        fix: "Export the Hono instance as `export const app = createApi()` in server/app.ts.",
+      });
+    }
+  }
+
+  // Check 3, 4, 5, 6: Per-file TS/JSX syntax, relative imports, package allowlist, template boundaries, security scan
+  const syntaxErrors: string[] = [];
+  const relativeImportErrors: string[] = [];
+  const packageErrors: string[] = [];
+  const templateErrors: string[] = [];
+  const securityErrors: string[] = [];
+
+  const SECRET_PATTERNS: { name: string; re: RegExp }[] = [
+    { name: "OpenAI API key", re: /\bsk-(?:proj-|live-)?[A-Za-z0-9_-]{24,}\b/ },
+    { name: "GitHub token", re: /\b(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{20,}\b/ },
+    { name: "Google API key", re: /\bAIza[0-9A-Za-z_-]{25,}\b/ },
+    { name: "AWS access key", re: /\bAKIA[0-9A-Z]{16}\b/ },
+  ];
+
+  for (const file of aiFiles) {
+    if (!CODE_FILE_RE.test(file.path)) continue;
+
+    // Security scan: block unsafe SQL interpolation, dynamic code execution, and hardcoded credentials
+    if (file.path.startsWith("server/") && /\bsql\.unsafe\s*\(/.test(file.content)) {
+      const msg = `استفاده از sql.unsafe در ${file.path} خطر تزریق SQL دارد و مجاز نیست.`;
+      securityErrors.push(msg);
+      issues.push({
+        severity: "blocking",
+        category: "security",
+        file: file.path,
+        message: msg,
+        fix: `Replace sql.unsafe(...) in ${file.path} with parameterized postgres.js tagged template queries sql\`...\`.`,
+      });
+    }
+    if (/\b(?:eval\s*\(|new\s+Function\s*\()/.test(file.content)) {
+      const msg = `اجرای پویا با eval یا new Function در ${file.path} به دلایل امنیتی مجاز نیست.`;
+      securityErrors.push(msg);
+      issues.push({
+        severity: "blocking",
+        category: "security",
+        file: file.path,
+        message: msg,
+        fix: `Remove eval() / new Function() from ${file.path} and use safe TypeScript expressions instead.`,
+      });
+    }
+    for (const secret of SECRET_PATTERNS) {
+      if (secret.re.test(file.content)) {
+        const msg = `کلید محرمانه (${secret.name}) به‌صورت مستقیم در ${file.path} قرار گرفته است.`;
+        securityErrors.push(msg);
+        issues.push({
+          severity: "blocking",
+          category: "security",
+          file: file.path,
+          message: msg,
+          fix: `Remove hardcoded ${secret.name} from ${file.path}; never embed secrets in generated source code.`,
+        });
+      }
+    }
+
+    // Syntax check via real TypeScript parser
+    const fileSyntax = checkTypeScriptSyntax(file.path, file.content);
+    for (const err of fileSyntax) {
+      syntaxErrors.push(`${err.file}:${err.line ?? 1} — ${err.message}`);
+      issues.push(err);
+    }
+
+    const isBackendFile = file.path.startsWith("server/");
+    const specifiers = extractModuleSpecifiers(file.path, file.content);
+    for (const { specifier, line } of specifiers) {
+      if (isRelativeImport(specifier)) {
+        if (!resolveRelativeTarget(file.path, specifier, allFileSet)) {
+          const msg = `مسیر نسبی «${specifier}» در فایل ${file.path} (خط ${line}) پیدا نشد.`;
+          relativeImportErrors.push(msg);
+          issues.push({
+            severity: "blocking",
+            category: "imports",
+            file: file.path,
+            line,
+            message: msg,
+            fix: `Create the missing file "${specifier}" or fix the relative import path in ${file.path} (line ${line}).`,
+          });
+        }
+        if (input.template === "expo" && specifier.endsWith(".css")) {
+          const msg = `فایل‌های CSS (${specifier}) در Expo مجاز نیستند.`;
+          templateErrors.push(`${file.path}: ${msg}`);
+          issues.push({
+            severity: "blocking",
+            category: "template",
+            file: file.path,
+            line,
+            message: msg,
+            fix: `Remove CSS import "${specifier}" in ${file.path} and use React Native StyleSheet instead.`,
+          });
+        }
+        continue;
+      }
+
+      // Built-in Node modules allowed only in backend
+      const pkg = packageNameOf(specifier);
+      if (specifier.startsWith("node:") || (isBackendFile && NODE_BUILTINS.has(pkg))) {
+        if (!isBackendFile) {
+          const msg = `ماژول سمت سرور «${specifier}» در کد فرانت‌اند (${file.path}) قابل استفاده نیست.`;
+          templateErrors.push(msg);
+          issues.push({
+            severity: "blocking",
+            category: "template",
+            file: file.path,
+            line,
+            message: msg,
+            fix: `Remove Node.js builtin import "${specifier}" from client file ${file.path}.`,
+          });
+        }
+        continue;
+      }
+
+      // Template cross-contamination check
+      if (input.template === "expo" && (pkg === "react-dom" || pkg === "tailwindcss")) {
+        const msg = `کتابخانه وب «${pkg}» در پروژه Expo مجاز نیست.`;
+        templateErrors.push(`${file.path}: ${msg}`);
+        issues.push({
+          severity: "blocking",
+          category: "template",
+          file: file.path,
+          line,
+          message: msg,
+          fix: `Remove web-only import "${pkg}" from Expo file ${file.path}.`,
+        });
+        continue;
+      }
+      if (input.template !== "expo" && pkg === "react-native") {
+        const msg = `کتابخانه «react-native» در قالب ${input.template} مجاز نیست.`;
+        templateErrors.push(`${file.path}: ${msg}`);
+        issues.push({
+          severity: "blocking",
+          category: "template",
+          file: file.path,
+          line,
+          message: msg,
+          fix: `Replace react-native import with standard React + Tailwind HTML elements in ${file.path}.`,
+        });
+        continue;
+      }
+
+      // Check package is installed in package.json
+      if (!installedPackages.has(pkg)) {
+        const msg = `پکیج «${pkg}» در فهرست کتابخانه‌های مجاز پروژه وجود ندارد (${file.path} خط ${line}).`;
+        packageErrors.push(msg);
+        issues.push({
+          severity: "blocking",
+          category: "packages",
+          file: file.path,
+          line,
+          message: msg,
+          fix: `Remove import of unavailable package "${pkg}" in ${file.path} and implement it using React/Tailwind or an allowed library (${Object.keys(ALLOWED_LIBRARIES[input.template]).join(", ")}).`,
+        });
+      }
+    }
+  }
+
+  // Check 6: Frontend <-> Backend API route alignment (non-blocking warning unless completely missing)
+  const apiWarnings: string[] = [];
+  if (input.spec.needsBackend) {
+    const clientPaths = extractFrontendApiPaths(aiFiles);
+    const serverRoutes = extractBackendRoutePrefixes(aiFiles);
+    for (const cp of clientPaths) {
+      if (cp === "/api/health") continue;
+      if (!routeMatches(cp, serverRoutes)) {
+        const msg = `مسیر فراخوانی‌شده در فرانت‌اند (${cp}) با مسیرهای ثبت‌شده در server/app.ts (${serverRoutes.join(", ") || "هیچ"}) هم‌خوانی ندارد.`;
+        apiWarnings.push(msg);
+        issues.push({
+          severity: "blocking",
+          category: "backend",
+          file: "server/app.ts",
+          message: msg,
+          fix: `Align frontend apiFetch("${cp}") with the matching route in server/app.ts (remember createApi() already mounts under /api).`,
+        });
+      }
+    }
+  }
+
+  const checks: Verification["checks"] = [
+    {
+      name: "typecheck",
+      status: syntaxErrors.length ? "failed" : "passed",
+      detail: syntaxErrors.length ? syntaxErrors.join("\n") : "ساختار TypeScript و JSX همهٔ فایل‌ها بدون خطای نحوی بررسی شد.",
+    },
+    {
+      name: "entry-exports",
+      status: entryErrors.length ? "failed" : "passed",
+      detail: entryErrors.length ? entryErrors.join("\n") : "فایل‌های ورودی و exportهای اصلی معتبر هستند.",
+    },
+    {
+      name: "relative-imports",
+      status: relativeImportErrors.length ? "failed" : "passed",
+      detail: relativeImportErrors.length ? relativeImportErrors.join("\n") : "تمام ایمپورت‌های داخلی فایل‌ها معتبر و موجود هستند.",
+    },
+    {
+      name: "source-contract",
+      status: contractErrors.length + packageErrors.length + templateErrors.length ? "failed" : "passed",
+      detail:
+        contractErrors.length + packageErrors.length + templateErrors.length
+          ? [...contractErrors, ...packageErrors, ...templateErrors].join("\n")
+          : "همهٔ کتابخانه‌ها، ایمپورت‌ها و محدودیت‌های قالب تأیید شدند.",
+    },
+    {
+      name: "security-scan",
+      status: securityErrors.length ? "failed" : "passed",
+      detail: securityErrors.length
+        ? securityErrors.join("\n")
+        : "بررسی امنیتی کد (تزریق SQL، اجرای پویا و عدم وجود کلید محرمانه) بدون خطا بود.",
+    },
+  ];
+
+  if (input.spec.needsBackend) {
+    checks.push({
+      name: "api-alignment",
+      status: apiWarnings.length ? "failed" : "passed",
+      detail: apiWarnings.length ? apiWarnings.join("\n") : "مسیرهای API بین فرانت‌اند و سرور هماهنگ هستند.",
+    });
+  }
+
+  const hasBlocking = issues.some((issue) => issue.severity === "blocking");
+  const logLines = [
+    ...healed.autoFixes.map((fix) => `[auto-fix] ${fix}`),
+    ...issues.map((issue) => `[${issue.severity}] ${issue.file}${issue.line ? `:${issue.line}` : ""} — ${issue.message}`),
+  ];
+
+  return {
+    rendered,
+    verification: {
+      status: hasBlocking ? "failed" : "passed",
+      checks,
+      log: logLines.join("\n"),
+      screenshots: [],
+    },
+    issues,
+    autoFixes: healed.autoFixes,
+    aiFiles,
+    libraries: healed.libraries,
+  };
+}

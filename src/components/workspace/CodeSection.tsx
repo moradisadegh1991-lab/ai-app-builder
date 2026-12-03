@@ -1,13 +1,28 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { AGENT_LABELS } from "@/lib/agents/contracts";
 import type { ProjectView } from "@/lib/projects";
-import { Icon } from "../ui/Icon";
+import { Icon, type IconName } from "../ui/Icon";
 import { InteractiveProductPreview } from "./InteractiveProductPreview";
 import { Section } from "./parts";
+import { estimateTokens } from "./token-estimate";
 
 type GeneratedFile = { path: string; content: string };
 type ViewMode = "product" | "source";
+
+const INLINE_EDIT_CHIPS = [
+  "ظاهر صفحات مدرن‌تر و خلوت‌تر شود",
+  "داده‌های نمونه واقعی فارسی بیشتر اضافه کن",
+  "جست‌وجو و فیلتر سریع به صفحه اصلی اضافه کن",
+  "دکمه‌ها و فرم‌ها خواناتر و لمسی‌تر شوند",
+];
+
+const TEMPLATE_LABELS: Record<string, string> = {
+  web: "وب‌سایت واکنش‌گرا (React + Tailwind)",
+  capacitor: "اپ اندروید (Capacitor + React)",
+  expo: "اپ بومی اندروید (Expo / React Native)",
+};
 
 function groupByFolder(files: GeneratedFile[]) {
   const groups = new Map<string, GeneratedFile[]>();
@@ -23,28 +38,64 @@ function fileName(path: string) {
   return path.slice(path.lastIndexOf("/") + 1);
 }
 
+function isEditableSourcePath(path: string): boolean {
+  return (
+    path === "src/App.tsx" ||
+    path === "App.tsx" ||
+    path === "server/app.ts" ||
+    path === "db/schema.sql" ||
+    (path.startsWith("src/") &&
+      !["src/main.tsx", "src/index.css", "src/vite-env.d.ts", "src/lib/fa.ts", "src/lib/storage.ts", "src/lib/api.ts", "src/theme.ts"].includes(
+        path,
+      ))
+  );
+}
+
+function friendlyCheckLabel(name: string): string {
+  const map: Record<string, string> = {
+    typecheck: "ساختار TypeScript و JSX",
+    "entry-exports": "فایل‌های ورودی اصلی",
+    "relative-imports": "ایمپورت‌های داخلی فایل‌ها",
+    "source-contract": "پکیج‌ها و استاندارد قالب",
+    "security-scan": "بررسی امنیتی کد",
+    "api-alignment": "هماهنگی API فرانت‌اند و سرور",
+    render: "آماده‌سازی فایل‌ها",
+  };
+  return map[name] ?? name;
+}
+
 /**
- * Product & Code section: defaults to a friendly non-technical Product Summary (screens built,
- * real verification screenshots, next-step CTA) with a 1-click toggle into the full source viewer.
+ * Redesigned Code Generation Studio:
+ * 1. Pre-generation: Shows a crisp Stage-1 Approved Spec Bridge + streamlined 3-step engine preview + 1-click Build CTA.
+ * 2. During generation: Live progress view directly inside the Code Studio with active stage & checkpoint reassurance.
+ * 3. Post-generation: Real TypeScript compiler verification badges, Interactive Product Preview, inline quick-edit bar, and full source explorer.
  */
 export function CodeSection({
   project,
   base,
   disabled,
   onGenerate,
+  onEdit,
+  onEditRequirements,
   onContinue,
+  providerLabel,
 }: {
   project: ProjectView;
   base?: string;
   disabled: boolean;
   onGenerate: () => void;
+  onEdit?: (instruction: string) => Promise<boolean>;
+  onEditRequirements?: () => void;
   onContinue?: () => void;
+  providerLabel?: string;
 }) {
   const files = useMemo(() => project.generation?.files ?? [], [project.generation?.files]);
   const [viewMode, setViewMode] = useState<ViewMode>("product");
   const [selectedPath, setSelectedPath] = useState("");
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState(false);
+  const [quickEdit, setQuickEdit] = useState("");
+  const [showTokenDetails, setShowTokenDetails] = useState(false);
 
   useEffect(() => {
     setSelectedPath((current) => {
@@ -60,36 +111,296 @@ export function CodeSection({
 
   const current = files.find((file) => file.path === selectedPath) ?? files[0];
   const isWebsite = project.kind === "website";
+  const spec = project.spec;
+  const needsBackend = Boolean(spec?.needsBackend ?? project.needsCloud);
+  const wf = project.workflow;
+  const isBuildingCode = Boolean(
+    wf && ["queued", "running"].includes(wf.status) && (wf.kind === "code" || wf.kind === "edit" || wf.kind === "fix"),
+  );
 
-  if (files.length === 0 || !current) {
+  const tokenRange = useMemo(
+    () =>
+      estimateTokens({
+        kind: "code",
+        textLength: project.idea.length,
+        screens: spec?.screens.length ?? 1,
+        needsBackend,
+        attachments: project.attachments.length,
+      }),
+    [project.idea.length, spec?.screens.length, needsBackend, project.attachments.length],
+  );
+
+  const evalReport = wf?.evaluation?.report as
+    | {
+        autoFixes?: string[];
+        verification?: {
+          status?: string;
+          checks?: { name: string; status: string; detail: string }[];
+        };
+      }
+    | undefined;
+
+  const passedChecks = evalReport?.verification?.checks?.filter((c) => c.status === "passed") ?? [];
+  const totalChecks = evalReport?.verification?.checks?.filter((c) => c.status !== "skipped").length ?? 0;
+  const autoFixes = evalReport?.autoFixes ?? [];
+
+  const engineSteps: { icon: IconName; title: string; detail: string }[] = needsBackend
+    ? [
+        {
+          icon: "layers",
+          title: "۱. قرارداد یکپارچه API و دیتابیس",
+          detail: "مسیرهای دقیق سرور و جدول‌های PostgreSQL از روی نقشهٔ تأییدشده قفل می‌شوند",
+        },
+        {
+          icon: "code",
+          title: "۲. ساخت هم‌زمان فرانت‌اند و سرور",
+          detail: "رابط کاربری فارسی و سرور Hono به‌صورت موازی و هماهنگ نوشته می‌شوند",
+        },
+        {
+          icon: "shield",
+          title: "۳. اعتبارسنجی کامپایلر و اصلاح خودکار",
+          detail: "بررسی TypeScript، ایمپورت‌ها، پکیج‌ها و هماهنگی API پیش از تحویل",
+        },
+      ]
+    : [
+        {
+          icon: "layers",
+          title: "۱. تبدیل مستقیم نقشه به ساختار فنی",
+          detail: "تمام صفحات، امکانات و رنگ برند مرحلهٔ قبل بدون خطا و اتلاف زمان آماده می‌شوند",
+        },
+        {
+          icon: "sparkles",
+          title: "۲. کدنویسی کامل رابط کاربری",
+          detail: "صفحات تعاملی، داده‌های نمونه فارسی و طراحی واکنش‌گرا در یک گام دقیق ساخته می‌شوند",
+        },
+        {
+          icon: "shield",
+          title: "۳. اعتبارسنجی کامپایلر و رفع خودکار خطا",
+          detail: "بررسی خودکار TypeScript، ایمپورت‌ها و کتابخانه‌ها تا کد بدون خطا تحویل شود",
+        },
+      ];
+
+  // ---------------------------------------------------------------- Live Building View (when generating first version)
+  if (files.length === 0 && isBuildingCode && wf) {
+    const runningTask = wf.tasks.find((t) => t.status === "running");
+    const completedCount = wf.tasks.filter((t) => t.status === "succeeded").length;
+    const activeRoleName = runningTask
+      ? (AGENT_LABELS[runningTask.role as keyof typeof AGENT_LABELS] ?? runningTask.role)
+      : "آماده‌سازی موتور ساخت کد";
+
     return (
       <Section
         icon="sparkles"
-        title="ساخت خودکار برنامه توسط تیم هوشمند"
-        description="تیم ۶ نفرهٔ هوش مصنوعی طراحی ظاهر، کدنویسی و آزمایش محصول شما را انجام می‌دهد."
+        title={`در حال ساخت ${isWebsite ? "وب‌سایت" : "اپلیکیشن"} شما…`}
+        description="کد پروژه دقیقاً بر اساس نقشهٔ تأییدشده مرحلهٔ قبل در حال تولید و بررسی فنی است."
       >
-        <div className="empty-state">
-          <span className="empty-state-icon">
-            <Icon name="sparkles" />
-          </span>
-          <p className="font-semibold text-fg">همه‌چیز برای ساخت {isWebsite ? "وب‌سایت" : "اپلیکیشن"} آماده است</p>
-          <p className="max-w-lg text-sm leading-7">
-            نیازی به هیچ دانش برنامه‌نویسی نیست؛ با زدن دکمهٔ زیر، معمار، طراح رابط کاربری، برنامه‌نویسان و ارزیاب کیفیت به‌ترتیب دست‌به‌کار می‌شوند و محصول کامل و آزمایش‌شده را تحویل می‌دهند.
-          </p>
-          <button type="button" className="btn-primary btn-lg mt-2" disabled={disabled} onClick={onGenerate}>
-            <Icon name="sparkles" size={16} />
-            شروع ساخت خودکار توسط تیم هوشمند
-          </button>
+        <div className="flex flex-col gap-5">
+          <div className="rounded-2xl border border-primary-line bg-primary-soft/50 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-primary text-primary-fg shadow-xs">
+                  <span className="spinner !size-5 !border-white/40 !border-t-white" aria-hidden="true" />
+                </span>
+                <div>
+                  <div className="text-xs font-bold text-primary-soft-fg">
+                    {wf.status === "queued" ? "در نوبت شروع فوری" : `مرحلهٔ فعال: ${activeRoleName}`}
+                  </div>
+                  <h3 className="mt-0.5 text-base font-extrabold text-fg">
+                    {spec?.appName ?? project.name} در حال ساخت است
+                  </h3>
+                </div>
+              </div>
+              <span className="badge badge-info">
+                {completedCount > 0
+                  ? `${completedCount.toLocaleString("fa-IR")} مرحله ذخیره‌شده`
+                  : "پردازش در پس‌زمینه"}
+              </span>
+            </div>
+
+            <p className="mt-3 text-xs leading-6 text-fg-2">
+              موتور هوشمند پس از نوشتن کد، به‌صورت خودکار ساختار TypeScript، ایمپورت‌ها و کتابخانه‌ها را بررسی و در صورت نیاز اصلاح می‌کند تا خروجی بدون خطا تحویل شما شود. می‌توانید با خیال راحت صفحه را ببندید و بعداً برگردید.
+            </p>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            {engineSteps.map((step) => (
+              <div key={step.title} className="panel-muted p-3.5">
+                <div className="flex items-center gap-2 text-xs font-bold text-fg">
+                  <Icon name={step.icon} size={15} className="text-primary" />
+                  <span>{step.title}</span>
+                </div>
+                <p className="mt-1.5 text-[11px] leading-5 text-muted">{step.detail}</p>
+              </div>
+            ))}
+          </div>
         </div>
       </Section>
     );
   }
 
+  // ---------------------------------------------------------------- Pre-Generation View (Stage 1 -> Stage 2 Bridge)
+  if (files.length === 0 || !current) {
+    return (
+      <Section
+        icon="sparkles"
+        title="ساخت هوشمند کد پروژه"
+        description="بر اساس نقشهٔ تأییدشدهٔ مرحله قبل، کد کامل و بررسی‌شدهٔ محصول شما به‌صورت خودکار ساخته می‌شود."
+        actions={
+          onEditRequirements ? (
+            <button type="button" className="btn-secondary btn-sm" onClick={onEditRequirements}>
+              <Icon name="pencil" size={14} />
+              بازبینی نقشه مرحله قبل
+            </button>
+          ) : undefined
+        }
+      >
+        <div className="flex flex-col gap-5">
+          {/* Approved Stage 1 Spec Bridge Card */}
+          {spec && (
+            <div className="rounded-2xl border border-line bg-surface-2 p-4 sm:p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <span
+                    className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-xl border border-line text-white shadow-xs"
+                    style={{ backgroundColor: spec.primaryColor }}
+                    aria-hidden="true"
+                  >
+                    <Icon name={isWebsite ? "globe" : "smartphone"} size={18} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-success-fg">
+                      <Icon name="check-circle" size={13} />
+                      نقشهٔ مرحله قبل تأیید و آمادهٔ ساخت است
+                    </div>
+                    <h3 className="mt-0.5 text-base font-extrabold text-fg">{spec.appName}</h3>
+                    <p className="mt-1 text-xs leading-6 text-fg-2">{spec.summary}</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <span className="badge">{TEMPLATE_LABELS[project.template] ?? project.template}</span>
+                  <span className={`badge ${needsBackend ? "badge-info" : "badge-success"}`}>
+                    <Icon name={needsBackend ? "cloud" : "zap"} size={12} />
+                    {needsBackend ? "با سرور و دیتابیس ابری" : "سریع و مستقل (بدون نیاز به سرور)"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="mt-4 grid gap-3 border-t border-line pt-3.5 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1.5 text-[11px] font-bold text-muted">
+                    صفحاتی که ساخته می‌شوند ({spec.screens.length.toLocaleString("fa-IR")}):
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {spec.screens.map((screen) => (
+                      <span
+                        key={screen.name}
+                        className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg"
+                      >
+                        {screen.name}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <div className="mb-1.5 text-[11px] font-bold text-muted">
+                    امکانات کلیدی ({spec.features.length.toLocaleString("fa-IR")}):
+                  </div>
+                  <ul className="space-y-1 text-xs text-fg-2">
+                    {spec.features.slice(0, 4).map((feature) => (
+                      <li key={feature} className="flex items-start gap-1.5">
+                        <Icon name="check" size={13} className="mt-0.5 shrink-0 text-success" />
+                        <span className="line-clamp-1">{feature}</span>
+                      </li>
+                    ))}
+                    {spec.features.length > 4 && (
+                      <li className="text-[11px] text-muted">
+                        و {(spec.features.length - 4).toLocaleString("fa-IR")} قابلیت دیگر…
+                      </li>
+                    )}
+                  </ul>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Streamlined 3-Step Engine Explanation */}
+          <div className="grid gap-3 sm:grid-cols-3">
+            {engineSteps.map((step) => (
+              <div key={step.title} className="rounded-xl border border-line bg-surface p-3.5">
+                <div className="flex items-center gap-2 text-xs font-bold text-fg">
+                  <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary-soft-fg">
+                    <Icon name={step.icon} size={14} />
+                  </span>
+                  <span>{step.title}</span>
+                </div>
+                <p className="mt-2 text-xs leading-6 text-muted">{step.detail}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* One-Click Launch CTA */}
+          <div className="flex flex-col items-center gap-3 rounded-2xl border border-primary-line bg-primary-soft/45 p-5 text-center sm:p-6">
+            <button
+              type="button"
+              className="btn-primary btn-lg min-h-12 px-7 text-sm font-extrabold shadow-xs"
+              disabled={disabled}
+              onClick={onGenerate}
+            >
+              <Icon name="sparkles" size={18} />
+              ساخت خودکار کد {isWebsite ? "وب‌سایت" : "اپلیکیشن"}
+            </button>
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted">
+              <span className="inline-flex items-center gap-1">
+                <Icon name="zap" size={13} className="text-primary" />
+                زمان تقریبی: {needsBackend ? "۱ تا ۲ دقیقه" : "۳۰ تا ۶۰ ثانیه"}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Icon name="shield" size={13} className="text-success" />
+                بررسی خودکار TypeScript و ایمپورت‌ها
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Icon name="check-circle" size={13} className="text-primary" />
+                ذخیره خودکار پیشرفت (Checkpoint)
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowTokenDetails((v) => !v)}
+              className="mt-1 text-[11px] font-medium text-muted underline-offset-4 hover:text-fg hover:underline"
+            >
+              {showTokenDetails ? "بستن جزئیات برآورد توکن" : "مشاهده برآورد تقریبی توکن (اختیاری)"}
+            </button>
+
+            {showTokenDetails && (
+              <div className="mt-1 w-full max-w-lg rounded-xl border border-line bg-surface p-3 text-start text-xs text-muted">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    برآورد تقریبی مجموع توکن:{" "}
+                    <strong className="text-fg">
+                      {(tokenRange.input[0] + tokenRange.output[0]).toLocaleString("fa-IR")} تا{" "}
+                      {(tokenRange.input[1] + tokenRange.output[1]).toLocaleString("fa-IR")} توکن
+                    </strong>
+                  </span>
+                  {providerLabel && <span className="badge">{providerLabel}</span>}
+                </div>
+                <p className="mt-1 text-[11px] leading-5">
+                  موتور جدید با حذف مراحل تکراری، مصرف توکن را نسبت به تیم کلاسیک به‌طور چشمگیری کاهش داده است.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      </Section>
+    );
+  }
+
+  // ---------------------------------------------------------------- Post-Generation Code Studio
   const lines = current.content.split("\n");
   const generation = project.generation;
-  const spec = project.spec;
   const screenshots = project.workflow?.screenshots ?? [];
   const projectBase = base ?? `/api/projects/${project.id}`;
+  const aiFileCount = files.filter((f) => isEditableSourcePath(f.path)).length;
 
   function downloadProjectBundle() {
     const payload = {
@@ -104,7 +415,9 @@ export function CodeSection({
       model: generation?.model ?? null,
       files,
     };
-    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" }));
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" }),
+    );
     try {
       const anchor = document.createElement("a");
       anchor.href = url;
@@ -118,10 +431,10 @@ export function CodeSection({
   return (
     <Section
       icon="code"
-      title={viewMode === "product" ? "محصول ساخته‌شده" : "فایل‌های کد پروژه"}
+      title={viewMode === "product" ? "محصول ساخته‌شده و تأییدشده" : "مرورگر فایل‌های کد پروژه"}
       description={
         <>
-          {files.length.toLocaleString("fa-IR")} فایل آماده و بررسی‌شده
+          {files.length.toLocaleString("fa-IR")} فایل آماده ({aiFileCount.toLocaleString("fa-IR")} فایل کد اختصاصی)
           {generation?.model && (
             <>
               {" · "}
@@ -163,17 +476,25 @@ export function CodeSection({
     >
       {viewMode === "product" ? (
         <div className="flex flex-col gap-5">
+          {/* Verified Quality Success Banner */}
           <div className="flex flex-col gap-4 rounded-2xl border border-success-line bg-success-soft/70 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
             <div className="min-w-0">
-              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-success-fg">
-                <Icon name="check-circle" size={15} />
-                ساخت و بازبینی فنی با موفقیت انجام شد
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-success-fg">
+                  <Icon name="check-circle" size={15} />
+                  ساخت کد و اعتبارسنجی فنی با موفقیت انجام شد
+                </span>
+                {totalChecks > 0 && (
+                  <span className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-bold text-success-fg ring-1 ring-success-line">
+                    {passedChecks.length.toLocaleString("fa-IR")} از {totalChecks.toLocaleString("fa-IR")} آزمون کامپایلر موفق
+                  </span>
+                )}
               </div>
-              <h3 className="mt-1 text-base font-bold text-fg">
+              <h3 className="mt-1.5 text-base font-extrabold text-fg">
                 {spec?.appName ?? project.name} آمادهٔ مرحلهٔ دریافت خروجی و انتشار است
               </h3>
               <p className="mt-1 text-xs leading-6 text-fg-2">
-                نیازی به دست زدن به کدها ندارید! برای تغییر رنگ، متن یا افزودن قابلیت جدید از کادر «گفت‌وگو با تیم ساخت» استفاده کنید، یا مستقیم سراغ دریافت خروجی بروید.
+                تمام فایل‌ها از نظر ساختار TypeScript، ایمپورت‌ها و کتابخانه‌های مجاز بررسی شده‌اند. می‌توانید همین‌جا درخواست تغییر بدهید یا مستقیم به مرحلهٔ بعد بروید.
               </p>
             </div>
             {onContinue && (
@@ -184,11 +505,94 @@ export function CodeSection({
             )}
           </div>
 
+          {/* Compiler Verification Checks Strip */}
+          {passedChecks.length > 0 && (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {passedChecks.map((check) => (
+                <div
+                  key={check.name}
+                  className="flex items-center gap-2 rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs"
+                >
+                  <span className="grid size-5 shrink-0 place-items-center rounded-md bg-success-soft text-success-fg">
+                    <Icon name="check" size={12} strokeWidth={3} />
+                  </span>
+                  <span className="truncate font-semibold text-fg">{friendlyCheckLabel(check.name)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {autoFixes.length > 0 && (
+            <div className="rounded-xl border border-primary-line/60 bg-primary-soft/35 px-3.5 py-2.5 text-xs text-fg-2">
+              <strong className="text-fg">بهینه‌سازی خودکار موتور ساخت:</strong>{" "}
+              {autoFixes.length.toLocaleString("fa-IR")} اصلاح پیشگیرانه (مانند تنظیم کتابخانه‌ها و مسیرهای ایمپورت) به‌صورت خودکار انجام شد تا در مرحلهٔ Build خطایی رخ ندهد.
+            </div>
+          )}
+
+          {/* Interactive Prototype Preview */}
           <InteractiveProductPreview project={project} onContinue={onContinue} />
+
+          {/* Inline Plain-Language Quick Edit Bar */}
+          {onEdit && (
+            <form
+              className="rounded-2xl border border-line bg-surface-2 p-4 sm:p-5"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                if (quickEdit.trim().length < 5 || disabled) return;
+                const ok = await onEdit(quickEdit.trim());
+                if (ok) setQuickEdit("");
+              }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="code-studio-quick-edit" className="flex items-center gap-2 text-sm font-extrabold text-fg">
+                  <Icon name="sparkles" size={16} className="text-primary" />
+                  می‌خواهید تغییری در برنامه ایجاد کنید؟ (بدون نیاز به کدنویسی)
+                </label>
+                <span className="text-[11px] text-muted">فقط فایل‌های مرتبط ویرایش و دوباره اعتبارسنجی می‌شوند</span>
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {INLINE_EDIT_CHIPS.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() =>
+                      setQuickEdit((cur) => (cur.includes(chip) ? cur : cur.trim() ? `${cur.trim()}؛ ${chip}` : chip))
+                    }
+                    className="rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] text-fg-2 transition hover:border-primary-line hover:bg-primary-soft hover:text-primary-soft-fg"
+                  >
+                    + {chip}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                <input
+                  id="code-studio-quick-edit"
+                  type="text"
+                  className="input flex-1 text-sm"
+                  placeholder="مثلاً: رنگ دکمه‌ها را آبی کن، یا بخش تخفیف به سبد خرید اضافه کن…"
+                  maxLength={3000}
+                  disabled={disabled}
+                  value={quickEdit}
+                  onChange={(e) => setQuickEdit(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="btn-primary shrink-0"
+                  disabled={disabled || quickEdit.trim().length < 5}
+                >
+                  <Icon name="sparkles" size={15} />
+                  اعمال تغییر هوشمند
+                </button>
+              </div>
+            </form>
+          )}
 
           {screenshots.length > 0 && (
             <div>
-              <h4 className="mb-2.5 text-sm font-bold text-fg">تصاویر واقعی برنامه از آزمایش خودکار تیم</h4>
+              <h4 className="mb-2.5 text-sm font-bold text-fg">تصاویر واقعی برنامه از آزمایش خودکار</h4>
               <div className="grid gap-3 sm:grid-cols-2">
                 {screenshots.map((s) => (
                   <a
@@ -289,6 +693,7 @@ export function CodeSection({
                   )}
                   {items.map((file) => {
                     const selected = file.path === current.path;
+                    const aiOwned = isEditableSourcePath(file.path);
                     return (
                       <button
                         key={file.path}
@@ -296,12 +701,19 @@ export function CodeSection({
                         onClick={() => setSelectedPath(file.path)}
                         aria-current={selected ? "true" : undefined}
                         title={file.path}
-                        className={`touch-target flex w-full min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-start font-mono text-xs transition ${
+                        className={`touch-target flex w-full min-w-0 items-center justify-between gap-1.5 rounded-md px-2 py-1.5 text-start font-mono text-xs transition ${
                           folder ? "ps-5" : ""
                         } ${selected ? "bg-primary-soft font-semibold text-primary-soft-fg" : "text-fg-2 hover:bg-surface-3"}`}
                       >
-                        <Icon name="file" size={13} className={selected ? "" : "text-faint"} />
-                        <span className="truncate">{fileName(file.path)}</span>
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <Icon name="file" size={13} className={selected ? "" : "text-faint"} />
+                          <span className="truncate">{fileName(file.path)}</span>
+                        </span>
+                        {aiOwned && (
+                          <span className="shrink-0 rounded bg-primary-soft/80 px-1 py-0.5 text-[9px] font-bold text-primary-soft-fg">
+                            AI
+                          </span>
+                        )}
                       </button>
                     );
                   })}

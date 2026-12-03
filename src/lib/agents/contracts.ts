@@ -14,50 +14,96 @@ export const AGENT_LABELS: Record<AgentRole | "verifier" | "publisher", string> 
   verifier: "آزمایش فنی و مرورگر",
   publisher: "ثبت نسخه در GitHub",
 };
-const text = z.string().min(1).max(2000);
+const clampedText = (max = 2000) =>
+  z.preprocess(
+    (v) => (typeof v === "string" ? v.trim().slice(0, max) : v),
+    z.string().min(1).max(max),
+  );
+const optionalClampedText = (max = 2000, fallback = "") =>
+  z.preprocess(
+    (v) => (typeof v === "string" ? v.trim().slice(0, max) : v === undefined || v === null ? fallback : String(v).slice(0, max)),
+    z.string().max(max),
+  );
+const text = clampedText(2000);
+
 export const journeySchema = z.object({
-  name: z.string().min(1).max(120),
+  name: clampedText(120),
   steps: z
     .array(
       z.discriminatedUnion("action", [
         z.object({
           action: z.literal("click"),
           role: z.enum(["button", "link", "tab", "checkbox"]),
-          name: z.string().min(1).max(150),
+          name: clampedText(150),
         }),
         z.object({
           action: z.literal("fill"),
-          label: z.string().min(1).max(150),
-          value: z.string().max(300),
+          label: clampedText(150),
+          value: optionalClampedText(300, ""),
         }),
         z.object({
           action: z.literal("expectText"),
-          text: z.string().min(1).max(300),
+          text: clampedText(300),
         }),
       ]),
     )
     .min(1)
     .max(12),
 });
+
+const apiMethodSchema = z.preprocess(
+  (v) => (typeof v === "string" ? v.trim().toUpperCase() : v),
+  z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
+);
+
+const apiPathSchema = z.preprocess((v) => {
+  if (typeof v !== "string") return v;
+  const trimmed = v.trim();
+  if (!trimmed) return "/api/items";
+  if (trimmed.startsWith("/api/")) return trimmed;
+  if (trimmed === "/api") return "/api/";
+  if (trimmed.startsWith("api/")) return `/${trimmed}`;
+  if (trimmed.startsWith("/")) return `/api${trimmed}`;
+  return `/api/${trimmed}`;
+}, z.string().regex(/^\/api\//));
+
 export const architectureSchema = z.object({
-  summary: text,
+  summary: optionalClampedText(2000, "معماری پروژه"),
   modules: z
-    .array(z.object({ name: text, responsibility: text }))
-    .min(1)
-    .max(20),
+    .array(z.object({ name: clampedText(200), responsibility: optionalClampedText(2000, "ماژول کاربردی") }))
+    .max(20)
+    .default([]),
   api: z
     .array(
       z.object({
-        method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
-        path: z.string().regex(/^\/api\//),
+        method: apiMethodSchema,
+        path: apiPathSchema,
         // A bodyless GET/DELETE legitimately has an empty request description.
-        request: z.string().max(2000),
-        response: text,
+        request: optionalClampedText(2000, ""),
+        response: optionalClampedText(2000, "JSON"),
       }),
     )
-    .max(30),
-  acceptance: z.array(text).min(1).max(20),
-  journeys: z.array(journeySchema).min(1).max(5),
+    .max(30)
+    .default([]),
+  tables: z
+    .array(
+      z.object({
+        name: clampedText(100),
+        columns: z.array(clampedText(200)).max(30).default([]),
+      }),
+    )
+    .max(20)
+    .optional(),
+  acceptance: z.array(clampedText(2000)).max(20).default([]),
+  journeys: z.preprocess((v) => {
+    if (!Array.isArray(v)) return [];
+    // Keep only structurally valid journeys so a minor step typo never crashes code generation.
+    return v
+      .slice(0, 5)
+      .map((item) => journeySchema.safeParse(item))
+      .filter((parsed) => parsed.success)
+      .map((parsed) => parsed.data);
+  }, z.array(journeySchema).max(5).default([])),
   /** On edits, false skips re-running the backend specialist when existing server/db files need no change. */
   touchBackend: z.boolean().optional(),
 });

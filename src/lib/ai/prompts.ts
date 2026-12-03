@@ -5,13 +5,31 @@ import type { AppSpec } from "../spec";
 import { LIBRARY_DESCRIPTIONS } from "../templates/libraries";
 import type { GeneratedFile } from "../templates/types";
 
+const generatedFileSchema = z.preprocess((raw) => {
+  if (!raw || typeof raw !== "object") return raw;
+  const obj = raw as Record<string, unknown>;
+  const content = typeof obj.content === "string" ? obj.content : typeof obj.code === "string" ? obj.code : undefined;
+  const path = typeof obj.path === "string" ? obj.path.trim().slice(0, 200) : obj.path;
+  return { path, content };
+}, z.object({ path: z.string().min(1).max(200), content: z.string() }));
+
 export const codeOutputSchema = z.object({
-  files: z
-    .array(z.object({ path: z.string().min(1).max(200), content: z.string() }))
-    .min(1)
-    .max(60),
-  libraries: z.array(z.string().max(80)).max(15).default([]),
-  notes: z.string().max(2000).default(""),
+  files: z.array(generatedFileSchema).min(1).max(60),
+  libraries: z
+    .preprocess(
+      (v) =>
+        Array.isArray(v)
+          ? v
+              .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+              .map((x) => x.trim().slice(0, 80))
+              .slice(0, 25)
+          : [],
+      z.array(z.string().max(80)).max(25),
+    )
+    .default([]),
+  notes: z
+    .preprocess((v) => (typeof v === "string" ? v.trim().slice(0, 2000) : ""), z.string().max(2000))
+    .default(""),
 });
 export type CodeOutput = z.infer<typeof codeOutputSchema>;
 
@@ -162,11 +180,14 @@ Optional npm libraries you may request (only these; leave the list empty if not 
 - ${LIBRARY_DESCRIPTIONS[template]}
 
 Quality bar:
-- The code must compile with TypeScript strict mode and build without errors. Never import a package that is not part of the stack or requested in "libraries".
-- Implement ${scope === "backend" ? "every server-side feature" : "every screen and feature"} in the requirements with realistic sample/empty states; no TODO placeholders.
-- No secrets, no analytics, no external network calls except the app's own backend.
-- UI text in the requirements' language; right-to-left layout for Persian.
+- The code MUST compile cleanly with TypeScript strict mode (no missing imports, no broken JSX, no unused broken types, no undefined variables).
+- Every relative import (./ or ../) MUST point to a file you output in "files" or an existing template file (src/lib/fa.ts, src/lib/storage.ts, src/lib/api.ts, server/base.ts, server/db.ts).
+- Never import any npm package outside the template stack unless it is in the allowed list above AND included in "libraries".
+- Implement ${scope === "backend" ? "every server-side endpoint and table" : "EVERY approved screen, element, and feature"} in the requirements with polished UI, responsive mobile+desktop layout, smooth tab/screen navigation, realistic domain-authentic starter items, empty/loading/error states, search/filters where appropriate, and zero TODO placeholders or dead buttons.
+- No secrets, no analytics, no external network calls except the app's own backend. No external image URLs or Google Fonts CDN links.
+- UI text in the requirements' language; right-to-left (RTL) layout for Persian.
 - For Persian UI: show dates with formatJalali (Jalali calendar), numbers with formatNumber, prices with formatToman, and use logical Tailwind classes (ms-/me-/ps-/pe-/text-start/text-end) instead of left/right. The Vazirmatn font is already bundled; do not load fonts from the internet.
+- Keep code modular and clean (prefer 3 to 12 well-structured files rather than dozens of tiny files so the full JSON fits comfortably without truncation).
 
 Respond with ONE JSON object only:
 { "files": [{ "path": string, "content": string }], "libraries": string[], "notes": string }`;

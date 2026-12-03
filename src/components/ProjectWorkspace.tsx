@@ -42,7 +42,7 @@ type Busy = null | "spec" | "approve" | "code" | "github" | "rebuild" | "fix" | 
 const BUSY_MESSAGES: Record<Exclude<Busy, null>, string> = {
   spec: "هوش مصنوعی در حال تحلیل ایده است (معمولاً کمتر از یک دقیقه)…",
   approve: "در حال ذخیره…",
-  code: "هوش مصنوعی در حال نوشتن کد است؛ ممکن است تا ۴ دقیقه طول بکشد…",
+  code: "موتور هوشمند در حال ساخت و اعتبارسنجی کد است (معمولاً ۳۰ تا ۹۰ ثانیه)…",
   github: "در حال ساخت Repository و ثبت کد در GitHub…",
   rebuild: "در حال شروع Build جدید…",
   fix: "هوش مصنوعی در حال بررسی گزارش خطا و اصلاح کد است…",
@@ -401,7 +401,7 @@ export function ProjectWorkspace({
             canEdit={facts.hasCode}
             editDisabled={disabled}
             onEdit={(instruction) =>
-              runThen("build", "edit", `${base}/edit`, "POST", {
+              runThen("code", "edit", `${base}/edit`, "POST", {
                 instruction,
                 provider,
               })
@@ -476,7 +476,15 @@ export function ProjectWorkspace({
                 project={project}
                 base={base}
                 disabled={disabled}
-                onGenerate={() => setEstimate({ kind: "code" })}
+                providerLabel={activeProvider?.label ?? provider}
+                onGenerate={() => void run("code", `${base}/generate`, "POST", { provider })}
+                onEdit={(instruction) =>
+                  run("edit", `${base}/edit`, "POST", {
+                    instruction,
+                    provider,
+                  })
+                }
+                onEditRequirements={() => go("requirements")}
                 onContinue={() => go("build")}
               />
             ) : (
