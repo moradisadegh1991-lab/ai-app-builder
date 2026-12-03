@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button, Progress, Select, Spinner } from "glisse";
 import type { ProjectView } from "@/lib/projects";
 import { api, type ProviderInfo, type ProvidersResponse } from "./api";
 import { friendlyError } from "./friendly-error";
 import { StatusBadge } from "./StatusBadge";
 import { Icon } from "./ui/Icon";
+import { TONE_BADGE } from "./ui/status";
 import { ActivityPanel } from "./workspace/ActivityPanel";
 import { AgentModelPreferences } from "./workspace/AgentModelPreferences";
 import { AgentTeamPanel } from "./workspace/AgentTeamPanel";
@@ -15,7 +17,17 @@ import { CodeSection } from "./workspace/CodeSection";
 import { CostEstimate } from "./workspace/CostEstimate";
 import { VisualStudio } from "./workspace/VisualStudio";
 import { CloudDeploySection, LocalDeploySection, VpsDeploySection } from "./workspace/DeploySection";
-import { currentSection, nextAction, workspaceFacts, workspaceSections, type SectionId } from "./workspace/model";
+import {
+  currentSection,
+  initialWorkspaceError,
+  nextAction,
+  reconcileSyncedError,
+  workspaceFacts,
+  workspacePrimaryState,
+  workspaceSections,
+  type SectionId,
+  type WorkspaceError,
+} from "./workspace/model";
 import { OverviewSection } from "./workspace/OverviewSection";
 import { PreviewSection } from "./workspace/PreviewSection";
 import { RequirementsSection } from "./workspace/RequirementsSection";
@@ -57,9 +69,19 @@ export function ProjectWorkspace({
     isAiProviderId(initialProject.aiProvider) ? initialProject.aiProvider : "openai",
   );
   const [busy, setBusy] = useState<Busy>(null);
-  const [error, setError] = useState<string | null>(initialProject.lastError);
+  const [errorState, setErrorState] = useState<WorkspaceError>(() => initialWorkspaceError(initialProject));
   const [section, setSection] = useState<SectionId>(() => currentSection(initialProject));
   const [estimate, setEstimate] = useState<{ kind: "spec" | "code"; feedback?: string } | null>(null);
+  const error = errorState?.message ?? null;
+
+  const setRequestError = useCallback((message: string | null) => {
+    setErrorState(message ? { message, source: "request" } : null);
+  }, []);
+
+  const applySyncedProject = useCallback((nextProject: ProjectView) => {
+    setProject(nextProject);
+    setErrorState((current) => reconcileSyncedError(current, nextProject));
+  }, []);
 
   useEffect(() => {
     api<ProvidersResponse>("/api/ai/providers")
@@ -85,16 +107,17 @@ export function ProjectWorkspace({
     async (kind: Exclude<Busy, null>, url: string, method: string, body?: unknown) => {
       gate.beginOperation();
       setBusy(kind);
-      setError(null);
+      setErrorState(null);
       try {
         const data = await api<{ project: ProjectView }>(url, {
           method,
           body: body === undefined ? undefined : JSON.stringify(body),
         });
         setProject(data.project);
+        setErrorState(reconcileSyncedError(null, data.project));
         return true;
       } catch (e) {
-        setError((e as Error).message);
+        setErrorState({ message: (e as Error).message, source: "request" });
         return false;
       } finally {
         gate.endOperation();
@@ -107,9 +130,6 @@ export function ProjectWorkspace({
   const base = `/api/projects/${project.id}`;
   const teamActive = Boolean(project.workflow && ["queued", "running"].includes(project.workflow.status));
   const disabled = busy !== null || teamActive;
-  useEffect(() => {
-    if (project.workflow?.status === "failed") setError(project.workflow.error);
-  }, [project.workflow?.status, project.workflow?.error]);
 
   // ---------------------------------------------------------------- navigation
   const go = useCallback((id: SectionId) => {
@@ -175,18 +195,48 @@ export function ProjectWorkspace({
 
   // ---------------------------------------------------------------- following long-running work
   // One interval for builds, Vercel provisioning/deployment and VPS installs; cleared on terminal states.
-  useProjectSync(project, base, setProject, gate);
+  useProjectSync(project, base, applySyncedProject, gate);
 
   // ---------------------------------------------------------------- derived view
   const facts = workspaceFacts(project);
   const sections = useMemo(() => workspaceSections(project, disabled), [project, disabled]);
   const next = nextAction(project, githubConnected);
+  const busyMessage = busy ? BUSY_MESSAGES[busy] : null;
+  const primary = useMemo(
+    () => workspacePrimaryState(project, githubConnected, busyMessage, errorState),
+    [project, githubConnected, busyMessage, errorState],
+  );
   // The live preview disappears when the site is no longer deployed.
   const activeSection: SectionId = section === "preview" && !facts.previewUrl ? "overview" : section;
   const activeProvider = providers.find((item) => item.id === provider);
+  const providerItems = useMemo(
+    () =>
+      providers.length === 0
+        ? [{ value: provider, label: "در حال بارگذاری…" }]
+        : providers.map((item) => ({
+            value: item.id,
+            label: `${item.label} — ${item.model}${!item.available ? " (غیرفعال)" : ""}`,
+            disabled: !item.available,
+          })),
+    [providers, provider],
+  );
+
+  const handleResumeWorkflow = useCallback(() => {
+    const kind = project.workflow?.kind ?? "spec";
+    void run(kind, `${base}/workflow`, "POST", {});
+  }, [project.workflow?.kind, run, base]);
+
+  const handlePrimaryAction = useCallback(() => {
+    if (primary.actionKind === "resume-workflow") {
+      handleResumeWorkflow();
+      return;
+    }
+    go(primary.targetSection);
+    document.getElementById("workspace-content")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [primary.actionKind, primary.targetSection, handleResumeWorkflow, go]);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5" data-glisse-refraction="off">
       {/* Project bar */}
       <div className="workspace-project-bar flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
         <div className="min-w-0">
@@ -213,20 +263,16 @@ export function ProjectWorkspace({
           <label htmlFor="workspace-ai-provider" className="text-xs font-semibold text-muted">
             ارائه‌دهندهٔ پیش‌فرض تیم
           </label>
-          <select
+          <Select
             id="workspace-ai-provider"
-            className="input"
+            size="lg"
+            items={providerItems}
             value={provider}
-            onChange={(event) => setProvider(event.target.value as ProviderInfo["id"])}
-          >
-            {providers.length === 0 && <option value={provider}>در حال بارگذاری…</option>}
-            {providers.map((item) => (
-              <option key={item.id} value={item.id} disabled={!item.available}>
-                {item.label} — {item.model}
-                {!item.available ? " (غیرفعال)" : ""}
-              </option>
-            ))}
-          </select>
+            onValueChange={(value) => {
+              if (isAiProviderId(value)) setProvider(value);
+            }}
+            className="w-full"
+          />
           {activeProvider && !activeProvider.available && (
             <span className="text-xs text-warning-fg">
               این مدل در دسترس نیست؛ در صفحهٔ اتصال‌ها کلید آن را وارد کنید.
@@ -234,6 +280,109 @@ export function ProjectWorkspace({
           )}
         </div>
       </div>
+
+      {/* Current state, single primary next action, progress, and compact cost summary — shown before secondary tabs */}
+      <section aria-label="وضعیت فعلی و اقدام بعدی" className="panel overflow-hidden shadow-xs">
+        <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="eyebrow">{primary.eyebrow}</span>
+              <span className={`${TONE_BADGE[primary.tone]} badge-dot`} role="status">
+                {primary.running && <Spinner size="sm" aria-hidden="true" />}
+                {primary.statusText}
+              </span>
+              {primary.settlementPending && (
+                <span className="badge badge-warning">
+                  {project.cost.heldCalls.toLocaleString("fa-IR")} درخواست در حال تسویه
+                </span>
+              )}
+              {primary.verificationPending && !primary.running && (
+                <span className="badge badge-warning">بازبینی در انتظار تأیید</span>
+              )}
+            </div>
+            <h2 className="text-base font-extrabold text-fg sm:text-lg">{primary.title}</h2>
+            <p className="text-xs leading-6 text-muted sm:text-sm">{primary.description}</p>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="filled"
+              size="lg"
+              loading={primary.actionLoading}
+              disabled={primary.actionKind === "resume-workflow" && disabled}
+              onClick={handlePrimaryAction}
+              icon={
+                primary.actionKind === "resume-workflow" ? (
+                  <Icon name="refresh" size={16} />
+                ) : (
+                  <Icon name="arrow-left" size={16} />
+                )
+              }
+              className="min-h-11 w-full justify-center text-sm font-bold sm:w-auto"
+            >
+              {primary.actionLabel}
+            </Button>
+          </div>
+        </div>
+
+        {primary.errorSummary && (
+          <div role="alert" className="mx-4 mb-4 flex items-start gap-3 rounded-xl border border-danger-line bg-danger-soft px-3.5 py-3 text-danger-fg sm:mx-5">
+            <Icon name="alert-circle" className="mt-0.5 shrink-0" size={17} />
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="text-xs font-bold sm:text-sm">
+                {primary.failedStageLabel
+                  ? `علت توقف در مرحلهٔ ${primary.failedStageLabel}`
+                  : "علت خطا و راه‌حل پیشنهادی"}
+              </div>
+              <p dir="auto" className="text-xs leading-6 break-words">
+                {primary.errorSummary}
+              </p>
+              {primary.errorSolution && (
+                <p className="text-[11px] leading-5 opacity-90">{primary.errorSolution}</p>
+              )}
+            </div>
+            {error && (
+              <button
+                type="button"
+                className="btn-ghost btn-sm !min-h-8 !px-1.5 !text-danger-fg"
+                onClick={() => setErrorState(null)}
+                aria-label="بستن پیام خطا"
+              >
+                <Icon name="x" size={14} />
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="flex flex-col gap-3 border-t border-line bg-surface-2/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <span className="shrink-0 text-xs font-semibold text-muted">
+              پیشرفت: {primary.completedSteps.toLocaleString("fa-IR")} از {primary.totalSteps.toLocaleString("fa-IR")}
+            </span>
+            <Progress
+              value={primary.completedSteps}
+              max={Math.max(1, primary.totalSteps)}
+              aria-label="پیشرفت مراحل پروژه"
+              className="flex-1"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted" aria-label="خلاصه هزینه مصرف">
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 font-medium text-fg-2">
+              <Icon name="credit-card" size={13} className="text-primary" />
+              {project.cost.pricedCalls > 0
+                ? `${project.cost.estimatedToman.toLocaleString("fa-IR")} تومان (تخمینی)`
+                : "بدون مصرف ثبت‌شده"}
+            </span>
+            {project.cost.unpricedCalls > 0 && (
+              <span className="text-[11px] text-warning-fg">
+                {project.cost.unpricedCalls.toLocaleString("fa-IR")} مورد بدون نرخ
+              </span>
+            )}
+          </div>
+        </div>
+      </section>
 
       <WorkspaceNav variant="tabs" sections={sections} active={activeSection} onSelect={go} />
 
@@ -269,7 +418,7 @@ export function ProjectWorkspace({
             </div>
           )}
 
-          {error && !busy && (
+          {error && !busy && !primary.errorSummary && (
             <div role="alert" className="alert alert-danger">
               <Icon name="alert-circle" className="mt-1" />
               <div className="min-w-0 flex-1">
@@ -282,7 +431,7 @@ export function ProjectWorkspace({
               <button
                 type="button"
                 className="btn-ghost btn-sm !min-h-7 !px-1.5 !text-danger-fg"
-                onClick={() => setError(null)}
+                onClick={() => setErrorState(null)}
                 aria-label="بستن پیام خطا"
               >
                 <Icon name="x" size={14} />
@@ -297,10 +446,7 @@ export function ProjectWorkspace({
             base={base}
             cost={project.cost}
             needsBackend={project.spec?.needsBackend ?? project.needsCloud ?? false}
-            onResume={() => {
-              const kind = project.workflow?.kind ?? "spec";
-              void run(kind, `${base}/workflow`, "POST", {});
-            }}
+            onResume={handleResumeWorkflow}
           />
 
           {estimate && <CostEstimate key={`${estimate.kind}-${provider}`} kind={estimate.kind} textLength={project.idea.length} screens={project.spec?.screens.length ?? 1} needsBackend={project.spec?.needsBackend ?? project.needsCloud ?? false} attachments={project.attachments.length} provider={activeProvider?.label ?? provider} model={activeProvider?.model} disabled={disabled} onCancel={() => setEstimate(null)} onConfirm={() => {
@@ -395,8 +541,8 @@ export function ProjectWorkspace({
               <VpsDeploySection
                 project={project}
                 disabled={disabled}
-                onChange={setProject}
-                onError={setError}
+                onChange={applySyncedProject}
+                onError={setRequestError}
                 onFix={() => run("fix", `${base}/fix`, "POST", { provider })}
                 canFix={project.vps?.status === "error"}
                 track={track}

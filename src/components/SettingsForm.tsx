@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Button, Dialog } from "glisse";
 import { api, type ProviderInfo } from "./api";
 
 interface IntegrationSummary {
@@ -169,6 +170,7 @@ function ServiceCard({
     current?.metadata[service.meta?.field ?? ""] ?? "",
   );
   const [busy, setBusy] = useState(false);
+  const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
   const [message, setMessage] = useState<{
     text: string;
     ok: boolean;
@@ -222,13 +224,8 @@ function ServiceCard({
     }
   }
 
-  async function remove() {
-    const confirmed = window.confirm(
-      `آیا از حذف اتصال ${service.title} مطمئن هستید؟`,
-    );
-
-    if (!confirmed) return;
-
+  async function confirmRemove() {
+    setConfirmRemoveOpen(false);
     setBusy(true);
     setMessage(null);
 
@@ -396,23 +393,28 @@ function ServiceCard({
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button
+          <Button
             type="submit"
+            variant="filled"
+            size="lg"
+            loading={busy}
             disabled={busy || secret.trim().length < 8}
-            className="btn-primary"
+            className="min-h-11 text-xs font-bold"
           >
             {busy ? "در حال پردازش..." : current ? "جایگزینی کلید" : "ذخیره کلید"}
-          </button>
+          </Button>
 
           {current && (
-            <button
+            <Button
               type="button"
+              destructive
+              size="lg"
               disabled={busy}
-              onClick={remove}
-              className="btn-danger"
+              onClick={() => setConfirmRemoveOpen(true)}
+              className="min-h-11 text-xs font-bold"
             >
               حذف اتصال
-            </button>
+            </Button>
           )}
 
           <a
@@ -424,6 +426,33 @@ function ServiceCard({
             دریافت کلید از سرویس
           </a>
         </div>
+
+        <Dialog
+          open={confirmRemoveOpen}
+          onOpenChange={setConfirmRemoveOpen}
+          title={`حذف اتصال ${service.title}`}
+          description={`آیا از حذف کلید شخصی ${service.title} مطمئن هستید؟ این عملیات قابل بازگشت نیست.`}
+          actions={
+            <>
+              <Button
+                type="button"
+                size="md"
+                onClick={() => setConfirmRemoveOpen(false)}
+              >
+                انصراف
+              </Button>
+              <Button
+                type="button"
+                destructive
+                size="md"
+                loading={busy}
+                onClick={() => void confirmRemove()}
+              >
+                حذف اتصال
+              </Button>
+            </>
+          }
+        />
 
         {message && (
           <p

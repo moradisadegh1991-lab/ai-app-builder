@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
+import { SegmentedControl } from "glisse";
 import { THEME_STORAGE_KEY, type ThemePreference } from "@/lib/theme";
 import { Icon } from "./ui/Icon";
 
@@ -56,20 +57,24 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
   }, [preference]);
 
   return (
-    <div role="group" aria-label="پوسته" className="segmented">
-      {OPTIONS.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          aria-pressed={preference === option.value}
-          title={option.label}
-          onClick={() => apply(option.value)}
-          className={compact ? "!px-2.5" : ""}
-        >
-          <Icon name={option.icon} size={16} />
-          <span className={compact ? "sr-only" : "hidden lg:inline"}>{option.label}</span>
-        </button>
-      ))}
-    </div>
+    <SegmentedControl
+      aria-label="پوسته"
+      size={compact ? "sm" : "md"}
+      value={preference}
+      onValueChange={(next) => {
+        if (next === "light" || next === "dark" || next === "system") {
+          apply(next);
+        }
+      }}
+      items={OPTIONS.map((option) => ({
+        value: option.value,
+        label: (
+          <span className="inline-flex items-center gap-1.5" title={option.label}>
+            <Icon name={option.icon} size={15} />
+            <span className={compact ? "sr-only" : "hidden lg:inline"}>{option.label}</span>
+          </span>
+        ),
+      }))}
+    />
   );
 }

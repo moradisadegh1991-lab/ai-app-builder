@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { TabBar } from "glisse";
 import { useLanguage, type AppLanguage } from "./LanguageProvider";
 import { Icon, type IconName } from "./ui/Icon";
 
@@ -23,22 +24,32 @@ export function HeaderNavigation({ variant }: { variant: "desktop" | "mobile" })
   const pathname = usePathname() || "";
   const { lang } = useLanguage();
 
+  if (variant === "mobile") {
+    // Mobile navigation lives in NavDrawer so the header never adds a second horizontal scroller.
+    return null;
+  }
+
+  const activeItem = NAV_ITEMS.find((item) => isActive(pathname, item.href))?.href ?? null;
+
   return (
     <nav
-      aria-label={variant === "desktop" ? "منوی اصلی" : "منوی اصلی (موبایل)"}
-      className={variant === "desktop" ? "hidden items-center gap-1 md:flex" : "no-scrollbar -mx-1 flex gap-1 overflow-x-auto px-1 pb-2 md:hidden"}
+      aria-label={lang === "en" ? "Main navigation" : lang === "ar" ? "القائمة الرئيسية" : "منوی اصلی"}
+      className="hidden min-w-0 items-center md:flex"
     >
-      {NAV_ITEMS.map((item) => (
-        <Link
-          key={item.href}
-          href={item.href}
-          aria-current={isActive(pathname, item.href) ? "page" : undefined}
-          className="nav-link shrink-0"
-        >
-          <Icon name={item.icon} size={16} />
-          {item.labels[lang]}
-        </Link>
-      ))}
+      <TabBar
+        link={Link}
+        value={activeItem}
+        items={NAV_ITEMS.map((item) => ({
+          value: item.href,
+          href: item.href,
+          label: (
+            <span className="inline-flex items-center gap-1.5 px-1 text-xs font-semibold">
+              <Icon name={item.icon} size={15} />
+              <span>{item.labels[lang]}</span>
+            </span>
+          ),
+        }))}
+      />
     </nav>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import type { ProjectView } from "@/lib/projects";
+import { Button, Switch } from "glisse";
 import { GuideToggle } from "../guides/Guide";
 import { Icon } from "../ui/Icon";
 import { TONE_BADGE, buildStatus } from "../ui/status";
@@ -191,16 +192,31 @@ export function BuildSection({
             {build.conclusion === "failure" && (
               <div className="flex flex-col gap-3 border-t border-danger-line bg-danger-soft px-4 py-3">
                 <div className="flex flex-wrap items-center gap-3">
-                  <button className="btn-primary" disabled={disabled} onClick={onFix}>
-                    <Icon name="hammer" size={16} />
+                  <Button
+                    type="button"
+                    variant="filled"
+                    size="lg"
+                    disabled={disabled}
+                    onClick={onFix}
+                    icon={<Icon name="hammer" size={16} />}
+                    className="min-h-11 text-xs font-bold"
+                  >
                     اصلاح خودکار خطا با هوش مصنوعی
-                  </button>
+                  </Button>
                   <span className="text-xs leading-6 text-danger-fg">گزارش خطای Build برای مدل ارسال می‌شود و نسخهٔ اصلاح‌شده دوباره Build می‌شود.</span>
                 </div>
-                <label className="flex items-center gap-2 text-xs text-danger-fg">
-                  <input type="checkbox" className="checkbox" checked={autoFix.enabled} disabled={!autoFix.loaded} onChange={(event) => autoFix.onChange(event.target.checked)} />
-                  اصلاح خودکار بعد از هر شکست (حداکثر {autoFix.max.toLocaleString("fa-IR")} بار پشت‌سرهم؛ تا الان {autoFix.used.toLocaleString("fa-IR")} بار)
-                </label>
+                <div className="flex items-center gap-3 text-xs text-danger-fg">
+                  <Switch
+                    checked={autoFix.enabled}
+                    disabled={!autoFix.loaded}
+                    onCheckedChange={autoFix.onChange}
+                    aria-label="اصلاح خودکار بعد از هر شکست"
+                  />
+                  <span>
+                    اصلاح خودکار بعد از هر شکست (حداکثر {autoFix.max.toLocaleString("fa-IR")} بار پشت‌سرهم؛ تا الان{" "}
+                    {autoFix.used.toLocaleString("fa-IR")} بار)
+                  </span>
+                </div>
               </div>
             )}
           </div>

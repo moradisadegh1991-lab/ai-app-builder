@@ -105,6 +105,7 @@ export function DashboardContent({
           src="/images/hero-studio.jpg"
           alt=""
           aria-hidden="true"
+          data-glisse-backdrop
           className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-30"
         />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-l from-[#0b1612]/95 via-[#0b1612]/80 to-[#0b1612]/55" />

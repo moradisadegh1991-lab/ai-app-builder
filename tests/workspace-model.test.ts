@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { currentSection, nextAction, workspaceFacts, workspaceSections } from "../src/components/workspace/model";
+import {
+  currentSection,
+  nextAction,
+  workspaceFacts,
+  workspacePrimaryState,
+  workspaceSections,
+} from "../src/components/workspace/model";
 import type { ProjectView } from "../src/lib/projects";
 
 const base = {
@@ -16,6 +22,8 @@ const base = {
   deployment: null,
   vps: null,
   repo: null,
+  workflow: null,
+  cost: { pricedCalls: 0, unpricedCalls: 0, heldCalls: 0, estimatedToman: 0 },
 } as unknown as ProjectView;
 
 const view = (patch: Record<string, unknown>) => ({ ...base, ...patch }) as unknown as ProjectView;
@@ -73,5 +81,104 @@ describe("workspace model", () => {
     const vps = view({ hosting: "vps", vpsProvider: "own", repo: { owner: "o", name: "r", url: "u" }, vps: { status: "error", registered: true } });
     expect(workspaceFacts(vps).deployFailed).toBe(true);
     expect(workspaceSections(vps, false).find((s) => s.id === "deploy")!.state).toBe("error");
+  });
+
+  it("exposes checkpoint resume and actionable error explanation when a workflow fails", () => {
+    const failedWf = view({
+      workflow: {
+        id: "w1",
+        kind: "code",
+        status: "failed",
+        error: "AI provider error 402: balance must be higher",
+        tasks: [
+          { id: "t1", role: "architect", status: "succeeded", error: null, model: "gpt-5" },
+          { id: "t2", role: "frontend", status: "failed", error: "AI provider error 402", model: "gpt-5" },
+        ],
+        screenshots: [],
+        evaluation: null,
+      },
+    });
+    const state = workspacePrimaryState(failedWf, true);
+    expect(state.actionKind).toBe("resume-workflow");
+    expect(state.tone).toBe("danger");
+    expect(state.checkpointCount).toBe(1);
+    expect(state.actionLoading).toBe(false);
+    expect(state.errorSummary).toContain("اعتبار سرویس هوش مصنوعی");
+    expect(state.errorSolution).toContain("Checkpoint");
+    expect(state.failedStageLabel).toBeTruthy();
+  });
+
+  it("keeps primary navigation button clickable while a team workflow is running", () => {
+    const runningWf = view({
+      workflow: {
+        id: "w2",
+        kind: "code",
+        status: "running",
+        error: null,
+        tasks: [{ id: "t1", role: "designer", status: "running", error: null, model: "gpt-5" }],
+        screenshots: [],
+        evaluation: null,
+      },
+    });
+    const state = workspacePrimaryState(runningWf, true);
+    expect(state.running).toBe(true);
+    expect(state.actionLoading).toBe(false);
+    expect(state.actionKind).toBe("navigate");
+    expect(state.tone).toBe("info");
+    expect(state.description).toContain("طراح");
+
+    const busyState = workspacePrimaryState(runningWf, true, "در حال ذخیره…");
+    expect(busyState.actionLoading).toBe(true);
+  });
+
+  it("never displays success while usage settlement or verification is pending", () => {
+    const liveBase = {
+      spec: {},
+      specApprovedAt: "x",
+      generation: code,
+      status: "pushed",
+      repo: { owner: "o", name: "r", url: "https://github.com/o/r" },
+      build: build("success"),
+      deployment: { status: "ready", url: "https://cafe.vercel.app" },
+    };
+
+    const unsettled = view({
+      ...liveBase,
+      cost: { pricedCalls: 2, unpricedCalls: 0, heldCalls: 1, estimatedToman: 4500 },
+    });
+    const unsettledState = workspacePrimaryState(unsettled, true);
+    expect(unsettledState.settlementPending).toBe(true);
+    expect(unsettledState.tone).not.toBe("success");
+
+    const unverified = view({
+      ...liveBase,
+      workflow: {
+        id: "w3",
+        kind: "code",
+        status: "succeeded",
+        error: null,
+        tasks: [],
+        screenshots: [],
+        evaluation: { status: "needs_review", report: {} },
+      },
+    });
+    const unverifiedState = workspacePrimaryState(unverified, true);
+    expect(unverifiedState.verificationPending).toBe(true);
+    expect(unverifiedState.tone).not.toBe("success");
+
+    const ready = view({
+      ...liveBase,
+      workflow: {
+        id: "w4",
+        kind: "code",
+        status: "succeeded",
+        error: null,
+        tasks: [],
+        screenshots: [],
+        evaluation: { status: "passed", report: {} },
+      },
+    });
+    const readyState = workspacePrimaryState(ready, true);
+    expect(readyState.tone).toBe("success");
   });
 });

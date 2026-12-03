@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { ResponseGate, syncIntervalMs, syncKinds, vercelDeploymentActive } from "../src/components/workspace/sync";
-import { deployInfo, nextAction, workspaceFacts, workspaceSections } from "../src/components/workspace/model";
+import {
+  deployInfo,
+  initialWorkspaceError,
+  nextAction,
+  reconcileSyncedError,
+  workspaceFacts,
+  workspacePrimaryState,
+  workspaceSections,
+  type WorkspaceError,
+} from "../src/components/workspace/model";
 import type { ProjectView } from "../src/lib/projects";
 
 const code = { kind: "code", files: [{ path: "src/App.tsx", content: "" }] };
@@ -196,5 +205,117 @@ describe("apps on the device", () => {
   it("are ready once the APK build succeeded", () => {
     expect(deployInfo(project({ kind: "app", hosting: "none" })).phase).toBe("ready");
     expect(deployInfo(project({ kind: "app", hosting: "none", build: null })).phase).toBe("idle");
+  });
+});
+
+describe("workflow sync error reconciliation (failed -> running -> succeeded)", () => {
+  const workflowProject = (
+    wfStatus: "failed" | "running" | "succeeded",
+    opts: { wfError?: string | null; lastError?: string | null; ready?: boolean } = {},
+  ) =>
+    project({
+      status: wfStatus === "running" ? "generating" : opts.ready ? "pushed" : "failed",
+      lastError: opts.lastError ?? null,
+      cost: { pricedCalls: 2, unpricedCalls: 0, heldCalls: 0, estimatedToman: 5000 },
+      deployment: opts.ready ? { status: "ready", url: "https://cafe.vercel.app", error: null, hasDatabase: true } : null,
+      workflow: {
+        id: "wf-1",
+        kind: "code",
+        status: wfStatus,
+        error: opts.wfError ?? null,
+        tasks:
+          wfStatus === "failed"
+            ? [
+                { id: "t1", role: "architect", status: "succeeded", error: null, model: "gpt-5" },
+                { id: "t2", role: "frontend", status: "failed", error: opts.wfError ?? null, model: "gpt-5" },
+              ]
+            : wfStatus === "running"
+              ? [
+                  { id: "t1", role: "architect", status: "succeeded", error: null, model: "gpt-5" },
+                  { id: "t2", role: "frontend", status: "running", error: null, model: "gpt-5" },
+                ]
+              : [
+                  { id: "t1", role: "architect", status: "succeeded", error: null, model: "gpt-5" },
+                  { id: "t2", role: "frontend", status: "succeeded", error: null, model: "gpt-5" },
+                ],
+        screenshots: [],
+        evaluation: wfStatus === "succeeded" ? { status: "passed", report: {} } : null,
+      },
+    });
+
+  it("clears stale synced error when useProjectSync transitions workflow failed -> running -> succeeded", () => {
+    const gate = new ResponseGate();
+
+    // 1. Initial failed workflow with server error
+    const failed = workflowProject("failed", {
+      wfError: "AI provider error 402: balance must be higher",
+      lastError: "AI provider error 402: balance must be higher",
+    });
+    let errorState: WorkspaceError = initialWorkspaceError(failed);
+    expect(errorState).toEqual({ message: "AI provider error 402: balance must be higher", source: "sync" });
+    expect(workspacePrimaryState(failed, true, null, errorState).errorSummary).toContain("اعتبار سرویس هوش مصنوعی");
+
+    // 2. Workflow resumes to running (now polled by useProjectSync via syncKinds -> ["project"])
+    const running = workflowProject("running", { wfError: null, lastError: null });
+    expect(syncKinds(running)).toEqual(["project"]);
+    const runningToken = gate.startPoll()!;
+    expect(gate.accept(runningToken)).toBe(true);
+    errorState = reconcileSyncedError(errorState, running);
+    expect(errorState).toBeNull();
+
+    const runningState = workspacePrimaryState(running, true, null, errorState);
+    expect(runningState.running).toBe(true);
+    expect(runningState.actionLoading).toBe(false);
+    expect(runningState.errorSummary).toBeNull();
+
+    // 3. Subsequent poll delivers succeeded workflow (polling stops: syncKinds -> [])
+    const succeeded = workflowProject("succeeded", { wfError: null, lastError: null, ready: true });
+    expect(syncKinds(succeeded)).toEqual([]);
+    const doneToken = gate.startPoll()!;
+    expect(gate.accept(doneToken)).toBe(true);
+    errorState = reconcileSyncedError(errorState, succeeded);
+    expect(errorState).toBeNull();
+
+    const doneState = workspacePrimaryState(succeeded, true, null, errorState);
+    expect(doneState.errorSummary).toBeNull();
+    expect(doneState.tone).toBe("success");
+  });
+
+  it("preserves a fresh user-request error across successful useProjectSync polls", () => {
+    const running = workflowProject("running", { wfError: null, lastError: null });
+    const succeeded = workflowProject("succeeded", { wfError: null, lastError: null, ready: true });
+
+    // User triggered a request that failed locally with a fresh error.
+    let errorState: WorkspaceError = {
+      message: "حساب GitHub متصل نیست",
+      source: "request",
+    };
+
+    // Poll while running must NOT hide the fresh request error.
+    errorState = reconcileSyncedError(errorState, running);
+    expect(errorState).toEqual({ message: "حساب GitHub متصل نیست", source: "request" });
+    expect(workspacePrimaryState(running, true, null, errorState).errorSummary).toContain("GitHub");
+
+    // Poll delivering succeeded must ALSO keep the fresh request error visible until dismissed or retried.
+    errorState = reconcileSyncedError(errorState, succeeded);
+    expect(errorState).toEqual({ message: "حساب GitHub متصل نیست", source: "request" });
+    const afterSuccess = workspacePrimaryState(succeeded, true, null, errorState);
+    expect(afterSuccess.errorSummary).toContain("GitHub");
+    expect(afterSuccess.tone).toBe("danger");
+  });
+
+  it("surfaces a new workflow failure delivered by useProjectSync", () => {
+    const running = workflowProject("running", { wfError: null, lastError: null });
+    const newlyFailed = workflowProject("failed", {
+      wfError: "AI provider error 429",
+      lastError: "AI provider error 429",
+    });
+
+    let errorState: WorkspaceError = initialWorkspaceError(running);
+    expect(errorState).toBeNull();
+
+    errorState = reconcileSyncedError(errorState, newlyFailed);
+    expect(errorState).toEqual({ message: "AI provider error 429", source: "sync" });
+    expect(workspacePrimaryState(newlyFailed, true, null, errorState).errorSummary).toContain("محدودیت نرخ درخواست");
   });
 });
