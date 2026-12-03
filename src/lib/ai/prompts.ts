@@ -53,6 +53,9 @@ Respond with ONE JSON object only, matching exactly this TypeScript type:
   "backendReason": string,
   "devicePermissions": string[],   // Android permission constants such as "CAMERA"; empty if none
   "designNotes": string,
+  "valueProposition": string,      // 1-2 sentences explaining the main business/user value
+  "userFlows": string[],           // 3-6 concise step-by-step user journeys (e.g. "انتخاب خدمت ← انتخاب زمان شمسی ← ثبت سفارش")
+  "sampleContent": string[],       // 3-6 domain-authentic starter examples (products, services, records) so the app never starts empty
   "primaryColor": string           // hex like "#087a63" matching the domain mood
 }
 Write all human-readable text in the app's UI language.`;

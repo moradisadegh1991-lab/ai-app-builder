@@ -161,6 +161,18 @@ function Progress({ steps, activeIndex }: { steps: { key: StepKey; title: string
   );
 }
 
+type ExpandedBrief = {
+  suggestedName: string;
+  expandedIdea: string;
+  targetPersona: string;
+  valueProposition: string;
+  userFlows: string[];
+  recommendedScreens: { name: string; purpose: string }[];
+  suggestedColor: string;
+  needsCloudHint?: { recommended: boolean; reason: string };
+  followUpQuestions: { question: string; hint: string; options: string[] }[];
+};
+
 export function NewProjectForm() {
   const router = useRouter();
 
@@ -172,6 +184,10 @@ export function NewProjectForm() {
   const [vpsProvider, setVpsProvider] = useState<VpsProvider | null>(null);
 
   const [idea, setIdea] = useState("");
+  const [previousIdea, setPreviousIdea] = useState<string | null>(null);
+  const [expandedBrief, setExpandedBrief] = useState<ExpandedBrief | null>(null);
+  const [expandBusy, setExpandBusy] = useState(false);
+  const [expandError, setExpandError] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [suggestedQuestions, setSuggestedQuestions] = useState<{ question: string; hint: string; options?: string[] }[]>([]);
   const [questionsBusy, setQuestionsBusy] = useState(false);
@@ -279,6 +295,48 @@ export function NewProjectForm() {
       mounted = false;
     };
   }, []);
+
+  async function expandIdeaWithCoFounder() {
+    if (!kind || !aiProvider || idea.trim().length < 10) {
+      setExpandError("ابتدا حداقل یک جمله کوتاه (۱۰ کاراکتر) دربارهٔ ایدهٔ خود بنویسید تا دستیار هوشمند آن را عمیق‌تر کند.");
+      return;
+    }
+    setExpandError("");
+    setExpandBusy(true);
+    try {
+      const result = await api<{ brief: ExpandedBrief }>("/api/ai/expand-idea", {
+        method: "POST",
+        body: JSON.stringify({
+          idea: idea.trim(),
+          kind,
+          productType,
+          provider: aiProvider,
+          answers: questions
+            .filter((q) => answers[q.key]?.trim())
+            .slice(0, 8)
+            .map((q) => ({ question: q.label, answer: answers[q.key]!.trim() })),
+        }),
+      });
+      setExpandedBrief(result.brief);
+      if (result.brief.followUpQuestions.length > 0) {
+        setSuggestedQuestions(result.brief.followUpQuestions);
+      }
+    } catch (err) {
+      setExpandError(err instanceof Error ? err.message : "تکمیل هوشمند ایده ناموفق بود؛ دوباره تلاش کنید.");
+    } finally {
+      setExpandBusy(false);
+    }
+  }
+
+  function applyExpandedBrief() {
+    if (!expandedBrief) return;
+    setPreviousIdea(idea);
+    setIdea(expandedBrief.expandedIdea);
+    if (!name.trim() && expandedBrief.suggestedName) {
+      setName(expandedBrief.suggestedName.slice(0, 60));
+    }
+    setError(null);
+  }
 
   async function suggestQuestions() {
     if (!kind || !aiProvider || idea.trim().length < 15) {
@@ -512,79 +570,228 @@ export function NewProjectForm() {
     void submit(event);
   }
 
+  const answeredCount = Object.values(answers).filter((v) => v.trim().length > 0).length;
+  const ideaDepth =
+    enrichedIdea.length >= 220 || answeredCount >= 2
+      ? { label: "عالی و آمادهٔ ساخت دقیق", badge: "badge-success" }
+      : enrichedIdea.length >= 70 || answeredCount >= 1
+        ? { label: "خوب برای شروع", badge: "badge-info" }
+        : { label: "کوتاه — پیشنهاد می‌کنیم عمیق‌تر کنید", badge: "badge-warning" };
+
   const discoveryPanel = (
-    <details className="idea-questions rounded-2xl border border-line bg-surface p-4">
-      <summary className="flex flex-wrap items-center justify-between gap-2 cursor-pointer font-bold text-fg">
-        <span className="inline-flex items-center gap-2">
-          <Icon name="sparkles" size={16} className="text-primary" />
-          کمک هوشمند برای کامل‌تر کردن ایده
-          <span className="text-xs font-normal text-muted">(اختیاری — برای خروجی دقیق‌تر)</span>
-        </span>
-        <Icon name="chevron-down" size={15} className="text-muted" />
-      </summary>
-      <p className="mt-2 text-xs leading-6 text-muted">
-        روی گزینه‌های آماده کلیک کنید یا به زبان خودتان بنویسید. هر موردی را که مطمئن نیستید خالی بگذارید؛ تیم ساخت بهترین حالت استاندارد را انتخاب می‌کند.
-      </p>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className="btn-secondary btn-sm"
-          onClick={() => void suggestQuestions()}
-          disabled={questionsBusy || busy}
-        >
-          {questionsBusy ? <span className="spinner !size-3.5" aria-hidden="true" /> : <Icon name="sparkles" size={14} />}
-          {questionsBusy ? "در حال طراحی سؤالات متناسب با ایدهٔ شما…" : "پیشنهاد سؤالات اختصاصی برای همین ایده"}
-        </button>
-        <span className="text-[11px] text-muted">از سهمیهٔ مدل انتخابی استفاده می‌کند</span>
-      </div>
-      {questionsError && (
-        <p role="alert" className="mt-2 text-xs text-danger-fg">
-          {questionsError}
-        </p>
-      )}
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        {questions.map((question) => (
-          <div key={question.key} className="flex flex-col gap-2 rounded-xl border border-line bg-surface-2 p-3">
-            <label htmlFor={`q-${question.key}`} className="text-xs font-bold leading-6 text-fg">
-              {question.label}
-            </label>
-            {question.options.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {question.options.map((chip) => {
-                  const chosen = (answers[question.key] ?? "").includes(chip);
-                  return (
-                    <button
-                      key={chip}
-                      type="button"
-                      onClick={() => applyAnswerChip(question.key, chip)}
-                      className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
-                        chosen
-                          ? "border-primary bg-primary-soft font-semibold text-primary-soft-fg"
-                          : "border-line bg-surface text-fg-2 hover:border-primary-line"
-                      }`}
-                    >
-                      {chosen ? "✓ " : "+ "}
-                      {chip}
-                    </button>
-                  );
-                })}
+    <div className="flex flex-col gap-3">
+      {/* AI Product Co-Founder Bar */}
+      <div className="rounded-2xl border border-primary-line bg-primary-soft/45 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-fg sm:text-sm">
+                <Icon name="sparkles" size={16} className="text-primary" />
+                هم‌بنیان‌گذار هوشمند ایده (AI Product Co-Founder)
+              </span>
+              <span className={`badge ${ideaDepth.badge} !text-[10px]`}>{ideaDepth.label}</span>
+            </div>
+            <p className="mt-1 text-xs leading-6 text-fg-2">
+              فقط یک جمله نوشته‌اید؟ با یک کلیک، ایدهٔ شما را به توصیف کامل محصول شامل مخاطبان، جریان‌های کاربری، صفحات کلیدی و سؤالات اختصاصی حوزهٔ کسب‌وکارتان تبدیل می‌کنیم.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {previousIdea !== null && (
+              <button
+                type="button"
+                className="btn-ghost btn-sm text-xs"
+                onClick={() => {
+                  setIdea(previousIdea);
+                  setPreviousIdea(null);
+                }}
+              >
+                <Icon name="refresh" size={13} />
+                بازگشت به متن قبلی
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-primary btn-sm shrink-0"
+              onClick={() => void expandIdeaWithCoFounder()}
+              disabled={expandBusy || busy || idea.trim().length < 10}
+            >
+              {expandBusy ? (
+                <span className="spinner !size-3.5 !border-white/40 !border-t-white" aria-hidden="true" />
+              ) : (
+                <Icon name="sparkles" size={14} />
+              )}
+              {expandBusy ? "در حال عمیق‌سازی ایده…" : "تکمیل و عمیق‌سازی هوشمند ایده"}
+            </button>
+          </div>
+        </div>
+
+        {expandError && (
+          <p role="alert" className="mt-2.5 text-xs font-medium text-danger-fg">
+            {expandError}
+          </p>
+        )}
+
+        {expandedBrief && (
+          <div className="mt-4 space-y-3 rounded-xl border border-line bg-surface p-4 text-xs">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span
+                  className="grid size-7 shrink-0 place-items-center rounded-lg text-white"
+                  style={{ backgroundColor: expandedBrief.suggestedColor }}
+                  aria-hidden="true"
+                >
+                  <Icon name="sparkles" size={14} />
+                </span>
+                <div>
+                  <div className="text-sm font-extrabold text-fg">{expandedBrief.suggestedName}</div>
+                  {expandedBrief.valueProposition && (
+                    <p className="text-[11px] leading-5 text-muted">{expandedBrief.valueProposition}</p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn-primary btn-sm"
+                onClick={applyExpandedBrief}
+              >
+                <Icon name="check" size={14} />
+                اعمال در ایده و نام پروژه
+              </button>
+            </div>
+
+            <div className="rounded-lg border border-line bg-surface-2 p-3 leading-6 text-fg-2">
+              {expandedBrief.expandedIdea}
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              {expandedBrief.recommendedScreens.length > 0 && (
+                <div>
+                  <div className="mb-1.5 font-bold text-fg">صفحات پیشنهادی:</div>
+                  <ul className="space-y-1 text-fg-2">
+                    {expandedBrief.recommendedScreens.map((sc) => (
+                      <li key={sc.name} className="flex items-start gap-1.5">
+                        <Icon name="layers" size={12} className="mt-1 shrink-0 text-primary" />
+                        <span>
+                          <strong className="text-fg">{sc.name}:</strong> {sc.purpose}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {expandedBrief.userFlows.length > 0 && (
+                <div>
+                  <div className="mb-1.5 font-bold text-fg">جریان‌های کلیدی کاربر:</div>
+                  <ul className="space-y-1 text-fg-2">
+                    {expandedBrief.userFlows.map((flow) => (
+                      <li key={flow} className="flex items-start gap-1.5">
+                        <Icon name="arrow-left" size={12} className="mt-1 shrink-0 text-success" />
+                        <span>{flow}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+
+            {expandedBrief.targetPersona && (
+              <div className="border-t border-line pt-2 text-[11px] text-muted">
+                <strong className="text-fg">مخاطبان اصلی:</strong> {expandedBrief.targetPersona}
+                {expandedBrief.needsCloudHint?.reason && (
+                  <>
+                    {" · "}
+                    <strong className="text-fg">پیشنهاد زیرساخت:</strong> {expandedBrief.needsCloudHint.reason}
+                  </>
+                )}
               </div>
             )}
-            <textarea
-              id={`q-${question.key}`}
-              className="input min-h-20 resize-y text-xs font-normal leading-6"
-              value={answers[question.key] ?? ""}
-              maxLength={600}
-              placeholder={question.placeholder}
-              onChange={(event) => setAnswers((current) => ({ ...current, [question.key]: event.target.value }))}
-            />
           </div>
-        ))}
+        )}
       </div>
-      <p className="mt-3 text-xs text-muted">
-        مجموع متن ارسالی به تیم ساخت: {enrichedIdea.length.toLocaleString("fa-IR")} از ۵٬۰۰۰ کاراکتر
-      </p>
-    </details>
+
+      <details
+        className="idea-questions rounded-2xl border border-line bg-surface p-4"
+        open={suggestedQuestions.length > 0}
+      >
+        <summary className="flex flex-wrap items-center justify-between gap-2 cursor-pointer font-bold text-fg">
+          <span className="inline-flex items-center gap-2">
+            <Icon name="list" size={16} className="text-primary" />
+            پرسش‌های هوشمند برای شخصی‌سازی دقیق‌تر
+            {suggestedQuestions.length > 0 ? (
+              <span className="badge badge-brand !text-[10px]">
+                {suggestedQuestions.length.toLocaleString("fa-IR")} سؤال اختصاصی آماده
+              </span>
+            ) : (
+              <span className="text-xs font-normal text-muted">(اختیاری — با گزینه‌های ۱-کلیکی)</span>
+            )}
+          </span>
+          <Icon name="chevron-down" size={15} className="text-muted" />
+        </summary>
+        <p className="mt-2 text-xs leading-6 text-muted">
+          روی گزینه‌های آماده کلیک کنید یا به زبان خودتان بنویسید. هر موردی را که مطمئن نیستید خالی بگذارید؛ تیم ساخت بهترین حالت استاندارد را انتخاب می‌کند.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => void suggestQuestions()}
+            disabled={questionsBusy || busy}
+          >
+            {questionsBusy ? <span className="spinner !size-3.5" aria-hidden="true" /> : <Icon name="sparkles" size={14} />}
+            {questionsBusy ? "در حال طراحی سؤالات متناسب با ایدهٔ شما…" : "پیشنهاد سؤالات اختصاصی برای همین ایده"}
+          </button>
+          <span className="text-[11px] text-muted">از سهمیهٔ مدل انتخابی استفاده می‌کند</span>
+        </div>
+        {questionsError && (
+          <p role="alert" className="mt-2 text-xs text-danger-fg">
+            {questionsError}
+          </p>
+        )}
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          {questions.map((question) => (
+            <div key={question.key} className="flex flex-col gap-2 rounded-xl border border-line bg-surface-2 p-3">
+              <label htmlFor={`q-${question.key}`} className="text-xs font-bold leading-6 text-fg">
+                {question.label}
+              </label>
+              {question.options.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {question.options.map((chip) => {
+                    const chosen = (answers[question.key] ?? "").includes(chip);
+                    return (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => applyAnswerChip(question.key, chip)}
+                        className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
+                          chosen
+                            ? "border-primary bg-primary-soft font-semibold text-primary-soft-fg"
+                            : "border-line bg-surface text-fg-2 hover:border-primary-line"
+                        }`}
+                      >
+                        {chosen ? "✓ " : "+ "}
+                        {chip}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <textarea
+                id={`q-${question.key}`}
+                className="input min-h-20 resize-y text-xs font-normal leading-6"
+                value={answers[question.key] ?? ""}
+                maxLength={600}
+                placeholder={question.placeholder}
+                onChange={(event) => setAnswers((current) => ({ ...current, [question.key]: event.target.value }))}
+              />
+            </div>
+          ))}
+        </div>
+        <p className="mt-3 text-xs text-muted">
+          مجموع متن ارسالی به تیم ساخت: {enrichedIdea.length.toLocaleString("fa-IR")} از ۵٬۰۰۰ کاراکتر
+        </p>
+      </details>
+    </div>
   );
 
   return (

@@ -211,6 +211,11 @@ export function RequirementsSection({
                 <>
                   <h3 className="text-lg font-bold text-fg">{draft.appName}</h3>
                   <p className="mt-1 text-sm leading-7 text-fg-2">{draft.summary}</p>
+                  {draft.valueProposition && (
+                    <p className="mt-1.5 text-xs leading-6 font-medium text-primary-soft-fg">
+                      ارزش اصلی: {draft.valueProposition}
+                    </p>
+                  )}
                   {draft.targetUsers && (
                     <p className="mt-1 text-xs text-muted">
                       مخاطبان اصلی: <span className="text-fg-2">{draft.targetUsers}</span>
@@ -426,6 +431,38 @@ export function RequirementsSection({
               <div>
                 <h4 className="mb-1 text-sm font-bold text-fg">سبک طراحی ظاهری</h4>
                 <p className="text-sm leading-7 text-fg-2">{draft.designNotes}</p>
+              </div>
+            )}
+
+            {draft.userFlows && draft.userFlows.length > 0 && (
+              <div>
+                <h4 className="mb-2 text-sm font-bold text-fg">جریان‌های کلیدی حرکت کاربر</h4>
+                <ol className="space-y-1.5 text-xs leading-6 text-fg-2">
+                  {draft.userFlows.map((flow, idx) => (
+                    <li key={`${flow}-${idx}`} className="flex items-start gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2">
+                      <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-primary-soft text-[10px] font-bold text-primary-soft-fg">
+                        {(idx + 1).toLocaleString("fa-IR")}
+                      </span>
+                      <span>{flow}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+
+            {draft.sampleContent && draft.sampleContent.length > 0 && (
+              <div>
+                <h4 className="mb-2 text-sm font-bold text-fg">نمونه محتوای واقعی اولیه</h4>
+                <div className="flex flex-wrap gap-1.5">
+                  {draft.sampleContent.map((sample, idx) => (
+                    <span
+                      key={`${sample}-${idx}`}
+                      className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-xs text-fg-2"
+                    >
+                      {sample}
+                    </span>
+                  ))}
+                </div>
               </div>
             )}
           </div>

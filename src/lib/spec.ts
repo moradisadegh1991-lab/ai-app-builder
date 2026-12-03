@@ -33,6 +33,9 @@ export const appSpecSchema = z.object({
   backendReason: z.string().max(500).default(""),
   devicePermissions: z.array(z.string().max(60)).max(10).default([]),
   designNotes: z.string().max(1000).default(""),
+  valueProposition: z.string().max(500).default(""),
+  userFlows: z.array(z.string().max(300)).max(12).default([]),
+  sampleContent: z.array(z.string().max(240)).max(10).default([]),
   primaryColor: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
