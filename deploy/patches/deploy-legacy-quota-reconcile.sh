@@ -75,6 +75,17 @@ WEB_DIR="${SVC_DIR[$WEB_SERVICE]}"
 [[ -d "$SOURCE_REPO/.git" ]] || die "Git source repository is missing: $SOURCE_REPO. Set SOURCE_REPO=/path/to/checkout."
 SOURCE_REPO="$(cd -- "$SOURCE_REPO" && pwd -P)"
 ORIGIN_URL="$(git -C "$SOURCE_REPO" remote get-url origin)"
+env_has_database_url() {
+  node - "$1" <<'NODE'
+const fs = require("node:fs");
+const { parseEnv } = require("node:util");
+try {
+  process.exit(parseEnv(fs.readFileSync(process.argv[2], "utf8")).DATABASE_URL ? 0 : 1);
+} catch {
+  process.exit(1);
+}
+NODE
+}
 if [[ -z "$ENV_FILE" ]]; then
   # systemd may return several EnvironmentFiles on separate lines. The last
   # readable file defining DATABASE_URL has the same precedence as systemd.
@@ -82,12 +93,23 @@ if [[ -z "$ENV_FILE" ]]; then
     ef="${ef%% *}"
     ef="${ef#-}"
     [[ -n "$ef" && -r "$ef" ]] || continue
-    if awk '/^[[:space:]]*DATABASE_URL=/{found=1} END{exit !found}' "$ef"; then
+    if env_has_database_url "$ef"; then
       ENV_FILE="$ef"
     fi
   done <<< "${SVC_ENV[$WEB_SERVICE]}"
 fi
-[[ -n "$ENV_FILE" && -r "$ENV_FILE" ]] || die "No readable web EnvironmentFile contains DATABASE_URL. Set ENV_FILE=/path/to/database-env."
+if [[ -z "$ENV_FILE" ]]; then
+  # Next.js and the spec worker may load .env.local directly instead of using
+  # an EnvironmentFile. Prefer the web release's copy, then the worker source.
+  for ef in "$WEB_DIR/.env.local" "$SOURCE_REPO/.env.local"; do
+    [[ -r "$ef" ]] || continue
+    if env_has_database_url "$ef"; then
+      ENV_FILE="$ef"
+      break
+    fi
+  done
+fi
+[[ -n "$ENV_FILE" && -r "$ENV_FILE" ]] || die "DATABASE_URL was not found in the web EnvironmentFiles or the web/worker .env.local files. Set ENV_FILE=/path/to/database-env."
 
 echo "  Using ENV_FILE=$ENV_FILE"
 echo "  Git source: $SOURCE_REPO (HEAD $(git -C "$SOURCE_REPO" rev-parse HEAD))"
@@ -105,7 +127,7 @@ for d in "${UNIQUE_DIRS[@]}"; do
 done
 
 # ---------------------------------------------------------------------------
-# 2) Strictly parse systemd ENV_FILE (no blind `source`) into PG* env vars
+# 2) Parse ENV_FILE with Node dotenv semantics (no shell evaluation)
 # ---------------------------------------------------------------------------
 info "2) Validating ENV_FILE format and preparing PG environment (no secrets printed)"
 parse_systemd_env() {
@@ -113,28 +135,10 @@ parse_systemd_env() {
   local parsed
   parsed="$(node - "$env_path" <<'NODE'
 const fs = require("node:fs");
-const lines = fs.readFileSync(process.argv[2], "utf8").split(/\r?\n/);
-let dbUrl = null;
-let port = "";
-for (let i = 0; i < lines.length; i++) {
-  const raw = lines[i].trim();
-  if (!raw || raw.startsWith("#")) continue;
-  const m = raw.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
-  if (!m) {
-    console.error(`Invalid systemd env syntax at line ${i + 1}`);
-    process.exit(2);
-  }
-  const [, key, valRaw] = m;
-  let val = valRaw.trim();
-  if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-    val = val.slice(1, -1);
-  } else if (/[`$]|\$\(/.test(val)) {
-    console.error(`Unsafe shell expression in env line ${i + 1} (${key})`);
-    process.exit(3);
-  }
-  if (key === "DATABASE_URL") dbUrl = val;
-  if (key === "PORT") port = val;
-}
+const { parseEnv } = require("node:util");
+const values = parseEnv(fs.readFileSync(process.argv[2], "utf8"));
+const dbUrl = values.DATABASE_URL;
+const port = values.PORT || "";
 if (!dbUrl) {
   console.error("DATABASE_URL not found in ENV_FILE");
   process.exit(4);
