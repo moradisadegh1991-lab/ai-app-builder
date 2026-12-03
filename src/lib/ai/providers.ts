@@ -45,6 +45,8 @@ async function postJson(
   const text = await response.text();
   if (!response.ok) {
     const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
+    const rawRequestId = response.headers.get("x-request-id");
+    const requestId = rawRequestId && /^[A-Za-z0-9._-]{1,128}$/.test(rawRequestId) ? rawRequestId : undefined;
     if (response.status === 402 || (response.status === 429 && CREDIT_EXHAUSTED_RE.test(text))) {
       const message =
         gatewayKind === "arvan"
@@ -58,6 +60,10 @@ async function postJson(
           ? "محدودیت نرخ درخواست درگاه هوش مصنوعی آروان فعال شده است. چند لحظه صبر کنید و دوباره تلاش کنید."
           : "محدودیت نرخ درخواست سرویس هوش مصنوعی بالادست فعال شده است. چند لحظه دیگر دوباره تلاش کنید.";
       throw new AiProviderError(429, message, { gatewayKind, retryAfterMs, reason: "rate_limit" });
+    }
+    if (gatewayKind === "arvan" && response.status === 424) {
+      const message = `مدل انتخاب‌شده در درگاه آروان موقتاً در دسترس نیست.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
+      throw new AiProviderError(424, message, { gatewayKind, requestId });
     }
     throw new Error(`AI provider error ${response.status}: ${text.slice(0, 500)}`);
   }

@@ -1,0 +1,108 @@
+diff --git a/src/lib/ai/arvan-reference.ts b/src/lib/ai/arvan-reference.ts
+index e37ec63..a18295b 100644
+--- a/src/lib/ai/arvan-reference.ts
++++ b/src/lib/ai/arvan-reference.ts
+@@ -12,6 +12,18 @@ export const arvanDefaultModels: Record<AgentRole, string> = {
+ };
+ export const arvanDefaultModel = "Gemini-2.5-Pro";
+ 
++/** Use only the account owner's verified alternate model after an upstream 424. */
++export function arvanFallbackModel(currentModel: string): string | undefined {
++  const configured = process.env.ARVAN_FALLBACK_MODEL?.trim();
++  if (configured && configured !== currentModel) return configured;
++  return currentModel === "Gemini-2.5-Pro" ? "Kimi-K2.6" : undefined;
++}
++
++/** The live Arvan gateway returns this canonical ID for Kimi-K2.6 requests. */
++export function arvanResponseMatchesRequestedModel(requested: string, returned: string): boolean {
++  return requested === returned || (requested === "Kimi-K2.6" && returned === "moonshotai/kimi-k2.6");
++}
++
+ /** Only exact, verified IDs have snapshot prices. Unknown IDs must fail closed. */
+ export function arvanReferenceRate(model: string) {
+   const name = model === "Gemini-2.5-Pro" ? "Gemini 2.5 Pro" : model === "Kimi-K2.6" ? "Kimi K2.6" : null;
+diff --git a/src/lib/ai/index.ts b/src/lib/ai/index.ts
+index 77171cc..3073183 100644
+--- a/src/lib/ai/index.ts
++++ b/src/lib/ai/index.ts
+@@ -10,7 +10,7 @@ import { CompletionTruncatedError } from "./errors";
+ import { estimateToman } from "./cost-estimate";
+ import { isLiaraGateway, liaraCatalogPrice, parseConfiguredModelPrice } from "./liara-pricing";
+ import { configuredLiaraPrice } from "./admin-pricing";
+-import { arvanDefaultModel, arvanDefaultModels, arvanReferenceRate } from "./arvan-reference";
++import { arvanDefaultModel, arvanDefaultModels, arvanFallbackModel, arvanReferenceRate, arvanResponseMatchesRequestedModel } from "./arvan-reference";
+ import { AI_PROVIDERS, AI_PROVIDER_LABELS, type AiProviderId, type CompletionImage } from "./types";
+ import { reserveUsage, settleUsage, tokenReservation, releaseUsage } from "../workflows/budgets";
+ import type { AgentRole } from "../agents/contracts";
+@@ -194,6 +194,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>):
+     if (model) key.model = key.gatewayBaseUrl ? gatewayModel(options.provider, model) : model;
+   }
+   let maxOutputTokens = options.maxOutputTokens;
++  let switchedToFallback = false;
+   // One bounded retry, separately reserved and metered, leaves room for models
+   // whose reasoning consumes part of the completion limit (e.g. Gemini Pro).
+   for (let attempt = 0; ; attempt++) {
+@@ -238,6 +239,15 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>):
+             : Number(String(error).match(/AI provider error (\d{3}):/)?.[1]);
+         // Rejections before inference consume no generated tokens. Unknown failures keep their hold.
+         if ([400, 401, 403, 404, 422, 429].includes(status)) await releaseUsage(reservation);
++        if (key.usedPlatformKey && key.gatewayBaseUrl && arvanEnabled() && status === 424 && !switchedToFallback) {
++          const candidate = arvanFallbackModel(key.model);
++          if (candidate && await gatewayPrice(key.gatewayBaseUrl, "platform", candidate)) {
++            // The failed primary request might have been billed. Keep its hold.
++            key.model = candidate;
++            switchedToFallback = true;
++            continue;
++          }
++        }
+         throw error;
+       }
+     }
+@@ -254,7 +264,9 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>):
+     ) {
+       // Preserve whether a tariff came from saved rates or provisional environment estimates.
+       // Vision and other providers remain unknown instead of reporting a false zero.
+-      const tariff = !options.images?.length && result.model === key.model
++      const tariff = !options.images?.length && (key.gatewayBaseUrl && arvanEnabled()
++        ? arvanResponseMatchesRequestedModel(key.model, result.model)
++        : result.model === key.model)
+         ? quote
+         : null;
+       const estimatedCostToman = estimateToman(tariff, inputTokens, outputTokens);
+diff --git a/src/lib/ai/providers.ts b/src/lib/ai/providers.ts
+index 275f3f7..febcb38 100644
+--- a/src/lib/ai/providers.ts
++++ b/src/lib/ai/providers.ts
+@@ -31,6 +31,7 @@ async function postJson(
+   headers: Record<string, string>,
+   body: unknown,
+   signal?: AbortSignal,
++  gatewayKind?: string,
+ ): Promise<any> {
+   const response = await fetch(url, {
+     method: "POST",
+@@ -45,6 +46,11 @@ async function postJson(
+     if (response.status === 402) {
+       throw new HttpError(402, "اعتبار سرویس هوش مصنوعی برای مدل انتخاب‌شده کافی نیست. موجودی سرویس را بررسی کنید یا از بخش اتصالات یک کلید شخصی و مدل در دسترس انتخاب کنید؛ سپس دوباره تلاش کنید.");
+     }
++    if (gatewayKind === "arvan" && response.status === 424) {
++      const rawRequestId = response.headers.get("x-request-id");
++      const requestId = rawRequestId && /^[A-Za-z0-9._-]{1,128}$/.test(rawRequestId) ? rawRequestId : undefined;
++      throw new HttpError(424, `مدل انتخاب‌شده در درگاه آروان موقتاً در دسترس نیست.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`);
++    }
+     throw new Error(`AI provider error ${response.status}: ${text.slice(0, 500)}`);
+   }
+   return JSON.parse(text);
+@@ -197,10 +203,10 @@ async function callGateway(req: CompletionRequest): Promise<CompletionResult> {
+   const headers = { authorization: req.gatewayKind === "arvan" ? `apikey ${req.apiKey.replace(/^apikey\s+/i, "")}` : `Bearer ${req.apiKey}` };
+   let data: any;
+   try {
+-    data = await postJson(url, headers, { ...body, response_format: { type: "json_object" } }, req.signal);
++    data = await postJson(url, headers, { ...body, response_format: { type: "json_object" } }, req.signal, req.gatewayKind);
+   } catch (error) {
+     if (!(error instanceof Error) || !/ 400:/.test(error.message)) throw error;
+-    data = await postJson(url, headers, body, req.signal);
++    data = await postJson(url, headers, body, req.signal, req.gatewayKind);
+   }
+   const choice = data.choices?.[0];
+   return completed(
