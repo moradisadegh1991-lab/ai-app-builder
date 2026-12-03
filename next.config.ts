@@ -3,6 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   output: "standalone",
+  serverExternalPackages: ["esbuild", "tailwindcss", "typescript"],
   experimental: {
     agentUpgrade: "security",
   },

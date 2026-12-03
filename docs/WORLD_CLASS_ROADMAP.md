@@ -6,10 +6,10 @@
 
 ## ایستگاه فعلی (Current Checkpoint)
 
-- **پیشرفت کل**: `4 / 14` بخش تکمیل و تست‌شده (`29%`)
+- **پیشرفت کل**: `5 / 14` بخش تکمیل و تست‌شده (`36%`)
 - **فاز فعال**: فاز ۱ — جهش تجربهٔ کاربری و «لحظهٔ شگفتی»
-- **کار بعدی آمادهٔ اجرا**: **`P1-3`** — پیش‌نمایش زندهٔ واقعی در مرورگر (Instant Live Sandboxed Preview)
-- **آخرین کامیت تأییدشده روی `main`**: `P1-2` (ثبت‌شده در جدول پیشرفت پایین)
+- **کار بعدی آمادهٔ اجرا**: **`P1-4`** — انتخاب سبک بصری و نقشهٔ ناوبری (Design Style Presets & Sitemap Preview)
+- **آخرین کامیت تأییدشده روی `main`**: `P1-3` (ثبت‌شده در جدول پیشرفت پایین)
 
 ---
 
@@ -51,12 +51,12 @@
     - غنی‌سازی `AppSpec`، `SPEC_SYSTEM`، `buildSpecBlueprint` و `RequirementsSection.tsx` با `valueProposition`، `userFlows` و `sampleContent` با حفظ سازگاری کامل با پروژه‌های قدیمی.
     - تست‌های کامل واحد و یکپارچه‌سازی (`tests/idea-expand.test.ts` — ۴ تست پاس).
 
-- [ ] **P1-3 — پیش‌نمایش زندهٔ واقعی در مرورگر (Instant Live Sandboxed Preview)**
+- [x] **P1-3 — پیش‌نمایش زندهٔ واقعی در مرورگر (Instant Live Sandboxed Preview)**
   - **هدف**: کاربر بلافاصله پس از ساخت کد (قبل از GitHub/Vercel/VPS) اپ یا وب‌سایت واقعیِ ساخته‌شده را زنده ببیند و با دکمه‌ها و فرم‌هایش تعامل کند.
   - **تحویل‌دادنی‌ها**:
-    - محیط اجرای ایزوله (`iframe` با `sandbox="allow-scripts"`، بدون دسترسی به کوکی/origin اصلی و کاملاً سازگار با اینترنت ایران بدون وابستگی شکننده به CDNهای فیلترشده) برای پروژه‌های `web` و `capacitor`.
-    - سوییچر بین «پیش‌نمایش زندهٔ واقعی» و «نمای ساختار صفحات» + انتخاب نمای موبایل/تبلت/دسکتاپ + بازگشت ایمن (fallback) در صورت خطای runtime.
-    - تست‌های واحد برای مبدل/باندلر پیش‌نمایش و ایزوله‌سازی امنیتی.
+    - کامپایلر درون‌حافظه‌ای `src/lib/preview/bundle.ts` با `esbuild` و `Tailwind CSS v4` (بدون وابستگی به CDN خارجی، شیم‌های کامل برای `lucide-react`، `react-router-dom`، `zustand`، `recharts`، `date-fns` و `@capacitor/*`، پلی‌فیل امن `localStorage` و CSP سخت‌گیرانه `default-src 'none'`).
+    - مسیر API احراز هویت‌شده `GET /api/projects/[id]/live-preview` و ارتقای `InteractiveProductPreview.tsx` با `iframe` ایزوله (`sandbox="allow-scripts"`)، سوییچر «اجرای زنده / نقشهٔ صفحات»، نمای موبایل/تبلت/دسکتاپ و بازگشت امن در خطا.
+    - تست‌های واحد، امنیتی (جلوگیری از path traversal و `node:fs` و `</script>`) و API (`tests/live-preview.test.ts` — ۴ تست پاس).
 
 - [ ] **P1-4 — انتخاب سبک بصری و نقشهٔ ناوبری (Design Style Presets & Sitemap Preview)**
   - **هدف**: کنترل دقیق‌تر ظاهر و حس‌وحال محصول در مرحلهٔ نیازمندی‌ها پیش از ساخت کد.
@@ -110,4 +110,5 @@
 | `P0-1` | 2026-12-03 | ✅ تکمیل | `06ca0b3` | `typecheck` (۰ خطا) · `npm test` (۳۰۳/۳۰۳) · `build:selfhost` موفق |
 | `P0-2` | 2026-12-03 | ✅ تکمیل | `14bae0b` | `next@16.5.0` · `npm audit --omit=dev` (۰ آسیب‌پذیری) · `build:selfhost` موفق |
 | `P1-1` | 2026-12-03 | ✅ تکمیل | `6125bf8` | `typecheck` (۰ خطا) · `npm test` (۳۰۷/۳۰۷) · `next build` موفق |
-| `P1-2` | 2026-12-03 | ✅ تکمیل | `feat(p1-2)` | `typecheck` (۰ خطا) · `npm test` (۳۱۱/۳۱۱) · `next build` موفق |
+| `P1-2` | 2026-12-03 | ✅ تکمیل | `9fc7944` | `typecheck` (۰ خطا) · `npm test` (۳۱۱/۳۱۱) · `next build` موفق |
+| `P1-3` | 2026-12-03 | ✅ تکمیل | `feat(p1-3)` | `typecheck` (۰ خطا) · `npm test` (۳۱۵/۳۱۵) · `next build` موفق |
