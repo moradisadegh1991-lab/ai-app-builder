@@ -67,26 +67,13 @@
   --shadow-md: 0 1px 3px rgb(15 23 41 / 6%), 0 8px 24px rgb(15 23 41 / 6%);
   --shadow-lg: 0 12px 40px rgb(15 23 41 / 12%);
 
-  /* Glisse public tokens mapped to Idea2App semantic light palette */
+  /* Glisse documented public tokens (skills/glisse/theming.md) mapped to Idea2App light palette */
   --lg-fill: var(--primary);
   --lg-foreground: var(--fg);
-  --lg-muted: var(--muted);
   --lg-destructive: var(--danger);
   --lg-on: var(--success);
-  --lg-ring: var(--ring);
   --lg-glass: rgb(255 255 255 / 0.72);
-  --lg-glass-active: rgb(233 245 238 / 0.88);
   --lg-sidebar-glass: rgb(246 248 245 / 0.86);
-  --lg-field-glass: rgb(255 255 255 / 0.86);
-  --lg-field-glass-active: rgb(255 255 255 / 0.96);
-  --lg-surface: rgb(255 255 255 / 0.94);
-  --lg-edge: rgb(23 45 39 / 0.1);
-  --lg-separator: var(--line);
-  --lg-segment-track: var(--surface-3);
-  --lg-segment-thumb: var(--surface);
-  --lg-segment-label: var(--fg);
-  --lg-placeholder: var(--faint);
-  --lg-input-clear: var(--muted);
 }
 
 [data-theme="dark"] {
@@ -138,26 +125,13 @@
   --shadow-md: 0 1px 3px rgb(0 0 0 / 35%), 0 8px 24px rgb(0 0 0 / 25%);
   --shadow-lg: 0 16px 48px rgb(0 0 0 / 45%);
 
-  /* Glisse public tokens mapped to Idea2App semantic dark palette */
+  /* Glisse documented public tokens (skills/glisse/theming.md) mapped to Idea2App dark palette */
   --lg-fill: var(--primary);
   --lg-foreground: var(--fg);
-  --lg-muted: var(--muted);
   --lg-destructive: var(--danger);
   --lg-on: var(--success);
-  --lg-ring: var(--ring);
   --lg-glass: rgb(18 34 27 / 0.72);
-  --lg-glass-active: rgb(32 53 42 / 0.88);
   --lg-sidebar-glass: rgb(18 34 27 / 0.88);
-  --lg-field-glass: rgb(23 42 33 / 0.86);
-  --lg-field-glass-active: rgb(32 53 42 / 0.94);
-  --lg-surface: rgb(18 34 27 / 0.95);
-  --lg-edge: rgb(234 243 235 / 0.14);
-  --lg-separator: var(--line);
-  --lg-segment-track: var(--surface-2);
-  --lg-segment-thumb: var(--surface-3);
-  --lg-segment-label: var(--fg);
-  --lg-placeholder: var(--faint);
-  --lg-input-clear: var(--muted);
 }
 
 @theme inline {
@@ -2375,18 +2349,6 @@
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  :root,
-  [data-theme="light"],
-  [data-theme="dark"] {
-    --lg-glass: var(--surface);
-    --lg-glass-active: var(--surface-2);
-    --lg-sidebar-glass: var(--surface);
-    --lg-field-glass: var(--surface);
-    --lg-field-glass-active: var(--surface);
-    --lg-surface: var(--surface);
-    --lg-edge: var(--line-strong);
-  }
-
   .app-header {
     background: var(--surface);
     backdrop-filter: none;

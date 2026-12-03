@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, Progress, Select } from "glisse";
+import { Button, Progress, Select, Spinner } from "glisse";
 import type { ProjectView } from "@/lib/projects";
 import { api, type ProviderInfo, type ProvidersResponse } from "./api";
 import { friendlyError } from "./friendly-error";
@@ -192,8 +192,8 @@ export function ProjectWorkspace({
   const next = nextAction(project, githubConnected);
   const busyMessage = busy ? BUSY_MESSAGES[busy] : null;
   const primary = useMemo(
-    () => workspacePrimaryState(project, githubConnected, busyMessage),
-    [project, githubConnected, busyMessage],
+    () => workspacePrimaryState(project, githubConnected, busyMessage, error),
+    [project, githubConnected, busyMessage, error],
   );
   // The live preview disappears when the site is no longer deployed.
   const activeSection: SectionId = section === "preview" && !facts.previewUrl ? "overview" : section;
@@ -221,6 +221,7 @@ export function ProjectWorkspace({
       return;
     }
     go(primary.targetSection);
+    document.getElementById("workspace-content")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [primary.actionKind, primary.targetSection, handleResumeWorkflow, go]);
 
   return (
@@ -276,6 +277,7 @@ export function ProjectWorkspace({
             <div className="flex flex-wrap items-center gap-2">
               <span className="eyebrow">{primary.eyebrow}</span>
               <span className={`${TONE_BADGE[primary.tone]} badge-dot`} role="status">
+                {primary.running && <Spinner size="sm" aria-hidden="true" />}
                 {primary.statusText}
               </span>
               {primary.settlementPending && (
@@ -283,7 +285,7 @@ export function ProjectWorkspace({
                   {project.cost.heldCalls.toLocaleString("fa-IR")} درخواست در حال تسویه
                 </span>
               )}
-              {primary.verificationPending && !primary.loading && (
+              {primary.verificationPending && !primary.running && (
                 <span className="badge badge-warning">بازبینی در انتظار تأیید</span>
               )}
             </div>
@@ -296,7 +298,7 @@ export function ProjectWorkspace({
               type="button"
               variant="filled"
               size="lg"
-              loading={primary.loading}
+              loading={primary.actionLoading}
               disabled={primary.actionKind === "resume-workflow" && disabled}
               onClick={handlePrimaryAction}
               icon={
@@ -312,6 +314,35 @@ export function ProjectWorkspace({
             </Button>
           </div>
         </div>
+
+        {primary.errorSummary && (
+          <div role="alert" className="mx-4 mb-4 flex items-start gap-3 rounded-xl border border-danger-line bg-danger-soft px-3.5 py-3 text-danger-fg sm:mx-5">
+            <Icon name="alert-circle" className="mt-0.5 shrink-0" size={17} />
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="text-xs font-bold sm:text-sm">
+                {primary.failedStageLabel
+                  ? `علت توقف در مرحلهٔ ${primary.failedStageLabel}`
+                  : "علت خطا و راه‌حل پیشنهادی"}
+              </div>
+              <p dir="auto" className="text-xs leading-6 break-words">
+                {primary.errorSummary}
+              </p>
+              {primary.errorSolution && (
+                <p className="text-[11px] leading-5 opacity-90">{primary.errorSolution}</p>
+              )}
+            </div>
+            {error && (
+              <button
+                type="button"
+                className="btn-ghost btn-sm !min-h-8 !px-1.5 !text-danger-fg"
+                onClick={() => setError(null)}
+                aria-label="بستن پیام خطا"
+              >
+                <Icon name="x" size={14} />
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="flex flex-col gap-3 border-t border-line bg-surface-2/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -376,7 +407,7 @@ export function ProjectWorkspace({
             </div>
           )}
 
-          {error && !busy && (
+          {error && !busy && !primary.errorSummary && (
             <div role="alert" className="alert alert-danger">
               <Icon name="alert-circle" className="mt-1" />
               <div className="min-w-0 flex-1">

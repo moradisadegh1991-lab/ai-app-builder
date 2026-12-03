@@ -83,16 +83,16 @@ describe("workspace model", () => {
     expect(workspaceSections(vps, false).find((s) => s.id === "deploy")!.state).toBe("error");
   });
 
-  it("exposes checkpoint resume as the primary action when a workflow fails", () => {
+  it("exposes checkpoint resume and actionable error explanation when a workflow fails", () => {
     const failedWf = view({
       workflow: {
         id: "w1",
         kind: "code",
         status: "failed",
-        error: "timeout",
+        error: "AI provider error 402: balance must be higher",
         tasks: [
           { id: "t1", role: "architect", status: "succeeded", error: null, model: "gpt-5" },
-          { id: "t2", role: "frontend", status: "failed", error: "timeout", model: "gpt-5" },
+          { id: "t2", role: "frontend", status: "failed", error: "AI provider error 402", model: "gpt-5" },
         ],
         screenshots: [],
         evaluation: null,
@@ -102,10 +102,13 @@ describe("workspace model", () => {
     expect(state.actionKind).toBe("resume-workflow");
     expect(state.tone).toBe("danger");
     expect(state.checkpointCount).toBe(1);
-    expect(state.loading).toBe(false);
+    expect(state.actionLoading).toBe(false);
+    expect(state.errorSummary).toContain("اعتبار سرویس هوش مصنوعی");
+    expect(state.errorSolution).toContain("Checkpoint");
+    expect(state.failedStageLabel).toBeTruthy();
   });
 
-  it("shows loading state and real workflow status while a team workflow is running", () => {
+  it("keeps primary navigation button clickable while a team workflow is running", () => {
     const runningWf = view({
       workflow: {
         id: "w2",
@@ -118,9 +121,14 @@ describe("workspace model", () => {
       },
     });
     const state = workspacePrimaryState(runningWf, true);
-    expect(state.loading).toBe(true);
+    expect(state.running).toBe(true);
+    expect(state.actionLoading).toBe(false);
+    expect(state.actionKind).toBe("navigate");
     expect(state.tone).toBe("info");
-    expect(state.description).toContain("designer");
+    expect(state.description).toContain("طراح");
+
+    const busyState = workspacePrimaryState(runningWf, true, "در حال ذخیره…");
+    expect(busyState.actionLoading).toBe(true);
   });
 
   it("never displays success while usage settlement or verification is pending", () => {

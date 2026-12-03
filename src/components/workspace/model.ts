@@ -1,4 +1,6 @@
+import { AGENT_LABELS } from "@/lib/agents/contracts";
 import type { ProjectView } from "@/lib/projects";
+import { friendlyError } from "../friendly-error";
 import type { IconName } from "../ui/Icon";
 
 // Derives the workspace navigation, step states and the suggested next action from the real
@@ -299,9 +301,18 @@ export interface WorkspacePrimaryState {
   actionLabel: string;
   actionKind: "resume-workflow" | "navigate";
   targetSection: SectionId;
-  loading: boolean;
+  /** True while a background workflow, build, or deployment is in progress. */
+  running: boolean;
+  /** True only while an immediate button request is in flight (blocks double-submit). */
+  actionLoading: boolean;
   tone: "brand" | "info" | "warning" | "danger" | "success";
   statusText: string;
+  /** Actionable user-facing cause of the latest workflow/project error, if any. */
+  errorSummary: string | null;
+  /** Explicit recovery hint paired with errorSummary. */
+  errorSolution: string | null;
+  /** Specialist role where the workflow failed, when known. */
+  failedStageLabel: string | null;
   settlementPending: boolean;
   verificationPending: boolean;
   completedSteps: number;
@@ -311,13 +322,14 @@ export interface WorkspacePrimaryState {
 
 /**
  * Derives the top-of-workspace state and the single primary next action from real workflow,
- * cost settlement, and lifecycle fields. Never reports success while settlement or verification
- * is still pending.
+ * cost settlement, error, and lifecycle fields. Never reports success while settlement or
+ * verification is still pending, and keeps navigation actions clickable during background runs.
  */
 export function workspacePrimaryState(
   project: ProjectView,
   githubConnected: boolean,
   busyMessage: string | null = null,
+  currentError: string | null = null,
 ): WorkspacePrimaryState {
   const sections = workspaceSections(project, Boolean(busyMessage));
   const pipeline = sections.filter((section) => section.id !== "overview" && section.id !== "preview");
@@ -329,6 +341,20 @@ export function workspacePrimaryState(
   const teamActive = Boolean(wf && (wf.status === "queued" || wf.status === "running"));
   const wfFailed = wf?.status === "failed";
   const checkpointCount = wf ? wf.tasks.filter((task) => task.status === "succeeded").length : 0;
+  const failedTask = wf ? wf.tasks.find((task) => task.status === "failed") : undefined;
+  const failedStageLabel = failedTask
+    ? (AGENT_LABELS[failedTask.role as keyof typeof AGENT_LABELS] ?? failedTask.role)
+    : null;
+
+  const rawError = currentError ?? (wfFailed ? (wf?.error ?? failedTask?.error ?? null) : project.lastError ?? null);
+  const errorSummary = !busyMessage && !teamActive && rawError ? friendlyError(rawError) : null;
+  const errorSolution = errorSummary
+    ? wfFailed
+      ? checkpointCount > 0
+        ? `${checkpointCount.toLocaleString("fa-IR")} مرحله در Checkpoint ذخیره شده است؛ با دکمهٔ «بازیابی و ادامه از Checkpoint» بدون تکرار مراحل قبلی ادامه دهید.`
+        : "پس از بررسی علت خطا، با دکمهٔ «بازیابی و ادامه از Checkpoint» اجرا را دوباره آغاز کنید یا اتصال‌ها را بررسی نمایید."
+      : "خطا را برطرف کنید و همین مرحله را دوباره اجرا نمایید."
+    : null;
 
   const settlementPending = (project.cost?.heldCalls ?? 0) > 0;
   const verificationPending = Boolean(
@@ -343,9 +369,13 @@ export function workspacePrimaryState(
       actionLabel: "در حال اجرا…",
       actionKind: "navigate",
       targetSection: next.section,
-      loading: true,
+      running: true,
+      actionLoading: true,
       tone: "info",
       statusText: "در حال پردازش",
+      errorSummary: null,
+      errorSolution: null,
+      failedStageLabel: null,
       settlementPending,
       verificationPending,
       completedSteps,
@@ -356,18 +386,26 @@ export function workspacePrimaryState(
 
   if (teamActive && wf) {
     const runningTask = wf.tasks.find((task) => task.status === "running");
+    const runningRoleLabel = runningTask
+      ? (AGENT_LABELS[runningTask.role as keyof typeof AGENT_LABELS] ?? runningTask.role)
+      : null;
     return {
       eyebrow: "وضعیت تیم هوش مصنوعی",
       title: wf.status === "queued" ? "درخواست در صف اجراست" : "تیم هوشمند در حال کار است",
-      description: runningTask
-        ? `مرحله فعال: ${runningTask.role} — پیشرفت خودکار ذخیره می‌شود و نیازی به باز نگه داشتن صفحه نیست.`
+      description: runningRoleLabel
+        ? `مرحله فعال: ${runningRoleLabel} — پیشرفت خودکار ذخیره می‌شود و نیازی به باز نگه داشتن صفحه نیست.`
         : "کار در پس‌زمینه ادامه دارد و وضعیت به‌صورت خودکار به‌روزرسانی می‌شود.",
       actionLabel: "مشاهده مرحله فعلی",
       actionKind: "navigate",
       targetSection: next.section,
-      loading: true,
+      running: true,
+      // Keep navigation clickable while background workflow runs.
+      actionLoading: false,
       tone: "info",
       statusText: wf.status === "queued" ? "در صف" : "در حال کار",
+      errorSummary: null,
+      errorSolution: null,
+      failedStageLabel: null,
       settlementPending,
       verificationPending,
       completedSteps,
@@ -379,17 +417,20 @@ export function workspacePrimaryState(
   if (wfFailed && wf) {
     return {
       eyebrow: "نیاز به اقدام",
-      title: "اجرای تیم متوقف شد",
+      title: failedStageLabel ? `توقف در مرحلهٔ ${failedStageLabel}` : "اجرای تیم متوقف شد",
       description:
-        checkpointCount > 0
-          ? `${checkpointCount.toLocaleString("fa-IR")} مرحله در Checkpoint ذخیره شده است؛ می‌توانید بدون تکرار مراحل قبلی از همین نقطه ادامه دهید.`
-          : "خطای ثبت‌شده را بررسی کنید و اجرای تیم را از همین نقطه دوباره آغاز کنید.",
+        errorSolution ??
+        "خطای ثبت‌شده را بررسی کنید و اجرای تیم را از همین نقطه دوباره آغاز کنید.",
       actionLabel: "بازیابی و ادامه از Checkpoint",
       actionKind: "resume-workflow",
       targetSection: next.section,
-      loading: false,
+      running: false,
+      actionLoading: false,
       tone: "danger",
       statusText: "نیاز به بررسی",
+      errorSummary,
+      errorSolution,
+      failedStageLabel,
       settlementPending,
       verificationPending,
       completedSteps,
@@ -399,32 +440,41 @@ export function workspacePrimaryState(
   }
 
   const allDone = completedSteps === totalSteps && !next.running;
-  const canCelebrate = allDone && !settlementPending && !verificationPending;
+  const canCelebrate = allDone && !settlementPending && !verificationPending && !errorSummary;
 
   return {
-    eyebrow: "اقدام بعدی",
+    eyebrow: errorSummary ? "نیاز به بررسی" : "اقدام بعدی",
     title: next.title,
     description: next.description,
-    actionLabel: next.running ? "در حال پیگیری…" : allDone ? "مشاهده خروجی" : "رفتن به این مرحله",
+    actionLabel: next.running ? "مشاهده وضعیت فعلی" : allDone ? "مشاهده خروجی" : "رفتن به این مرحله",
     actionKind: "navigate",
     targetSection: next.section,
-    loading: Boolean(next.running),
-    tone: canCelebrate
-      ? "success"
-      : settlementPending || verificationPending
-        ? "warning"
-        : next.running
-          ? "info"
-          : "brand",
-    statusText: canCelebrate
-      ? "آماده و تأییدشده"
-      : settlementPending
-        ? "در انتظار تسویه مصرف"
-        : verificationPending
-          ? "در انتظار تأیید بازبینی"
+    running: Boolean(next.running),
+    // Navigation remains clickable even while a remote build/deploy is running.
+    actionLoading: false,
+    tone: errorSummary
+      ? "danger"
+      : canCelebrate
+        ? "success"
+        : settlementPending || verificationPending
+          ? "warning"
           : next.running
-            ? "در حال اجرا"
-            : `مرحله ${Math.min(completedSteps + 1, totalSteps).toLocaleString("fa-IR")} از ${totalSteps.toLocaleString("fa-IR")}`,
+            ? "info"
+            : "brand",
+    statusText: errorSummary
+      ? "خطا در آخرین عملیات"
+      : canCelebrate
+        ? "آماده و تأییدشده"
+        : settlementPending
+          ? "در انتظار تسویه مصرف"
+          : verificationPending
+            ? "در انتظار تأیید بازبینی"
+            : next.running
+              ? "در حال اجرا"
+              : `مرحله ${Math.min(completedSteps + 1, totalSteps).toLocaleString("fa-IR")} از ${totalSteps.toLocaleString("fa-IR")}`,
+    errorSummary,
+    errorSolution,
+    failedStageLabel: null,
     settlementPending,
     verificationPending,
     completedSteps,
