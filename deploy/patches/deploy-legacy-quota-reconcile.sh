@@ -199,7 +199,6 @@ echo "  DB size: ${db_bytes}B | Free($BACKUP_DIR): ${free_backup_bytes}B | Free(
 info "4) Building $TARGET_SHA in isolated staging directories (live services untouched)"
 declare -A STAGE_DIR PREDEPLOY_DIR CODE_ARCHIVE
 STAGE_CREATED=()
-SWAPPED_DIRS=()
 ROLLBACK_ARMED=0
 FRESH_BACKUP_DUMP=""
 
@@ -212,17 +211,34 @@ on_exit() {
   if [[ "$ROLLBACK_ARMED" -eq 1 ]]; then
     echo "!!! Deployment failed (exit=$rc). Rolling back to exact pre-deploy snapshot..." >&2
     systemctl stop "$SPEC_WORKER_SERVICE" "$CODE_WORKER_SERVICE" >/dev/null 2>&1 || true
-    local d failed
-    for d in "${SWAPPED_DIRS[@]}"; do
+    local d failed restore_failed=0
+    # A failed second mv leaves the live path absent. Inspect every original
+    # directory, including the one whose swap did not finish.
+    for d in "${UNIQUE_DIRS[@]}"; do
       failed="${d}.failed-${TS}"
-      if [[ -d "${PREDEPLOY_DIR[$d]}" ]]; then
-        [[ -e "$d" ]] && mv "$d" "$failed" || true
-        mv "${PREDEPLOY_DIR[$d]}" "$d"
+      [[ -d "${PREDEPLOY_DIR[$d]}" ]] || continue
+      if [[ -e "$d" ]]; then
+        if ! mv -- "$d" "$failed"; then
+          echo "!!! Could not move failed release away from $d" >&2
+          restore_failed=1
+          continue
+        fi
+      fi
+      if mv -- "${PREDEPLOY_DIR[$d]}" "$d"; then
         echo "  Restored live directory: $d (failed build moved to $failed)" >&2
+      else
+        echo "!!! Could not restore original release to $d; it remains at ${PREDEPLOY_DIR[$d]}" >&2
+        restore_failed=1
       fi
     done
-    systemctl restart "$WEB_SERVICE" >/dev/null 2>&1 || true
-    echo "!!! Code rolled back to pre-deploy snapshot and $WEB_SERVICE restarted." >&2
+    if [[ "$restore_failed" -eq 0 && -d "$WEB_DIR" ]]; then
+      systemctl restart "$WEB_SERVICE" >/dev/null 2>&1 || restore_failed=1
+    fi
+    if [[ "$restore_failed" -eq 0 ]]; then
+      echo "!!! Code rolled back to pre-deploy snapshot and $WEB_SERVICE restarted." >&2
+    else
+      echo "!!! Automatic rollback incomplete. Inspect the live and .predeploy paths before restarting services." >&2
+    fi
     echo "!!! Workers remain stopped for safety. Fresh DB backup: ${FRESH_BACKUP_DUMP:-<none>}" >&2
   fi
   local s
@@ -238,11 +254,14 @@ for d in "${UNIQUE_DIRS[@]}"; do
   stage="${d}.stage-${TS}"
   [[ ! -e "$stage" ]] || die "Staging path already exists: $stage"
   STAGE_DIR["$d"]="$stage"
-  PREDEPLOY_DIR["$d"]="${d}.predeploy-${TS}"
+  pre="${d}.predeploy-${TS}"
+  [[ ! -e "$pre" ]] || die "Pre-deploy path already exists: $pre"
+  PREDEPLOY_DIR["$d"]="$pre"
   STAGE_CREATED+=("$stage")
 
   echo "  Cloning $origin_url into $stage (reference: $d)"
-  git clone --no-checkout --reference-if-able "$d" "$origin_url" "$stage"
+  git clone --no-checkout --reference-if-able "$d" --dissociate "$origin_url" "$stage"
+  [[ ! -s "$stage/.git/objects/info/alternates" ]] || die "Staged git clone still depends on the live repository: $stage"
   git -C "$stage" fetch --prune origin
   git -C "$stage" cat-file -e "${TARGET_SHA}^{commit}" || die "Commit $TARGET_SHA not found in origin."
   git -C "$stage" checkout --detach "$TARGET_SHA"
@@ -339,7 +358,7 @@ for d in "${UNIQUE_DIRS[@]}"; do
 
   mv "$d" "$pre"
   mv "$stage" "$d"
-  SWAPPED_DIRS+=("$d")
+  git -C "$d" cat-file -e "${TARGET_SHA}^{commit}" || die "Activated repository cannot read its own commit: $d"
   echo "  Activated $d -> $TARGET_SHA (previous live snapshot at $pre)"
 done
 
@@ -473,3 +492,4 @@ done
 echo "  Fresh DB backup: $FRESH_BACKUP_DUMP"
 echo "  Resumable/recent workflow runs:"
 psql_prod -c "SELECT id, status, attempts, left(coalesce(error, ''), 120) AS error_preview, updated_at FROM workflow_runs WHERE status IN ('paused', 'failed', 'queued', 'running') ORDER BY updated_at DESC LIMIT 10;"
+
