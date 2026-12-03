@@ -37,8 +37,9 @@ hash=$(sha256sum "$migration")
 hash=${hash%% *}
 psql_probe --single-transaction \
   -c 'select pg_advisory_xact_lock(19871204)' \
-  -f "$migration" \
-  -c "insert into drizzle.__drizzle_migrations(hash,created_at) values ('$hash',1795000000010)" >/dev/null
+  -f - \
+  -c "insert into drizzle.__drizzle_migrations(hash,created_at) values ('$hash',1795000000010)" \
+  < "$migration" >/dev/null
 after=$(psql_probe -Atqc "select string_agg(hash || ':' || created_at, ',' order by id) from drizzle.__drizzle_migrations where created_at<1795000000010")
 [[ "$before" == "$after" ]] || { echo 'Historical migration ledger changed.' >&2; exit 1; }
 recorded=$(psql_probe -Atqc "select count(*) from drizzle.__drizzle_migrations where created_at=1795000000010 and hash='$hash'")
