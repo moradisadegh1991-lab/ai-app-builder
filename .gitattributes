@@ -1,1 +1,2 @@
 deploy/patches/legacy-worker-arvan-424.patch whitespace=-blank-at-eol
+deploy/patches/legacy-worker-arvan-502-audit.patch whitespace=-blank-at-eol
