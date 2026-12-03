@@ -281,6 +281,29 @@ on_exit() {
 }
 trap on_exit EXIT
 
+verify_next_build_artifacts() {
+  local root="$1"
+  local rel path build_id standalone_build_id
+  local required_files=(
+    ".next/BUILD_ID"
+    ".next/standalone/server.js"
+    ".next/standalone/.next/BUILD_ID"
+    ".next/server/app/api/health/route.js"
+    ".next/standalone/.next/server/app/api/health/route.js"
+  )
+  for rel in "${required_files[@]}"; do
+    path="${root}/${rel}"
+    [[ -f "$path" && -s "$path" ]] || die "Staged Next.js build is incomplete: missing or empty ${rel} in ${root}"
+  done
+  [[ -d "${root}/.next/standalone/.next/static" ]] || die "Staged Next.js build is incomplete: missing .next/standalone/.next/static in ${root}"
+  build_id="$(tr -d '[:space:]' < "${root}/.next/BUILD_ID")"
+  [[ -n "$build_id" ]] || die "Staged Next.js build has whitespace-only .next/BUILD_ID in ${root}"
+  standalone_build_id="$(tr -d '[:space:]' < "${root}/.next/standalone/.next/BUILD_ID")"
+  [[ "$standalone_build_id" == "$build_id" ]] \
+    || die "Staged Next.js build has mismatched BUILD_ID (${standalone_build_id:-<empty>} != ${build_id}) in ${root}"
+  echo "  Verified staged Next.js build artifacts (BUILD_ID=${build_id}, standalone server.js, /api/health route)"
+}
+
 for d in "${DEPLOY_DIRS[@]}"; do
   stage="${d}.stage-${TS}"
   [[ ! -e "$stage" ]] || die "Staging path already exists: $stage"
@@ -301,7 +324,10 @@ for d in "${DEPLOY_DIRS[@]}"; do
   (cd "$stage" && npm ci)
   if [[ "$d" == "$WEB_DIR" ]]; then
     echo "  Building Next.js self-hosted bundle in $stage"
-    (cd "$stage" && npm run build:selfhost)
+    # Detach stdin so Next.js 16.4+ never opens its interactive agentUpgrade TTY prompt
+    # during unattended deployment builds (which can SIGTERM the build child and exit 0).
+    (cd "$stage" && npm run build:selfhost </dev/null)
+    verify_next_build_artifacts "$stage"
   fi
 done
 
