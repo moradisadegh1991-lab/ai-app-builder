@@ -702,6 +702,7 @@ export const TOMAN_SHOP_KIT: StarterKitDefinition = {
     sampleContent: ["هدفون بی‌سیم نویزکنسلینگ پرو", "اسپرسوساز دستی سفری", "کوله‌پشتی ضدآب لپ‌تاپ"],
     primaryColor: "#4f46e5",
     starterKitId: "toman-shop",
+    businessModules: [],
   },
   libraries: ["lucide-react"],
   files: [

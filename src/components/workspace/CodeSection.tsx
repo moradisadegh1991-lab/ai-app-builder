@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AGENT_LABELS } from "@/lib/agents/contracts";
+import type { BusinessModuleId } from "@/lib/business-modules/catalog";
 import type { PreviewEditTarget } from "@/lib/edit-target";
 import type { ProjectView } from "@/lib/projects";
 import { Icon, type IconName } from "../ui/Icon";
+import { BusinessModulesPicker } from "./BusinessModulesPicker";
 import { DiffSummaryPanel } from "./DiffSummaryPanel";
 import { InteractiveProductPreview } from "./InteractiveProductPreview";
 import { Section } from "./parts";
@@ -103,6 +105,7 @@ export function CodeSection({
   disabled,
   onGenerate,
   onEdit,
+  onApplyModules,
   onRestoreGeneration,
   onEditRequirements,
   onContinue,
@@ -113,6 +116,7 @@ export function CodeSection({
   disabled: boolean;
   onGenerate: () => void;
   onEdit?: (instruction: string, target?: PreviewEditTarget | null) => Promise<boolean>;
+  onApplyModules?: (modules: BusinessModuleId[], applyWithAi: boolean) => Promise<boolean>;
   onRestoreGeneration?: (generationId: string) => Promise<boolean>;
   onEditRequirements?: () => void;
   onContinue?: () => void;
@@ -488,6 +492,8 @@ export function CodeSection({
               {" · "}
               {generation.model.startsWith("starter-kit:") ? (
                 <span className="font-semibold text-primary">تمپلیت آماده (ریمیکس)</span>
+              ) : generation.model.startsWith("modules:") ? (
+                <span className="font-semibold text-primary">ماژول‌های کسب‌وکار</span>
               ) : (
                 <span className="ltr">{generation.model}</span>
               )}
@@ -715,6 +721,16 @@ export function CodeSection({
             />
           )}
 
+          {/* Plug-and-Play Business Modules (1-click install / AI wire-up) */}
+          {onApplyModules && spec && (
+            <BusinessModulesPicker
+              mode="code"
+              selected={spec.businessModules ?? []}
+              disabled={disabled}
+              onApply={onApplyModules}
+            />
+          )}
+
           {/* Version History & Instant 1-Click Rollback */}
           {generations.length > 0 && (
             <details
@@ -799,6 +815,8 @@ export function CodeSection({
                           <span>·</span>
                           {item.model.startsWith("starter-kit:") ? (
                             <span className="font-semibold text-primary">تمپلیت واقعی (ریمیکس)</span>
+                          ) : item.model.startsWith("modules:") ? (
+                            <span className="font-semibold text-primary">ماژول‌های کسب‌وکار</span>
                           ) : (
                             <span className="ltr font-mono">{item.model}</span>
                           )}

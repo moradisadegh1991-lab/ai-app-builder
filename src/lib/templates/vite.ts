@@ -1,3 +1,4 @@
+import { buildSeoHeadTags } from "../business-modules";
 import { resolveDesignTokens } from "../design-presets";
 import type { AppSpec } from "../spec";
 import { PERSIAN_HELPERS_PATH, PERSIAN_HELPERS_SOURCE } from "./persian";
@@ -114,7 +115,7 @@ export default defineConfig({
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="${spec.primaryColor}" />
     <meta name="description" content="${escapeHtml(spec.summary.slice(0, 160))}" />
-    <title>${escapeHtml(spec.appName)}</title>
+${buildSeoHeadTags(spec, ctx.slug)}    <title>${escapeHtml(spec.appName)}</title>
   </head>
   <body>
     <div id="root"></div>

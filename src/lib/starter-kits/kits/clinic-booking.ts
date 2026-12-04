@@ -498,6 +498,7 @@ export const CLINIC_BOOKING_KIT: StarterKitDefinition = {
     sampleContent: ["ویزیت تخصصی پوست", "فیشیال عمقی VIP", "جرم‌گیری دندان"],
     primaryColor: "#087a63",
     starterKitId: "clinic-booking",
+    businessModules: [],
   },
   libraries: ["lucide-react"],
   files: [

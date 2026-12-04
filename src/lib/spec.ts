@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BUSINESS_MODULE_IDS, normalizeBusinessModules } from "./business-modules/ids";
 import { DEFAULT_DESIGN_STYLE, DESIGN_STYLE_IDS, isDesignStyleId } from "./design-presets";
 import { isStarterKitId, STARTER_KIT_IDS } from "./starter-kits/ids";
 
@@ -51,6 +52,12 @@ export const appSpecSchema = z.object({
       z.enum(STARTER_KIT_IDS).optional(),
     )
     .optional(),
+  businessModules: z
+    .preprocess(
+      (v) => normalizeBusinessModules(v),
+      z.array(z.enum(BUSINESS_MODULE_IDS)).max(BUSINESS_MODULE_IDS.length),
+    )
+    .default([]),
 });
 
 export type AppSpec = z.infer<typeof appSpecSchema>;

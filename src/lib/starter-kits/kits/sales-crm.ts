@@ -420,6 +420,7 @@ export const SALES_CRM_KIT: StarterKitDefinition = {
     sampleContent: ["پخش دارویی رازی", "آکادمی زبان آینده", "بازرگانی اطلس"],
     primaryColor: "#2563eb",
     starterKitId: "sales-crm",
+    businessModules: [],
   },
   libraries: ["lucide-react"],
   files: [

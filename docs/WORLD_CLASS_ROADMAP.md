@@ -6,10 +6,10 @@
 
 ## ایستگاه فعلی (Current Checkpoint)
 
-- **پیشرفت کل**: `8 / 14` بخش تکمیل و تست‌شده (`57%`)
+- **پیشرفت کل**: `9 / 14` بخش تکمیل و تست‌شده (`64%`)
 - **فاز فعال**: فاز ۲ — تمپلیت‌های واقعی و ماژول‌های پول‌ساز کسب‌وکار
-- **کار بعدی آمادهٔ اجرا**: **`P2-3`** — ماژول‌های آمادهٔ کسب‌وکار (Plug-and-Play Business Modules)
-- **آخرین کامیت تأییدشده روی `main`**: `P2-2` (ثبت‌شده در جدول پیشرفت پایین)
+- **کار بعدی آمادهٔ اجرا**: **`P2-4`** — تولید خودکار دارایی‌های برند و آیکون واقعی APK (Brand & App Assets)
+- **آخرین کامیت تأییدشده روی `main`**: `P2-3` (ثبت‌شده در جدول پیشرفت پایین)
 
 ---
 
@@ -85,12 +85,16 @@
     - موتور مقایسهٔ خط‌به‌خط و فایل‌به‌فایل بدون وابستگی خارجی (`src/lib/diff.ts`)، مسیر احراز هویت‌شده `GET /api/projects/[id]/generations/[generationId]/diff` و پنل شفاف `DiffSummaryPanel.tsx` با نمایش فایل‌های جدید/ویرایش‌شده/حذف‌شده، مقایسهٔ خط‌به‌خط Unified Diff و دکمهٔ «تغییرات» در تاریخچهٔ نسخه‌ها.
     - تست‌های کامل واحد، پیش‌نمایش، ارکستراتور و API با دیتابیس PGlite (`tests/click-to-edit-and-diff.test.ts` و `tests/generation-diff-api.test.ts` — ۷ تست جدید، کل مجموعه ۳۳۳/۳۳۳ پاس).
 
-- [ ] **P2-3 — ماژول‌های آمادهٔ کسب‌وکار (Plug-and-Play Business Modules)**
+- [x] **P2-3 — ماژول‌های آمادهٔ کسب‌وکار (Plug-and-Play Business Modules)**
   - **هدف**: افزودن ۱-کلیکی قابلیت‌های پول‌ساز به اپ/سایت تولیدشده:
-    - اطلاع‌رسانی خودکار سفارش/نوبت به ربات تلگرام یا بله.
-    - اسکلت آمادهٔ درگاه پرداخت (زرین‌پال / Stripe).
-    - ورود با شماره موبایل (OTP) و پنل مدیریت ساده (Admin CRUD).
-    - پک سئوی خودکار (Meta, OpenGraph, Structured Data).
+    - اطلاع‌رسانی خودکار سفارش/نوبت به ربات تلگرام یا بله (`src/lib/modules/telegramBale.ts` + `server/modules/telegramBale.ts`).
+    - اسکلت آمادهٔ درگاه پرداخت زرین‌پال v4 / Stripe (`src/lib/modules/paymentGateway.ts` + `server/modules/payment.ts`).
+    - ورود با شماره موبایل ایران (OTP) و پنل مدیریت آماده Admin CRUD (`src/lib/modules/otpAdmin.ts`، `src/components/modules/OtpAdminDrawer.tsx` + `server/modules/otpAdmin.ts`).
+    - پک سئوی خودکار (OpenGraph، Twitter Card، Canonical، JSON-LD در `index.html` + `public/robots.txt`، `public/sitemap.xml` و `src/lib/modules/seo.ts`).
+  - **تحویل‌دادنی‌ها**:
+    - رجیستری و موتور تولید فایل‌های ماژول در `src/lib/business-modules/`، اتصال به `AppSpec`، قالب‌های Vite/Backend (`src/lib/templates/`) و `buildSpecBlueprint` در `orchestrator.ts`.
+    - مسیر `POST /api/projects/[id]/modules` برای نصب فوری ۱-کلیکی (۰ توکن با تأیید کامپایلر و ثبت نسخه در تاریخچه) یا اتصال هوشمند به صفحات با AI + کامپوننت `BusinessModulesPicker.tsx` در هر دو مرحلهٔ نیازمندی‌ها و استودیوی کد.
+    - تست‌های کامل واحد، کامپایلر/امنیت `verifier.ts`، پیش‌نمایش زنده و API با دیتابیس PGlite (`tests/business-modules.test.ts` و `tests/business-modules-api.test.ts` — ۵ تست جدید، کل مجموعه ۳۳۸/۳۳۸ پاس).
 
 - [ ] **P2-4 — تولید خودکار دارایی‌های برند و آیکون واقعی APK (Brand & App Assets)**
   - **هدف**: تولید خودکار آیکون اپلیکیشن (Adaptive Icon)، Splash Screen و گرافیک/کاورهای SVG متناسب با رنگ و حوزهٔ برند در قالب‌های Web، Capacitor و Expo.
@@ -124,4 +128,5 @@
 | `P1-3` | 2026-12-03 | ✅ تکمیل | `d5de7dc` | `typecheck` (۰ خطا) · `npm test` (۳۱۵/۳۱۵) · `next build` موفق |
 | `P1-4` | 2026-12-04 | ✅ تکمیل | `6160a92` | `typecheck` (۰ خطا) · `npm test` (۳۱۹/۳۱۹) · `next build` موفق |
 | `P2-1` | 2026-12-04 | ✅ تکمیل | `8c7a92e` | `typecheck` (۰ خطا) · `npm test` (۳۲۶/۳۲۶) · `next build` موفق |
-| `P2-2` | 2026-12-04 | ✅ تکمیل | `feat(p2-2)` | `typecheck` (۰ خطا) · `npm test` (۳۳۳/۳۳۳) · `next build` موفق |
+| `P2-2` | 2026-12-04 | ✅ تکمیل | `2ddb6bf` | `typecheck` (۰ خطا) · `npm test` (۳۳۳/۳۳۳) · `next build` موفق |
+| `P2-3` | 2026-12-04 | ✅ تکمیل | `feat(p2-3)` | `typecheck` (۰ خطا) · `npm test` (۳۳۸/۳۳۸) · `next build` موفق |

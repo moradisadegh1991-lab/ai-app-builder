@@ -37,12 +37,13 @@ import { ResponseGate } from "./workspace/sync";
 import { useAutoFixPreference } from "./workspace/useAutoFixPreference";
 import { useProjectSync } from "./workspace/useProjectSync";
 
-type Busy = null | "spec" | "approve" | "code" | "restore" | "github" | "rebuild" | "fix" | "edit" | "cloud";
+type Busy = null | "spec" | "approve" | "code" | "modules" | "restore" | "github" | "rebuild" | "fix" | "edit" | "cloud";
 
 const BUSY_MESSAGES: Record<Exclude<Busy, null>, string> = {
   spec: "هوش مصنوعی در حال تحلیل ایده است (معمولاً کمتر از یک دقیقه)…",
   approve: "در حال ذخیره…",
   code: "موتور هوشمند در حال ساخت و اعتبارسنجی کد است (معمولاً ۳۰ تا ۹۰ ثانیه)…",
+  modules: "در حال نصب و اعتبارسنجی ماژول‌های کسب‌وکار…",
   restore: "در حال بازگردانی نسخهٔ انتخاب‌شده…",
   github: "در حال ساخت Repository و ثبت کد در GitHub…",
   rebuild: "در حال شروع Build جدید…",
@@ -485,6 +486,13 @@ export function ProjectWorkspace({
                     instruction,
                     provider,
                     ...(target ? { target } : {}),
+                  })
+                }
+                onApplyModules={(modules, applyWithAi) =>
+                  run("modules", `${base}/modules`, "POST", {
+                    modules,
+                    applyWithAi,
+                    provider,
                   })
                 }
                 onRestoreGeneration={(generationId) =>

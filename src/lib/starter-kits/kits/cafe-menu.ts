@@ -505,6 +505,7 @@ export const CAFE_MENU_KIT: StarterKitDefinition = {
     sampleContent: ["لاته کارامل نمکی", "دمی کمکس اتیوپی", "پاستا پنه آلفردو"],
     primaryColor: "#c2410c",
     starterKitId: "cafe-menu",
+    businessModules: [],
   },
   libraries: ["lucide-react"],
   files: [

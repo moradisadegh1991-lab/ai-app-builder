@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { DESIGN_STYLE_PRESETS, resolveDesignPreset, type DesignStyleId } from "@/lib/design-presets";
 import type { AppSpec } from "@/lib/spec";
 import { Icon } from "../ui/Icon";
+import { BusinessModulesPicker } from "./BusinessModulesPicker";
 import { Section } from "./parts";
 import { SitemapPreview } from "./SitemapPreview";
 
@@ -369,6 +370,14 @@ export function RequirementsSection({
             })}
           </div>
         </div>
+
+        {/* Plug-and-Play Business Modules (Stage 1 pre-selection) */}
+        <BusinessModulesPicker
+          mode="spec"
+          selected={draft.businessModules ?? []}
+          disabled={disabled}
+          onChange={(nextModules) => updateDraft((cur) => ({ ...cur, businessModules: nextModules }))}
+        />
 
         {/* Visual Sitemap / Navigation Preview */}
         <SitemapPreview

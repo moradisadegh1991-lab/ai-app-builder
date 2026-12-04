@@ -2,6 +2,7 @@ import { z } from "zod";
 import { generateStructured } from "../ai";
 import { SPEC_SYSTEM, specPrompt, codeOutputSchema, codeSystemPrompt } from "../ai/prompts";
 import { imagesOf, textFilesOf } from "../attachments";
+import { buildBusinessModulesBlueprint } from "../business-modules";
 import type { schema } from "../db";
 import { resolveDesignTokens } from "../design-presets";
 import { buildTargetElementContract } from "../edit-target";
@@ -111,6 +112,12 @@ export function buildSpecBlueprint(project: schema.Project, spec: AppSpec) {
     excerpt: file.text.slice(0, 3000),
   }));
 
+  const businessModules = buildBusinessModulesBlueprint(
+    spec.businessModules,
+    project.template,
+    spec.needsBackend,
+  );
+
   return {
     productType: project.kind === "website" ? "responsive-website" : "android-app",
     template: project.template,
@@ -165,6 +172,7 @@ export function buildSpecBlueprint(project: schema.Project, spec: AppSpec) {
     dataModel: spec.dataModel,
     needsBackend: spec.needsBackend,
     devicePermissions: spec.devicePermissions,
+    ...(businessModules ? { businessModules } : {}),
     ...(textAttachments.length ? { referenceFiles: textAttachments } : {}),
   };
 }

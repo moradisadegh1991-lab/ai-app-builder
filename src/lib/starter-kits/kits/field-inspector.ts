@@ -384,6 +384,7 @@ export const FIELD_INSPECTOR_KIT: StarterKitDefinition = {
     sampleContent: ["کنترل فشار پمپ اصلی", "بازرسی تابلو برق اضطراری", "بررسی کپسول‌های اطفای حریق"],
     primaryColor: "#087a63",
     starterKitId: "field-inspector",
+    businessModules: [],
   },
   libraries: ["lucide-react"],
   files: [

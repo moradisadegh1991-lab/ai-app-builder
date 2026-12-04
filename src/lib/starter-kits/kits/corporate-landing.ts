@@ -457,6 +457,7 @@ export const CORPORATE_LANDING_KIT: StarterKitDefinition = {
     sampleContent: ["طراحی سامانه‌های سازمانی", "زیرساخت ابری و DevOps", "ممیزی امنیت نرم‌افزار"],
     primaryColor: "#1d4ed8",
     starterKitId: "corporate-landing",
+    businessModules: [],
   },
   libraries: ["lucide-react"],
   files: [
