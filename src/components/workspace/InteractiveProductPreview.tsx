@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { parsePreviewEditTarget, type PreviewEditTarget } from "@/lib/edit-target";
 import type { ProjectView } from "@/lib/projects";
 import { Icon } from "../ui/Icon";
 
@@ -38,9 +39,15 @@ const FRAME_HEIGHT: Record<PreviewDevice, string> = {
 export function InteractiveProductPreview({
   project,
   onContinue,
+  selectedTarget,
+  onSelectTarget,
+  editDisabled = false,
 }: {
   project: ProjectView;
   onContinue?: () => void;
+  selectedTarget?: PreviewEditTarget | null;
+  onSelectTarget?: (target: PreviewEditTarget | null) => void;
+  editDisabled?: boolean;
 }) {
   const screens = project.spec?.screens ?? [];
   const generationId = project.generation?.id ?? null;
@@ -49,11 +56,24 @@ export function InteractiveProductPreview({
   const [mode, setMode] = useState<PreviewMode>(supportsLive ? "live" : "blueprint");
   const [device, setDevice] = useState<PreviewDevice>(project.kind === "app" ? "mobile" : "desktop");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [selectMode, setSelectMode] = useState(false);
 
   const [liveHtml, setLiveHtml] = useState<string | null>(null);
   const [liveLoading, setLiveLoading] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  const postSelectModeToFrame = useCallback((enabled: boolean) => {
+    try {
+      iframeRef.current?.contentWindow?.postMessage(
+        { type: "idea2app-preview-select-mode", enabled },
+        "*",
+      );
+    } catch {
+      /* Sandbox iframe may not be mounted yet. */
+    }
+  }, []);
 
   const loadLivePreview = useCallback(
     async (signal?: AbortSignal) => {
@@ -104,18 +124,47 @@ export function InteractiveProductPreview({
     return () => controller.abort();
   }, [supportsLive, generationId, loadLivePreview]);
 
-  // Listen for runtime error notifications from the sandboxed iframe
+  // Sync Click-to-Edit selection mode with the sandboxed iframe
+  useEffect(() => {
+    postSelectModeToFrame(selectMode);
+  }, [selectMode, postSelectModeToFrame]);
+
+  // Turn off select mode whenever preview reloads, switches mode, or edits become disabled
+  useEffect(() => {
+    if (editDisabled || mode !== "live") {
+      setSelectMode(false);
+    }
+  }, [editDisabled, mode, generationId]);
+
+  // Listen for runtime error & Click-to-Edit messages from the sandboxed iframe
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
+      if (iframeRef.current && event.source !== iframeRef.current.contentWindow) return;
       if (!event.data || typeof event.data !== "object") return;
-      const msg = event.data as { type?: string; message?: string };
+      const msg = event.data as { type?: string; message?: string; target?: unknown };
+      if (msg.type === "idea2app-preview-ready") {
+        postSelectModeToFrame(selectMode);
+        return;
+      }
+      if (msg.type === "idea2app-preview-select-mode-exit") {
+        setSelectMode(false);
+        return;
+      }
+      if (msg.type === "idea2app-preview-element-selected") {
+        const parsed = parsePreviewEditTarget(msg.target);
+        setSelectMode(false);
+        if (parsed) {
+          onSelectTarget?.(parsed);
+        }
+        return;
+      }
       if (msg.type === "idea2app-preview-error" && msg.message) {
         setLiveError("در اجرای زندهٔ این نسخه یک خطای زمان اجرا رخ داد؛ می‌توانید به نمای ساختار صفحات بروید یا از کادر تغییر هوشمند بخواهید آن را برطرف کند.");
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
+  }, [onSelectTarget, postSelectModeToFrame, selectMode]);
 
   if (screens.length === 0 && !supportsLive) return null;
 
@@ -188,6 +237,22 @@ export function InteractiveProductPreview({
             ))}
           </div>
 
+          {effectiveMode === "live" && onSelectTarget && liveHtml && !liveLoading && !liveError && (
+            <button
+              type="button"
+              disabled={editDisabled}
+              aria-pressed={selectMode}
+              onClick={() => setSelectMode((cur) => !cur)}
+              title="حالت انتخاب مستقیم روی پیش‌نمایش برای ویرایش دقیق همان بخش"
+              className={`btn-sm !min-h-8 !px-2.5 text-xs ${
+                selectMode ? "btn-primary shadow-xs" : "btn-secondary"
+              }`}
+            >
+              <Icon name="pencil" size={13} />
+              <span>{selectMode ? "در حال انتخاب بخش… (لغو)" : "انتخاب روی صفحه برای ویرایش"}</span>
+            </button>
+          )}
+
           {effectiveMode === "live" && (
             <button
               type="button"
@@ -195,6 +260,7 @@ export function InteractiveProductPreview({
               disabled={liveLoading}
               title="بارگذاری مجدد پیش‌نمایش زنده"
               onClick={() => {
+                setSelectMode(false);
                 setReloadNonce((n) => n + 1);
                 void loadLivePreview();
               }}
@@ -205,6 +271,49 @@ export function InteractiveProductPreview({
           )}
         </div>
       </div>
+
+      {/* Click-to-Edit active banner */}
+      {effectiveMode === "live" && selectMode && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-primary-line bg-primary-soft/80 px-4 py-2 text-xs text-primary-soft-fg"
+        >
+          <span className="flex items-center gap-2 font-semibold">
+            <Icon name="sparkles" size={14} className="shrink-0 text-primary" />
+            حالت ویرایش نقطه‌ای فعال است: روی هر عنوان، دکمه، فرم یا کارت در پیش‌نمایش زیر کلیک کنید تا دقیقاً همان بخش ویرایش شود.
+          </span>
+          <button
+            type="button"
+            onClick={() => setSelectMode(false)}
+            className="btn-ghost btn-sm !min-h-6 !px-2 text-[11px]"
+          >
+            خروج (Esc)
+          </button>
+        </div>
+      )}
+
+      {/* Selected element confirmation strip */}
+      {selectedTarget && !selectMode && onSelectTarget && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary-line/70 bg-primary-soft/45 px-4 py-2 text-xs">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="badge badge-brand !py-0 !text-[10px]">بخش انتخاب‌شده</span>
+            <span className="truncate font-bold text-fg">{selectedTarget.label}</span>
+            {selectedTarget.sectionHint && (
+              <span className="hidden truncate text-[11px] text-muted sm:inline">
+                ({selectedTarget.sectionHint})
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => onSelectTarget(null)}
+            className="btn-ghost btn-sm !min-h-6 !px-2 text-[11px]"
+          >
+            <Icon name="x" size={12} />
+            پاک کردن انتخاب
+          </button>
+        </div>
+      )}
 
       {/* Screen tabs (blueprint mode only) */}
       {effectiveMode === "blueprint" && screens.length > 0 && (
@@ -294,6 +403,7 @@ export function InteractiveProductPreview({
                 </div>
               ) : liveHtml ? (
                 <iframe
+                  ref={iframeRef}
                   key={`${generationId ?? "gen"}-${reloadNonce}`}
                   title={`پیش‌نمایش زنده ${project.spec?.appName ?? project.name}`}
                   srcDoc={liveHtml}
@@ -322,19 +432,48 @@ export function InteractiveProductPreview({
 
               {current.elements.length > 0 && (
                 <div>
-                  <div className="mb-2 text-[11px] font-bold text-muted">اجزا و کنترل‌های تعاملی این صفحه:</div>
+                  <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-bold text-muted">
+                    <span>اجزا و کنترل‌های تعاملی این صفحه:</span>
+                    {onSelectTarget && !editDisabled && (
+                      <span className="font-normal">برای ویرایش نقطه‌ای روی هر مورد کلیک کنید</span>
+                    )}
+                  </div>
                   <div className={`grid gap-2 ${device === "mobile" ? "grid-cols-1" : "sm:grid-cols-2"}`}>
-                    {current.elements.map((el, idx) => (
-                      <div
-                        key={`${el}-${idx}`}
-                        className="flex items-center gap-2 rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-fg"
-                      >
-                        <span className="grid size-5 shrink-0 place-items-center rounded-md bg-success-soft text-success-fg">
-                          <Icon name="check" size={11} strokeWidth={3} />
-                        </span>
-                        <span className="truncate">{el}</span>
-                      </div>
-                    ))}
+                    {current.elements.map((el, idx) => {
+                      const isPicked = selectedTarget?.text === el && selectedTarget?.sectionHint === current.name;
+                      return (
+                        <button
+                          key={`${el}-${idx}`}
+                          type="button"
+                          disabled={!onSelectTarget || editDisabled}
+                          onClick={() =>
+                            onSelectTarget?.({
+                              tag: "section",
+                              label: `بخش «${el}»`,
+                              text: el,
+                              selector: `screen:${current.name}`,
+                              sectionHint: current.name,
+                              classes: "",
+                            })
+                          }
+                          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-start text-xs transition ${
+                            isPicked
+                              ? "border-primary bg-primary-soft/60 text-fg ring-1 ring-primary-line"
+                              : "border-line bg-surface-2 text-fg hover:border-primary-line"
+                          } ${!onSelectTarget ? "cursor-default" : ""}`}
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span className="grid size-5 shrink-0 place-items-center rounded-md bg-success-soft text-success-fg">
+                              <Icon name="check" size={11} strokeWidth={3} />
+                            </span>
+                            <span className="truncate">{el}</span>
+                          </span>
+                          {onSelectTarget && !editDisabled && (
+                            <Icon name="pencil" size={12} className="shrink-0 text-muted" />
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}

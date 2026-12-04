@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AGENT_LABELS } from "@/lib/agents/contracts";
+import type { PreviewEditTarget } from "@/lib/edit-target";
 import type { ProjectView } from "@/lib/projects";
 import { Icon, type IconName } from "../ui/Icon";
+import { DiffSummaryPanel } from "./DiffSummaryPanel";
 import { InteractiveProductPreview } from "./InteractiveProductPreview";
 import { Section } from "./parts";
 import { estimateTokens } from "./token-estimate";
@@ -16,6 +18,13 @@ const INLINE_EDIT_CHIPS = [
   "داده‌های نمونه واقعی فارسی بیشتر اضافه کن",
   "جست‌وجو و فیلتر سریع به صفحه اصلی اضافه کن",
   "دکمه‌ها و فرم‌ها خواناتر و لمسی‌تر شوند",
+];
+
+const TARGETED_EDIT_CHIPS = [
+  "متن این بخش را حرفه‌ای‌تر و جذاب‌تر کن",
+  "رنگ و ظاهر این بخش را برجسته‌تر کن",
+  "این بخش را ساده‌تر و خلوت‌تر کن",
+  "یک دکمه یا اقدام کاربردی به این بخش اضافه کن",
 ];
 
 const TEMPLATE_LABELS: Record<string, string> = {
@@ -103,7 +112,7 @@ export function CodeSection({
   base?: string;
   disabled: boolean;
   onGenerate: () => void;
-  onEdit?: (instruction: string) => Promise<boolean>;
+  onEdit?: (instruction: string, target?: PreviewEditTarget | null) => Promise<boolean>;
   onRestoreGeneration?: (generationId: string) => Promise<boolean>;
   onEditRequirements?: () => void;
   onContinue?: () => void;
@@ -116,9 +125,25 @@ export function CodeSection({
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState(false);
   const [quickEdit, setQuickEdit] = useState("");
+  const [selectedTarget, setSelectedTarget] = useState<PreviewEditTarget | null>(null);
+  const [inspectedDiffId, setInspectedDiffId] = useState<string | null>(null);
+  const [diffDismissedForId, setDiffDismissedForId] = useState<string | null>(null);
   const [showTokenDetails, setShowTokenDetails] = useState(false);
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [restoredBanner, setRestoredBanner] = useState<string | null>(null);
+  const quickEditInputRef = useRef<HTMLInputElement | null>(null);
+
+  const activeGenerationId = project.generation?.id ?? null;
+
+  useEffect(() => {
+    setSelectedTarget(null);
+    if (activeGenerationId && generations.length > 1) {
+      setInspectedDiffId(activeGenerationId);
+      setDiffDismissedForId(null);
+    } else if (generations.length <= 1) {
+      setInspectedDiffId(null);
+    }
+  }, [activeGenerationId, generations.length]);
 
   useEffect(() => {
     setSelectedPath((current) => {
@@ -556,30 +581,81 @@ export function CodeSection({
             </div>
           )}
 
-          {/* Interactive Prototype Preview */}
-          <InteractiveProductPreview project={project} onContinue={onContinue} />
+          {/* Interactive Prototype Preview with Click-to-Edit */}
+          <InteractiveProductPreview
+            project={project}
+            onContinue={onContinue}
+            selectedTarget={selectedTarget}
+            editDisabled={disabled || !onEdit}
+            onSelectTarget={
+              onEdit
+                ? (target) => {
+                    setSelectedTarget(target);
+                    if (target) {
+                      setTimeout(() => {
+                        quickEditInputRef.current?.focus();
+                        quickEditInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                      }, 40);
+                    }
+                  }
+                : undefined
+            }
+          />
 
-          {/* Inline Plain-Language Quick Edit Bar */}
+          {/* Inline Plain-Language Quick Edit Bar (supports surgical Click-to-Edit target) */}
           {onEdit && (
             <form
-              className="rounded-2xl border border-line bg-surface-2 p-4 sm:p-5"
+              className={`rounded-2xl border p-4 transition sm:p-5 ${
+                selectedTarget
+                  ? "border-primary bg-primary-soft/30 ring-1 ring-primary-line/60"
+                  : "border-line bg-surface-2"
+              }`}
               onSubmit={async (event) => {
                 event.preventDefault();
                 if (quickEdit.trim().length < 5 || disabled) return;
-                const ok = await onEdit(quickEdit.trim());
-                if (ok) setQuickEdit("");
+                const ok = await onEdit(quickEdit.trim(), selectedTarget);
+                if (ok) {
+                  setQuickEdit("");
+                  setSelectedTarget(null);
+                }
               }}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label htmlFor="code-studio-quick-edit" className="flex items-center gap-2 text-sm font-extrabold text-fg">
-                  <Icon name="sparkles" size={16} className="text-primary" />
-                  می‌خواهید تغییری در برنامه ایجاد کنید؟ (بدون نیاز به کدنویسی)
+                  <Icon name={selectedTarget ? "pencil" : "sparkles"} size={16} className="text-primary" />
+                  {selectedTarget
+                    ? "ویرایش نقطه‌ای بخش انتخاب‌شده از پیش‌نمایش"
+                    : "می‌خواهید تغییری در برنامه ایجاد کنید؟ (بدون نیاز به کدنویسی)"}
                 </label>
-                <span className="text-[11px] text-muted">فقط فایل‌های مرتبط ویرایش و دوباره اعتبارسنجی می‌شوند</span>
+                <span className="text-[11px] text-muted">
+                  {selectedTarget
+                    ? "تغییر دقیقاً روی همین بخش اعمال می‌شود"
+                    : "فقط فایل‌های مرتبط ویرایش و دوباره اعتبارسنجی می‌شوند"}
+                </span>
               </div>
 
+              {selectedTarget && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary-line bg-surface px-3 py-2 text-xs">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="badge badge-brand !py-0 !text-[10px]">هدف انتخاب‌شده</span>
+                    <strong className="truncate text-fg">{selectedTarget.label}</strong>
+                    {selectedTarget.sectionHint && (
+                      <span className="truncate text-[11px] text-muted">در {selectedTarget.sectionHint}</span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTarget(null)}
+                    className="btn-ghost btn-sm !min-h-6 !px-2 text-[11px]"
+                  >
+                    <Icon name="x" size={12} />
+                    لغو انتخاب
+                  </button>
+                </div>
+              )}
+
               <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {INLINE_EDIT_CHIPS.map((chip) => (
+                {(selectedTarget ? TARGETED_EDIT_CHIPS : INLINE_EDIT_CHIPS).map((chip) => (
                   <button
                     key={chip}
                     type="button"
@@ -596,10 +672,15 @@ export function CodeSection({
 
               <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                 <input
+                  ref={quickEditInputRef}
                   id="code-studio-quick-edit"
                   type="text"
                   className="input flex-1 text-sm"
-                  placeholder="مثلاً: رنگ دکمه‌ها را آبی کن، یا بخش تخفیف به سبد خرید اضافه کن…"
+                  placeholder={
+                    selectedTarget
+                      ? `چه تغییری روی ${selectedTarget.label} اعمال شود؟ مثلاً: رنگش را سبز کن یا متنش را کوتاه‌تر کن…`
+                      : "مثلاً: رنگ دکمه‌ها را آبی کن، یا بخش تخفیف به سبد خرید اضافه کن…"
+                  }
                   maxLength={3000}
                   disabled={disabled}
                   value={quickEdit}
@@ -611,10 +692,27 @@ export function CodeSection({
                   disabled={disabled || quickEdit.trim().length < 5}
                 >
                   <Icon name="sparkles" size={15} />
-                  اعمال تغییر هوشمند
+                  {selectedTarget ? "اعمال ویرایش نقطه‌ای" : "اعمال تغییر هوشمند"}
                 </button>
               </div>
             </form>
+          )}
+
+          {/* Transparent File & Line Diff Summary for the latest or selected version */}
+          {inspectedDiffId && diffDismissedForId !== inspectedDiffId && (
+            <DiffSummaryPanel
+              projectId={project.id}
+              generationId={inspectedDiffId}
+              versionNumber={(() => {
+                const idx = generations.findIndex((g) => g.id === inspectedDiffId);
+                return idx >= 0 ? generations.length - idx : undefined;
+              })()}
+              onOpenFile={(filePath) => {
+                setSelectedPath(filePath);
+                setViewMode("source");
+              }}
+              onClose={() => setDiffDismissedForId(inspectedDiffId)}
+            />
           )}
 
           {/* Version History & Instant 1-Click Rollback */}
@@ -707,30 +805,48 @@ export function CodeSection({
                         </div>
                       </div>
 
-                      {!item.isCurrent && onRestoreGeneration && (
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          className="btn-secondary btn-sm shrink-0"
-                          disabled={disabled || restoringId !== null}
-                          onClick={async () => {
-                            setRestoringId(item.id);
-                            setRestoredBanner(null);
-                            try {
-                              const ok = await onRestoreGeneration(item.id);
-                              if (ok) {
-                                setRestoredBanner(
-                                  `نسخهٔ ${versionNumber.toLocaleString("fa-IR")} با موفقیت بازیابی و فعال شد.`,
-                                );
-                              }
-                            } finally {
-                              setRestoringId(null);
-                            }
+                          className={`btn-sm ${
+                            inspectedDiffId === item.id && diffDismissedForId !== item.id
+                              ? "btn-primary"
+                              : "btn-secondary"
+                          }`}
+                          onClick={() => {
+                            setInspectedDiffId(item.id);
+                            setDiffDismissedForId(null);
                           }}
                         >
-                          <Icon name="refresh" size={13} />
-                          {isRestoringThis ? "در حال بازیابی…" : "بازگشت به این نسخه"}
+                          <Icon name="git-branch" size={13} />
+                          تغییرات
                         </button>
-                      )}
+
+                        {!item.isCurrent && onRestoreGeneration && (
+                          <button
+                            type="button"
+                            className="btn-secondary btn-sm shrink-0"
+                            disabled={disabled || restoringId !== null}
+                            onClick={async () => {
+                              setRestoringId(item.id);
+                              setRestoredBanner(null);
+                              try {
+                                const ok = await onRestoreGeneration(item.id);
+                                if (ok) {
+                                  setRestoredBanner(
+                                    `نسخهٔ ${versionNumber.toLocaleString("fa-IR")} با موفقیت بازیابی و فعال شد.`,
+                                  );
+                                }
+                              } finally {
+                                setRestoringId(null);
+                              }
+                            }}
+                          >
+                            <Icon name="refresh" size={13} />
+                            {isRestoringThis ? "در حال بازیابی…" : "بازگشت به این نسخه"}
+                          </button>
+                        )}
+                      </div>
                     </li>
                   );
                 })}

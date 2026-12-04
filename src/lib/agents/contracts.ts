@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AiProviderId } from "../ai/types";
+import type { PreviewEditTarget } from "../edit-target";
 import type { GeneratedFile } from "../templates/types";
 
 export const AGENT_ROLES = ["architect", "designer", "frontend", "backend", "reviewer", "debugger"] as const;
@@ -164,6 +165,7 @@ export interface AgentTaskInput {
   provider: AiProviderId;
   feedback?: string;
   instruction?: string;
+  editTarget?: PreviewEditTarget;
   auto?: boolean;
 }
 export function ownsAgentPath(role: "frontend" | "backend" | "debugger", path: string) {

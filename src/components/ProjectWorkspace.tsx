@@ -480,10 +480,11 @@ export function ProjectWorkspace({
                 disabled={disabled}
                 providerLabel={activeProvider?.label ?? provider}
                 onGenerate={() => void run("code", `${base}/generate`, "POST", { provider })}
-                onEdit={(instruction) =>
+                onEdit={(instruction, target) =>
                   run("edit", `${base}/edit`, "POST", {
                     instruction,
                     provider,
+                    ...(target ? { target } : {}),
                   })
                 }
                 onRestoreGeneration={(generationId) =>

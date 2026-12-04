@@ -1,7 +1,8 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, lt, ne, sql } from "drizzle-orm";
 import { attachmentSummary } from "./attachments";
 import { projectCost } from "./billing/project-cost";
 import { db, schema } from "./db";
+import { computeProjectDiff, type ProjectDiffResult } from "./diff";
 import { HttpError } from "./http";
 import { getIntegration } from "./integrations/store";
 import { workflowView } from "./workflows/queue";
@@ -149,6 +150,145 @@ export async function restoreProjectGeneration(
   }
 
   return getOwnedProject(userId, project.id);
+}
+
+export interface GenerationDiffMeta {
+  id: string;
+  kind: schema.GenerationJob["kind"];
+  provider: string;
+  model: string;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface GenerationDiffResponse extends ProjectDiffResult {
+  generation: GenerationDiffMeta;
+  baseGeneration: GenerationDiffMeta | null;
+}
+
+/**
+ * Computes a transparent file- and line-level diff for a succeeded code generation
+ * against either an explicitly requested base generation or its immediate predecessor.
+ */
+export async function projectGenerationDiff(
+  userId: string,
+  projectId: string,
+  generationId: string,
+  baseGenerationId?: string | null,
+): Promise<GenerationDiffResponse> {
+  if (!/^[0-9a-f-]{36}$/i.test(generationId)) {
+    throw new HttpError(404, "نسخهٔ مورد نظر پیدا نشد.");
+  }
+  if (baseGenerationId && !/^[0-9a-f-]{36}$/i.test(baseGenerationId)) {
+    throw new HttpError(404, "نسخهٔ مبنا پیدا نشد.");
+  }
+
+  const project = await getOwnedProject(userId, projectId);
+
+  const [target] = await db()
+    .select({
+      id: schema.generationJobs.id,
+      kind: schema.generationJobs.kind,
+      provider: schema.generationJobs.provider,
+      model: schema.generationJobs.model,
+      notes: schema.generationJobs.notes,
+      status: schema.generationJobs.status,
+      files: schema.generationJobs.files,
+      createdAt: schema.generationJobs.createdAt,
+    })
+    .from(schema.generationJobs)
+    .where(
+      and(
+        eq(schema.generationJobs.id, generationId),
+        eq(schema.generationJobs.projectId, project.id),
+      ),
+    )
+    .limit(1);
+
+  if (!target || target.status !== "succeeded" || target.kind === "spec" || !target.files?.length) {
+    throw new HttpError(404, "نسخهٔ کد مورد نظر پیدا نشد یا قابل مقایسه نیست.");
+  }
+
+  let base: typeof target | null = null;
+  if (baseGenerationId) {
+    const [explicitBase] = await db()
+      .select({
+        id: schema.generationJobs.id,
+        kind: schema.generationJobs.kind,
+        provider: schema.generationJobs.provider,
+        model: schema.generationJobs.model,
+        notes: schema.generationJobs.notes,
+        status: schema.generationJobs.status,
+        files: schema.generationJobs.files,
+        createdAt: schema.generationJobs.createdAt,
+      })
+      .from(schema.generationJobs)
+      .where(
+        and(
+          eq(schema.generationJobs.id, baseGenerationId),
+          eq(schema.generationJobs.projectId, project.id),
+        ),
+      )
+      .limit(1);
+
+    if (!explicitBase || explicitBase.status !== "succeeded" || explicitBase.kind === "spec" || !explicitBase.files?.length) {
+      throw new HttpError(404, "نسخهٔ مبنا برای مقایسه پیدا نشد.");
+    }
+    base = explicitBase;
+  } else {
+    const [previous] = await db()
+      .select({
+        id: schema.generationJobs.id,
+        kind: schema.generationJobs.kind,
+        provider: schema.generationJobs.provider,
+        model: schema.generationJobs.model,
+        notes: schema.generationJobs.notes,
+        status: schema.generationJobs.status,
+        files: schema.generationJobs.files,
+        createdAt: schema.generationJobs.createdAt,
+      })
+      .from(schema.generationJobs)
+      .where(
+        and(
+          eq(schema.generationJobs.projectId, project.id),
+          eq(schema.generationJobs.status, "succeeded"),
+          ne(schema.generationJobs.kind, "spec"),
+          ne(schema.generationJobs.id, target.id),
+          lt(schema.generationJobs.createdAt, target.createdAt),
+        ),
+      )
+      .orderBy(desc(schema.generationJobs.createdAt))
+      .limit(1);
+
+    if (previous?.files?.length) {
+      base = previous;
+    }
+  }
+
+  const diff = computeProjectDiff(base?.files ?? [], target.files);
+
+  return {
+    generation: {
+      id: target.id,
+      kind: target.kind,
+      provider: target.provider,
+      model: target.model,
+      notes: target.notes,
+      createdAt: target.createdAt.toISOString(),
+    },
+    baseGeneration: base
+      ? {
+          id: base.id,
+          kind: base.kind,
+          provider: base.provider,
+          model: base.model,
+          notes: base.notes,
+          createdAt: base.createdAt.toISOString(),
+        }
+      : null,
+    summary: diff.summary,
+    files: diff.files,
+  };
 }
 
 export async function latestBuild(projectId: string) {

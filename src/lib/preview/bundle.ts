@@ -628,6 +628,208 @@ if (rootEl) {
   window.addEventListener("unhandledrejection", function(ev){
     try { window.parent.postMessage({ type: "idea2app-preview-error", message: String(ev && ev.reason || "Promise error") }, "*"); } catch (_) {}
   });
+
+  // Dormant Click-to-Edit Element Inspector (activated only on parent postMessage)
+  var selectMode = false;
+  var hoverBox = null;
+  var hoverBadge = null;
+  var lastEl = null;
+
+  var TAG_LABELS = {
+    header: "هدر بالای صفحه",
+    nav: "نوار ناوبری",
+    main: "محتوای اصلی",
+    section: "بخش صفحه",
+    article: "کارت / مطلب",
+    aside: "ستون کناری",
+    footer: "فوتر پایین صفحه",
+    form: "فرم",
+    button: "دکمه",
+    a: "لینک",
+    h1: "عنوان اصلی",
+    h2: "عنوان بخش",
+    h3: "زیرعنوان",
+    p: "متن",
+    input: "فیلد ورودی",
+    textarea: "کادر متن",
+    select: "لیست انتخاب",
+    table: "جدول",
+    ul: "فهرست",
+    li: "آیتم فهرست",
+    img: "تصویر",
+    div: "بخش"
+  };
+
+  function ensureOverlay() {
+    if (hoverBox) return;
+    hoverBox = document.createElement("div");
+    hoverBox.id = "__idea2app_hover_box__";
+    hoverBox.style.cssText = "position:fixed;z-index:2147483646;pointer-events:none;border:2px solid #4f46e5;background:rgba(79,70,229,0.10);border-radius:8px;transition:all 60ms ease;display:none;box-shadow:0 0 0 2px rgba(255,255,255,0.85);";
+    hoverBadge = document.createElement("div");
+    hoverBadge.id = "__idea2app_hover_badge__";
+    hoverBadge.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;background:#4f46e5;color:#fff;font-size:11px;font-weight:700;padding:3px 8px;border-radius:6px;white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis;direction:rtl;display:none;box-shadow:0 4px 12px rgba(0,0,0,0.18);";
+    document.documentElement.appendChild(hoverBox);
+    document.documentElement.appendChild(hoverBadge);
+  }
+
+  function hideOverlay() {
+    if (hoverBox) hoverBox.style.display = "none";
+    if (hoverBadge) hoverBadge.style.display = "none";
+    lastEl = null;
+  }
+
+  function pickTarget(raw) {
+    if (!raw || raw.nodeType !== 1) return null;
+    var root = document.getElementById("root");
+    if (!root || !root.contains(raw) || raw === root) return null;
+    var el = raw;
+    // Promote SVG internals or inline spans inside buttons/links to their clickable owner
+    while (el && el !== root) {
+      var tag = el.tagName ? el.tagName.toLowerCase() : "";
+      if (tag === "svg" || tag === "path" || tag === "circle" || tag === "rect" || tag === "line" || tag === "polyline" || tag === "polygon") {
+        el = el.parentElement;
+        continue;
+      }
+      if (tag === "span" && el.parentElement && /^(button|a|h1|h2|h3|label)$/i.test(el.parentElement.tagName)) {
+        el = el.parentElement;
+        continue;
+      }
+      break;
+    }
+    if (!el || el === root) return null;
+    return el;
+  }
+
+  function cleanText(str, max) {
+    return String(str || "").replace(/\\s+/g, " ").trim().slice(0, max);
+  }
+
+  function describeElement(el) {
+    var tag = (el.tagName || "div").toLowerCase();
+    var text = cleanText(el.innerText || el.textContent || el.getAttribute("aria-label") || el.getAttribute("placeholder") || "", 160);
+    var baseLabel = TAG_LABELS[tag] || ("بخش " + tag);
+    var shortSnippet = text.length > 36 ? text.slice(0, 36) + "…" : text;
+    var label = shortSnippet ? baseLabel + " «" + shortSnippet + "»" : baseLabel;
+
+    // Nearest semantic ancestor / heading hint
+    var sectionHint = "";
+    var cur = el.parentElement;
+    var root = document.getElementById("root");
+    while (cur && cur !== root) {
+      var cTag = (cur.tagName || "").toLowerCase();
+      if (/^(header|nav|section|article|aside|footer|form|main)$/.test(cTag)) {
+        var heading = cur.querySelector("h1,h2,h3,h4");
+        var hText = heading ? cleanText(heading.textContent, 60) : "";
+        sectionHint = hText ? (TAG_LABELS[cTag] || cTag) + ": " + hText : (TAG_LABELS[cTag] || cTag);
+        break;
+      }
+      cur = cur.parentElement;
+    }
+
+    // Compact DOM selector breadcrumb
+    var parts = [];
+    var node = el;
+    while (node && node !== root && parts.length < 4) {
+      var t = (node.tagName || "").toLowerCase();
+      if (node.id && !/^__idea2app/.test(node.id)) {
+        parts.unshift(t + "#" + node.id.slice(0, 32));
+        break;
+      }
+      var parent = node.parentElement;
+      if (parent) {
+        var siblings = Array.prototype.filter.call(parent.children, function(ch){ return ch.tagName === node.tagName; });
+        var idx = siblings.length > 1 ? ":nth-of-type(" + (siblings.indexOf(node) + 1) + ")" : "";
+        parts.unshift(t + idx);
+      } else {
+        parts.unshift(t);
+      }
+      node = parent;
+    }
+    var classes = typeof el.className === "string" ? cleanText(el.className, 160) : "";
+
+    return {
+      tag: tag,
+      label: label.slice(0, 120),
+      text: text,
+      selector: parts.join(" > ").slice(0, 180),
+      sectionHint: sectionHint.slice(0, 120),
+      classes: classes
+    };
+  }
+
+  function positionOverlay(el) {
+    ensureOverlay();
+    var r = el.getBoundingClientRect();
+    if (!r || (r.width < 2 && r.height < 2)) {
+      hideOverlay();
+      return;
+    }
+    hoverBox.style.display = "block";
+    hoverBox.style.top = Math.max(0, r.top - 2) + "px";
+    hoverBox.style.left = Math.max(0, r.left - 2) + "px";
+    hoverBox.style.width = (r.width + 4) + "px";
+    hoverBox.style.height = (r.height + 4) + "px";
+
+    var info = describeElement(el);
+    hoverBadge.textContent = info.label;
+    hoverBadge.style.display = "block";
+    var badgeTop = r.top > 30 ? r.top - 28 : Math.min(window.innerHeight - 28, r.bottom + 6);
+    var badgeLeft = Math.max(8, Math.min(window.innerWidth - 220, r.left));
+    hoverBadge.style.top = badgeTop + "px";
+    hoverBadge.style.left = badgeLeft + "px";
+  }
+
+  function setSelectMode(enabled) {
+    selectMode = Boolean(enabled);
+    document.documentElement.style.cursor = selectMode ? "crosshair" : "";
+    if (!selectMode) hideOverlay();
+  }
+
+  window.addEventListener("message", function(ev) {
+    if (!ev || !ev.data || typeof ev.data !== "object") return;
+    if (ev.data.type === "idea2app-preview-select-mode") {
+      setSelectMode(Boolean(ev.data.enabled));
+    }
+  });
+
+  document.addEventListener("mousemove", function(ev) {
+    if (!selectMode) return;
+    var el = pickTarget(ev.target);
+    if (!el) { hideOverlay(); return; }
+    if (el !== lastEl) {
+      lastEl = el;
+      positionOverlay(el);
+    }
+  }, true);
+
+  document.addEventListener("mouseleave", function() {
+    if (selectMode) hideOverlay();
+  }, true);
+
+  window.addEventListener("scroll", function() {
+    if (selectMode && lastEl) positionOverlay(lastEl);
+  }, true);
+
+  document.addEventListener("click", function(ev) {
+    if (!selectMode) return;
+    var el = pickTarget(ev.target);
+    if (!el) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    var target = describeElement(el);
+    setSelectMode(false);
+    try {
+      window.parent.postMessage({ type: "idea2app-preview-element-selected", target: target }, "*");
+    } catch (_) {}
+  }, true);
+
+  document.addEventListener("keydown", function(ev) {
+    if (!selectMode) return;
+    if (ev.key === "Escape") {
+      setSelectMode(false);
+      try { window.parent.postMessage({ type: "idea2app-preview-select-mode-exit" }, "*"); } catch (_) {}
+    }
+  }, true);
 })();
 `;
 

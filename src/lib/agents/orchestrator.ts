@@ -4,6 +4,7 @@ import { SPEC_SYSTEM, specPrompt, codeOutputSchema, codeSystemPrompt } from "../
 import { imagesOf, textFilesOf } from "../attachments";
 import type { schema } from "../db";
 import { resolveDesignTokens } from "../design-presets";
+import { buildTargetElementContract } from "../edit-target";
 import { buildSitemapGraph } from "../sitemap";
 import { appSpecSchema, type AppSpec } from "../spec";
 import { getStarterKit, type StarterKitId } from "../starter-kits";
@@ -357,6 +358,7 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
             },
           }
         : {}),
+      ...(input.editTarget ? { targetElement: buildTargetElementContract(input.editTarget) } : {}),
       instruction: input.instruction,
       readOnlyPaths,
     };
