@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DEFAULT_DESIGN_STYLE, DESIGN_STYLE_IDS, isDesignStyleId } from "./design-presets";
+import { isStarterKitId, STARTER_KIT_IDS } from "./starter-kits/ids";
 
 // The structured requirements document the AI produces from a raw idea.
 // The user reviews and approves it before any code is generated.
@@ -44,6 +45,12 @@ export const appSpecSchema = z.object({
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
     .default("#4f46e5"),
+  starterKitId: z
+    .preprocess(
+      (v) => (isStarterKitId(v) ? v : undefined),
+      z.enum(STARTER_KIT_IDS).optional(),
+    )
+    .optional(),
 });
 
 export type AppSpec = z.infer<typeof appSpecSchema>;

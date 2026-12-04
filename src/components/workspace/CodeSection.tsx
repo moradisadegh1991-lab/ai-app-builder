@@ -461,7 +461,11 @@ export function CodeSection({
           {generation?.model && (
             <>
               {" · "}
-              <span className="ltr">{generation.model}</span>
+              {generation.model.startsWith("starter-kit:") ? (
+                <span className="font-semibold text-primary">تمپلیت آماده (ریمیکس)</span>
+              ) : (
+                <span className="ltr">{generation.model}</span>
+              )}
             </>
           )}
         </>
@@ -695,7 +699,11 @@ export function CodeSection({
                         <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted">
                           <span>{item.fileCount.toLocaleString("fa-IR")} فایل</span>
                           <span>·</span>
-                          <span className="ltr font-mono">{item.model}</span>
+                          {item.model.startsWith("starter-kit:") ? (
+                            <span className="font-semibold text-primary">تمپلیت واقعی (ریمیکس)</span>
+                          ) : (
+                            <span className="ltr font-mono">{item.model}</span>
+                          )}
                         </div>
                       </div>
 

@@ -33,7 +33,7 @@ Strict Engineering Rules:
    - Implement EVERY screen, element, and feature from the approved spec following the navigation structure in blueprint.sitemap, with working state, interactive forms, filters/search, modal/drawer actions, and realistic domain-authentic starter data (no lorem ipsum, no TODOs, no dead buttons).
    - Strictly honor blueprint.designSystem.stylePreset and blueprint.designSystem.palette (surface, card, border, text, mutedText, accent, primary, and dark vs. light mode). Use bg-surface / bg-card / text-ink / text-ink-muted / border-border / bg-primary / text-primary cleanly with strong contrast, crisp hierarchy, accessible labels, and responsive mobile + desktop navigation.
    - For Persian ("fa"): full RTL layout, natural Persian copy, formatNumber / formatToman / formatJalali from "./lib/fa" (on web/capacitor), logical Tailwind spacing (ms-/me-/ps-/pe-/text-start/text-end).
-7. On edits (when existingFiles are provided), return ONLY the changed or newly added files with their complete updated content, preserving all working features.`,
+7. On edits or REMIX MODE (when existingFiles or remix are provided), adapt and personalize the proven existing codebase rather than rebuilding from scratch: return ONLY the changed or newly added files with their complete updated content, preserving all working features and clean TypeScript structure.`,
 
   backend: `${COMMON}
 You are the Lead Backend Engineer. Build the COMPLETE, secure, compiling Hono + PostgreSQL backend directly from the approved requirements and architecture contract.

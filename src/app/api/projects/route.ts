@@ -8,6 +8,12 @@ import { activePlan } from "@/lib/billing/subscription";
 import { HttpError, handleRoute, readJson } from "@/lib/http";
 import { enforce } from "@/lib/rate-limit";
 import { requireApiUser } from "@/lib/session";
+import {
+  buildStarterKitSpec,
+  getStarterKit,
+  renderStarterKitProject,
+  STARTER_KIT_IDS,
+} from "@/lib/starter-kits";
 import { slugify } from "@/lib/templates";
 
 const createSchema = z
@@ -23,6 +29,7 @@ const createSchema = z
     vpsProvider: z.enum(["own", "oracle", "gcp", "aws"]).optional(),
     aiProvider: z.enum(AI_PROVIDERS),
     name: z.string().trim().max(60).optional(),
+    starterKitId: z.enum(STARTER_KIT_IDS).optional(),
   })
   .superRefine((value, ctx) => {
     const online = value.kind === "website" || value.needsCloud;
@@ -77,9 +84,97 @@ export async function POST(request: Request) {
         );
       }
     }
-    const name = body.name || (body.kind === "website" ? "سایت جدید" : "اپ جدید");
+    const starterKit = body.starterKitId ? getStarterKit(body.starterKitId) : null;
+    const name = body.name || starterKit?.spec.appName || (body.kind === "website" ? "سایت جدید" : "اپ جدید");
+    const effectiveTemplate = body.kind === "website" ? "web" : body.template;
     // Persian names slugify to nothing, so fall back to a short random suffix.
-    const slug = `${slugify(body.name ?? "", "app")}-${Math.random().toString(36).slice(2, 7)}`;
+    const slug = `${slugify(body.name ?? starterKit?.id ?? "", "app")}-${Math.random().toString(36).slice(2, 7)}`;
+
+    if (starterKit) {
+      const spec = buildStarterKitSpec(starterKit, {
+        appName: body.name,
+        customIdea: body.idea,
+        needsBackend: body.kind === "app" ? body.needsCloud : false,
+      });
+
+      // For web & capacitor, immediately render + compiler-verify the real Starter Kit so
+      // the user lands directly on a working Live Preview in ~1 second (0 AI tokens),
+      // ready for instant 1-click AI Remix customization.
+      if (effectiveTemplate !== "expo") {
+        const verified = renderStarterKitProject(starterKit, {
+          slug,
+          template: effectiveTemplate,
+          spec,
+        });
+        if (verified.verification.status === "passed" && verified.rendered) {
+          const [project] = await db()
+            .insert(schema.projects)
+            .values({
+              userId: user.id,
+              name: spec.appName,
+              slug,
+              idea: body.idea,
+              attachments: body.attachments.length ? body.attachments : null,
+              kind: body.kind,
+              template: effectiveTemplate,
+              needsCloud: body.kind === "website" || body.needsCloud,
+              hosting: body.hosting,
+              vpsProvider: body.hosting === "vps" ? body.vpsProvider : null,
+              aiProvider: body.aiProvider,
+              status: "generated",
+              spec,
+              specApprovedAt: new Date(),
+            })
+            .returning({ id: schema.projects.id });
+
+          const [job] = await db()
+            .insert(schema.generationJobs)
+            .values({
+              projectId: project!.id,
+              kind: "code",
+              provider: "starter-kit",
+              model: `starter-kit:${starterKit.id}`,
+              status: "succeeded",
+              files: verified.rendered.files,
+              aiFiles: verified.aiFiles,
+              libraries: verified.libraries,
+              warnings: verified.rendered.warnings,
+              notes: `ساخت فوری از تمپلیت واقعی و تست‌شدهٔ «${starterKit.title}» — آمادهٔ پیش‌نمایش زنده و شخصی‌سازی هوشمند (Remix).`,
+              finishedAt: new Date(),
+            })
+            .returning({ id: schema.generationJobs.id });
+
+          await db()
+            .update(schema.projects)
+            .set({ currentGenerationId: job!.id })
+            .where(eq(schema.projects.id, project!.id));
+
+          return NextResponse.json({ id: project!.id, remixed: true }, { status: 201 });
+        }
+      }
+
+      // Fallback (e.g. Expo native target): seed the structured spec so AI can generate directly from it.
+      const [project] = await db()
+        .insert(schema.projects)
+        .values({
+          userId: user.id,
+          name: spec.appName,
+          slug,
+          idea: body.idea,
+          attachments: body.attachments.length ? body.attachments : null,
+          kind: body.kind,
+          template: effectiveTemplate,
+          needsCloud: body.kind === "website" || body.needsCloud,
+          hosting: body.hosting,
+          vpsProvider: body.hosting === "vps" ? body.vpsProvider : null,
+          aiProvider: body.aiProvider,
+          status: "spec_ready",
+          spec,
+        })
+        .returning({ id: schema.projects.id });
+      return NextResponse.json({ id: project!.id, remixed: false }, { status: 201 });
+    }
+
     const [project] = await db()
       .insert(schema.projects)
       .values({
@@ -89,7 +184,7 @@ export async function POST(request: Request) {
         idea: body.idea,
         attachments: body.attachments.length ? body.attachments : null,
         kind: body.kind,
-        template: body.kind === "website" ? "web" : body.template,
+        template: effectiveTemplate,
         needsCloud: body.kind === "website" || body.needsCloud,
         hosting: body.hosting,
         vpsProvider: body.hosting === "vps" ? body.vpsProvider : null,

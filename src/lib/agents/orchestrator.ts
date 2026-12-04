@@ -6,6 +6,7 @@ import type { schema } from "../db";
 import { resolveDesignTokens } from "../design-presets";
 import { buildSitemapGraph } from "../sitemap";
 import { appSpecSchema, type AppSpec } from "../spec";
+import { getStarterKit, type StarterKitId } from "../starter-kits";
 import { templateLockedPaths } from "../templates";
 import { ALLOWED_LIBRARIES } from "../templates/libraries";
 import type { GeneratedFile } from "../templates/types";
@@ -54,6 +55,46 @@ export interface AgentResult {
 }
 
 export const MAX_REPAIR_ROUNDS = 2;
+
+export interface RemixBaseContext {
+  starterKitId: StarterKitId;
+  starterKitTitle: string;
+  aiFiles: GeneratedFile[];
+  libraries: string[];
+  seededFromKit: boolean;
+}
+
+/**
+ * Resolves Remix Mode when a project originates from a verified Real Starter Kit.
+ * If no existing files were provided (e.g. a fresh "code" run after editing Stage 1 spec),
+ * seeds the kit's verified files as the base so the Frontend specialist only personalizes
+ * and adapts the kit instead of regenerating boilerplate from scratch.
+ */
+export function resolveRemixBase(
+  template: schema.AppTemplate,
+  spec: AppSpec,
+  existing?: { aiFiles: GeneratedFile[]; libraries: string[] },
+): RemixBaseContext | null {
+  if (!spec.starterKitId || template === "expo") return null;
+  const kit = getStarterKit(spec.starterKitId);
+  if (!kit) return null;
+
+  const hasExisting = Boolean(existing?.aiFiles?.length);
+  const aiFiles = hasExisting
+    ? existing!.aiFiles
+    : kit.files.map((file) => ({ path: file.path, content: file.content }));
+  const libraries = [
+    ...new Set([...(existing?.libraries ?? []), ...kit.libraries]),
+  ].filter((name) => Object.hasOwn(ALLOWED_LIBRARIES[template], name));
+
+  return {
+    starterKitId: kit.id,
+    starterKitTitle: kit.title,
+    aiFiles,
+    libraries,
+    seededFromKit: !hasExisting,
+  };
+}
 
 /**
  * Builds a deterministic, zero-token design & engineering blueprint directly from
@@ -212,8 +253,9 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
   const blueprint = buildSpecBlueprint(project, spec);
   const codingRules = codeSystemPrompt(project.template, spec.needsBackend);
 
-  let aiFiles = ctx.existing?.aiFiles ?? [];
-  let libraries = (ctx.existing?.libraries ?? []).filter((name) =>
+  const remixBase = resolveRemixBase(project.template, spec, ctx.existing);
+  let aiFiles = remixBase ? remixBase.aiFiles : (ctx.existing?.aiFiles ?? []);
+  let libraries = (remixBase ? remixBase.libraries : (ctx.existing?.libraries ?? [])).filter((name) =>
     Object.hasOwn(ALLOWED_LIBRARIES[project.template], name),
   );
   let model = "";
@@ -305,6 +347,16 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
       spec,
       blueprint,
       ...(architectureData ? { architecture: architectureData } : {}),
+      ...(remixBase
+        ? {
+            remix: {
+              starterKitId: remixBase.starterKitId,
+              starterKitTitle: remixBase.starterKitTitle,
+              strategy:
+                "REMIX MODE: A verified, compiling starter kit is provided in existingFiles. Personalize branding, copy, sample data, designStyle tokens, primaryColor, screens, and requested features directly on top of these files instead of rewriting from scratch. Return ONLY the modified or newly added files with their full updated content.",
+            },
+          }
+        : {}),
       instruction: input.instruction,
       readOnlyPaths,
     };

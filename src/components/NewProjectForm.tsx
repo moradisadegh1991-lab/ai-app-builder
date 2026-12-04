@@ -11,6 +11,9 @@ import { AttachmentPicker } from "./AttachmentPicker";
 import { Icon, type IconName } from "./ui/Icon";
 import { COMMERCIAL_BLUEPRINTS, type CommercialBlueprint } from "@/lib/blueprints";
 import { IDEA_DRAFT_KEY, IDEA_DRAFT_PRODUCT_KEY, type ProductTypeChoice } from "@/lib/idea-draft";
+import type { StarterKitId } from "@/lib/starter-kits/catalog";
+import type { StarterKitMeta } from "@/lib/starter-kits/types";
+import { StarterKitGallery } from "./StarterKitGallery";
 
 type Kind = "app" | "website";
 type Hosting = "vps" | "vercel";
@@ -184,6 +187,7 @@ export function NewProjectForm() {
   const [vpsProvider, setVpsProvider] = useState<VpsProvider | null>(null);
 
   const [idea, setIdea] = useState("");
+  const [starterKitId, setStarterKitId] = useState<StarterKitId | null>(null);
   const [previousIdea, setPreviousIdea] = useState<string | null>(null);
   const [expandedBrief, setExpandedBrief] = useState<ExpandedBrief | null>(null);
   const [expandBusy, setExpandBusy] = useState(false);
@@ -376,6 +380,7 @@ export function NewProjectForm() {
   }
 
   function selectProductType(next: ProductTypeChoice) {
+    setStarterKitId(null);
     setProductType(next);
     setError(null);
     if (next === "app") {
@@ -388,6 +393,7 @@ export function NewProjectForm() {
   function applyBlueprint(blueprint: CommercialBlueprint) {
     const nextType: ProductTypeChoice =
       blueprint.kind === "app" ? "app" : blueprint.needsCloud ? "webapp" : "website";
+    setStarterKitId(null);
     setProductType(nextType);
     setKind(blueprint.kind);
     if (blueprint.kind === "website") {
@@ -398,6 +404,25 @@ export function NewProjectForm() {
       if (mode === "simple") setHosting(blueprint.needsCloud ? "vercel" : null);
     }
     setIdea(blueprint.idea);
+    setError(null);
+  }
+
+  function applyStarterKit(kit: StarterKitMeta) {
+    setStarterKitId(kit.id);
+    const nextType: ProductTypeChoice =
+      kit.kind === "app" ? "app" : kit.category === "business" ? "webapp" : "website";
+    setProductType(nextType);
+    setKind(kit.kind);
+    if (kit.kind === "website") {
+      setNeedsCloud(true);
+      setHosting("vercel");
+    } else {
+      setNeedsCloud(kit.needsCloud);
+      setHosting(kit.needsCloud ? "vercel" : null);
+      setTemplate("capacitor");
+    }
+    setVpsProvider(null);
+    setIdea(kit.idea);
     setError(null);
   }
 
@@ -443,6 +468,7 @@ export function NewProjectForm() {
   const isLastStep = mode === "simple" || currentStep === "details";
 
   function selectKind(value: Kind) {
+    setStarterKitId(null);
     setKind(value);
     setError(null);
     if (mode === "simple") {
@@ -532,7 +558,7 @@ export function NewProjectForm() {
     setError(null);
 
     try {
-      const { id } = await api<{ id: string }>("/api/projects", {
+      const { id, remixed } = await api<{ id: string; remixed?: boolean }>("/api/projects", {
         method: "POST",
         body: JSON.stringify({
           idea: enrichedIdea,
@@ -545,6 +571,7 @@ export function NewProjectForm() {
           vpsProvider:
             effectiveHosting === "vps" || effectiveHosting === "free-vps" ? vpsProvider : undefined,
           aiProvider,
+          starterKitId: starterKitId ?? undefined,
         }),
       });
 
@@ -554,7 +581,7 @@ export function NewProjectForm() {
       } catch {
         /* Optional browser draft. */
       }
-      router.push(`/projects/${id}`);
+      router.push(remixed ? `/projects/${id}#code` : `/projects/${id}`);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -920,16 +947,24 @@ export function NewProjectForm() {
 
           <Question
             number={2}
-            title="ایده‌تان را به زبان ساده توضیح دهید"
-            description="می‌توانید یکی از الگوهای آمادهٔ زیر را انتخاب کنید و مطابق سلیقهٔ خود تغییر دهید، یا ایدهٔ خودتان را از صفر بنویسید."
+            title="با یک تمپلیت واقعی شروع کنید یا ایده‌تان را از صفر بنویسید"
+            description="می‌توانید یکی از تمپلیت‌های کد واقعیِ زیر را با ۱ کلیک ریمیکس کنید (تحویل فوری و کیفیت تضمینی)، یا ایدهٔ اختصاصی خودتان را بنویسید."
           >
-            <div>
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-muted">الگوهای آماده برای شروع سریع (با یک کلیک):</span>
-              </div>
-              <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+            <StarterKitGallery
+              selectedId={starterKitId}
+              disabled={busy}
+              onSelect={applyStarterKit}
+              onClear={() => setStarterKitId(null)}
+            />
+
+            <details className="rounded-xl border border-line bg-surface px-3.5 py-2.5">
+              <summary className="flex cursor-pointer items-center justify-between gap-2 text-xs font-semibold text-muted hover:text-fg">
+                <span>ایده‌های پیشنهادی بیشتر برای شروع از صفر (الگوهای متنی)</span>
+                <Icon name="chevron-down" size={14} />
+              </summary>
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
                 {STARTER_BLUEPRINTS.map((bp) => {
-                  const active = idea.trim() === bp.idea.trim();
+                  const active = !starterKitId && idea.trim() === bp.idea.trim();
                   return (
                     <button
                       key={bp.id}
@@ -957,7 +992,7 @@ export function NewProjectForm() {
                   );
                 })}
               </div>
-            </div>
+            </details>
 
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -1387,7 +1422,11 @@ export function NewProjectForm() {
             }
             className="min-h-11 justify-center text-sm font-bold"
           >
-            {busy ? "در حال ساخت پروژه…" : "ساخت پروژه و شروع کار تیم هوشمند"}
+            {busy
+              ? "در حال آماده‌سازی پروژه…"
+              : starterKitId
+                ? "ریمیکس فوری تمپلیت و مشاهدهٔ پیش‌نمایش زنده"
+                : "ساخت پروژه و شروع کار تیم هوشمند"}
           </Button>
         ) : (
           <Button

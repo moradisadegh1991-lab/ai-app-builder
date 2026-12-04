@@ -10,7 +10,8 @@ vi.mock("@/lib/ai", () => ({
   generateStructured: mocks.generate,
 }));
 
-import { POST, expandedIdeaSchema } from "../src/app/api/ai/expand-idea/route";
+import { POST } from "../src/app/api/ai/expand-idea/route";
+import { expandedIdeaSchema } from "../src/lib/expand-idea";
 
 const makeRequest = (body: unknown) =>
   new Request("http://localhost/api/ai/expand-idea", {
