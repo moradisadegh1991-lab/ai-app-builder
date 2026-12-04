@@ -53,6 +53,7 @@ Respond with ONE JSON object only, matching exactly this TypeScript type:
   "backendReason": string,
   "devicePermissions": string[],   // Android permission constants such as "CAMERA"; empty if none
   "designNotes": string,
+  "designStyle": "minimal-clean" | "modern-vibrant" | "corporate-formal" | "luxury-dark-gold" | "warm-friendly", // pick the visual preset that best fits the brand mood
   "valueProposition": string,      // 1-2 sentences explaining the main business/user value
   "userFlows": string[],           // 3-6 concise step-by-step user journeys (e.g. "انتخاب خدمت ← انتخاب زمان شمسی ← ثبت سفارش")
   "sampleContent": string[],       // 3-6 domain-authentic starter examples (products, services, records) so the app never starts empty
@@ -110,21 +111,21 @@ function attachmentsPrompt(attachments?: Attachment[] | null): string {
 // ---------------------------------------------------------------- code
 
 const WEB_RULES = `Stack: a responsive WEBSITE with React 19 + TypeScript + Vite + Tailwind CSS v4.
-Template files that ALREADY EXIST (do not output them): package.json, vite.config.ts, index.html, src/main.tsx (renders <App /> from "./App"), src/index.css (imports Tailwind; theme color available as bg-primary / text-primary), src/lib/storage.ts (exports loadJSON<T>(key, fallback) and saveJSON(key, value) over localStorage), src/lib/api.ts (exports apiFetch<T>(path, init) that calls the site's own /api). src/lib/fa.ts (Persian helpers: toFaDigits, toEnDigits, formatNumber, formatToman, formatJalali(date, "short"|"long"|"full"|"dateTime"), gregorianToJalali, jalaliToGregorian, jalaliMonthLength, JALALI_MONTHS, WEEKDAYS_FA).
+Template files that ALREADY EXIST (do not output them): package.json, vite.config.ts, index.html, src/main.tsx (renders <App /> from "./App"), src/index.css (imports Tailwind; theme tokens available as bg-primary/text-primary, bg-surface, bg-surface-muted, bg-card, border-border, text-ink, text-ink-muted, bg-accent), src/lib/storage.ts (exports loadJSON<T>(key, fallback) and saveJSON(key, value) over localStorage), src/lib/api.ts (exports apiFetch<T>(path, init) that calls the site's own /api). src/lib/fa.ts (Persian helpers: toFaDigits, toEnDigits, formatNumber, formatToman, formatJalali(date, "short"|"long"|"full"|"dateTime"), gregorianToJalali, jalaliToGregorian, jalaliMonthLength, JALALI_MONTHS, WEEKDAYS_FA).
 You MUST output src/App.tsx with a default export. Put other code under src/ (e.g. src/components/, src/pages/, src/types.ts). Static assets (SVG only) may go in public/.
 Design a polished, modern, responsive layout (header/nav, hero or main content, footer) that works on phones and desktops. Use semantic HTML and good accessibility.
 If you use react-router-dom, use HashRouter.
 Use only relative imports (no "@/" alias).`;
 
 const CAPACITOR_RULES = `Stack: React 19 + TypeScript + Vite + Tailwind CSS v4, packaged as an Android app with Capacitor 8.
-Template files that ALREADY EXIST (do not output them): package.json, vite.config.ts, index.html, src/main.tsx (renders <App /> from "./App"), src/index.css (imports Tailwind; theme color available as bg-primary / text-primary), src/lib/storage.ts (exports loadJSON<T>(key, fallback) and saveJSON(key, value) over localStorage), src/lib/api.ts (exports API_URL and apiFetch<T>(path, init)). src/lib/fa.ts (Persian helpers: toFaDigits, toEnDigits, formatNumber, formatToman, formatJalali(date, "short"|"long"|"full"|"dateTime"), gregorianToJalali, jalaliToGregorian, jalaliMonthLength, JALALI_MONTHS, WEEKDAYS_FA).
+Template files that ALREADY EXIST (do not output them): package.json, vite.config.ts, index.html, src/main.tsx (renders <App /> from "./App"), src/index.css (imports Tailwind; theme tokens available as bg-primary/text-primary, bg-surface, bg-surface-muted, bg-card, border-border, text-ink, text-ink-muted, bg-accent), src/lib/storage.ts (exports loadJSON<T>(key, fallback) and saveJSON(key, value) over localStorage), src/lib/api.ts (exports API_URL and apiFetch<T>(path, init)). src/lib/fa.ts (Persian helpers: toFaDigits, toEnDigits, formatNumber, formatToman, formatJalali(date, "short"|"long"|"full"|"dateTime"), gregorianToJalali, jalaliToGregorian, jalaliMonthLength, JALALI_MONTHS, WEEKDAYS_FA).
 You MUST output src/App.tsx with a default export. Put other code under src/ (e.g. src/components/, src/screens/, src/types.ts).
 Use Tailwind utility classes for styling. Mobile-first layout, touch-friendly (min 44px targets), bottom tab bar or simple in-app navigation.
 If you use react-router-dom you MUST use HashRouter.
 Use only relative imports (no "@/" alias).`;
 
 const EXPO_RULES = `Stack: React Native 0.88 with Expo SDK 58 and TypeScript.
-Template files that ALREADY EXIST (do not output them): package.json, app.json, index.ts (registers App from "./App"), src/lib/api.ts (exports API_URL and apiFetch<T>(path, init)), src/theme.ts (exports theme = { primary, rtl }).
+Template files that ALREADY EXIST (do not output them): package.json, app.json, index.ts (registers App from "./App"), src/lib/api.ts (exports API_URL and apiFetch<T>(path, init)), src/theme.ts (exports theme = { primary, rtl, stylePreset, mode, palette }).
 You MUST output App.tsx at the repository root with a default export. Put other code under src/.
 Use React Native core components and StyleSheet only (no web elements, no CSS files). Use expo-status-bar's <StatusBar />.
 Implement navigation with simple component state (tabs/screens) — no navigation libraries.

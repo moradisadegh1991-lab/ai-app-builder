@@ -30,8 +30,8 @@ Strict Engineering Rules:
 4. NEVER import any npm package outside the template stack unless it is in the allowed library list AND included in "libraries".
 5. When backend is enabled, call the exact endpoints and camelCase fields from architecture.api using apiFetch("/api/...") and handle offline/demo fallback gracefully when API_AVAILABLE is false.
 6. Design Excellence:
-   - Implement EVERY screen, element, and feature from the approved spec with working state, interactive forms, filters/search, modal/drawer actions, and realistic domain-authentic starter data (no lorem ipsum, no TODOs, no dead buttons).
-   - Use the approved primaryColor cleanly (via bg-primary / text-primary or subtle tints), generous whitespace, crisp visual hierarchy, accessible labels, and responsive mobile + desktop navigation (bottom tab bar or responsive header).
+   - Implement EVERY screen, element, and feature from the approved spec following the navigation structure in blueprint.sitemap, with working state, interactive forms, filters/search, modal/drawer actions, and realistic domain-authentic starter data (no lorem ipsum, no TODOs, no dead buttons).
+   - Strictly honor blueprint.designSystem.stylePreset and blueprint.designSystem.palette (surface, card, border, text, mutedText, accent, primary, and dark vs. light mode). Use bg-surface / bg-card / text-ink / text-ink-muted / border-border / bg-primary / text-primary cleanly with strong contrast, crisp hierarchy, accessible labels, and responsive mobile + desktop navigation.
    - For Persian ("fa"): full RTL layout, natural Persian copy, formatNumber / formatToman / formatJalali from "./lib/fa" (on web/capacitor), logical Tailwind spacing (ms-/me-/ps-/pe-/text-start/text-end).
 7. On edits (when existingFiles are provided), return ONLY the changed or newly added files with their complete updated content, preserving all working features.`,
 

@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { DESIGN_STYLE_PRESETS, resolveDesignPreset, type DesignStyleId } from "@/lib/design-presets";
 import type { AppSpec } from "@/lib/spec";
 import { Icon } from "../ui/Icon";
 import { Section } from "./parts";
+import { SitemapPreview } from "./SitemapPreview";
 
 const COLOR_SWATCHES = [
   { hex: "#087a63", label: "سبز زمردی" },
@@ -11,8 +13,8 @@ const COLOR_SWATCHES = [
   { hex: "#4f46e5", label: "نیلی مدرن" },
   { hex: "#7c3aed", label: "بنفش خلاق" },
   { hex: "#e11d48", label: "سرخ یاقوتی" },
-  { hex: "#d97706", label: "کهربایی گرم" },
-  { hex: "#0f766e", label: "فیروزه‌ای تیره" },
+  { hex: "#d4a017", label: "طلایی لوکس" },
+  { hex: "#c2410c", label: "تراکوتا گرم" },
   { hex: "#1e293b", label: "سرمه‌ای رسمی" },
 ];
 
@@ -26,12 +28,14 @@ const QUICK_FEEDBACK_CHIPS = [
 /** Requirements produced by the AI: review, customize visually without code, revise with AI feedback, or approve. */
 export function RequirementsSection({
   spec,
+  productKind = "website",
   approved,
   disabled,
   onGenerate,
   onApprove,
 }: {
   spec: AppSpec | null;
+  productKind?: "app" | "website";
   approved: boolean;
   disabled: boolean;
   onGenerate: (feedback?: string) => void;
@@ -117,6 +121,26 @@ export function RequirementsSection({
     if (draft!.screens.length <= 1) return;
     updateDraft((cur) => ({ ...cur, screens: cur.screens.filter((_, i) => i !== index) }));
   }
+
+  function makeScreenEntry(index: number) {
+    if (index <= 0 || index >= draft!.screens.length) return;
+    updateDraft((cur) => {
+      const target = cur.screens[index]!;
+      const rest = cur.screens.filter((_, i) => i !== index);
+      return { ...cur, screens: [target, ...rest] };
+    });
+  }
+
+  function selectDesignPreset(presetId: DesignStyleId) {
+    const preset = resolveDesignPreset(presetId);
+    updateDraft((cur) => ({
+      ...cur,
+      designStyle: preset.id,
+      primaryColor: preset.recommendedPrimary,
+    }));
+  }
+
+  const activePreset = resolveDesignPreset(draft.designStyle);
 
   function approve() {
     let edited: AppSpec | undefined;
@@ -226,9 +250,103 @@ export function RequirementsSection({
             </div>
           </div>
 
+          {/* Design Style Presets */}
+          <div className="flex flex-col gap-3 border-t border-line pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="flex items-center gap-1.5 text-xs font-bold text-fg sm:text-sm">
+                  <Icon name="sparkles" size={14} className="text-primary" />
+                  انتخاب سبک بصری و حال‌وهوای طراحی
+                </h4>
+                <p className="mt-0.5 text-[11px] text-muted">
+                  با انتخاب هر سبک، پالت رنگ، پس‌زمینه، انحنای کارت‌ها و حس‌وحال کد تولیدی به‌طور مستقیم تنظیم می‌شود.
+                </p>
+              </div>
+              <span className="badge">
+                سبک فعال: {activePreset.label} ({activePreset.palette.mode === "dark" ? "تیره" : "روشن"})
+              </span>
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+              {DESIGN_STYLE_PRESETS.map((preset) => {
+                const selected = activePreset.id === preset.id;
+                const previewPrimary = selected ? draft.primaryColor : preset.recommendedPrimary;
+                const isDark = preset.palette.mode === "dark";
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    disabled={disabled}
+                    aria-pressed={selected}
+                    onClick={() => selectDesignPreset(preset.id)}
+                    className={`flex flex-col gap-2 rounded-xl border p-2.5 text-start transition ${
+                      selected
+                        ? "border-primary bg-primary-soft/40 ring-2 ring-primary-line"
+                        : "border-line bg-surface hover:border-line-strong"
+                    }`}
+                  >
+                    {/* Mini live visual swatch card */}
+                    <div
+                      className="flex h-14 flex-col justify-between overflow-hidden border p-2"
+                      style={{
+                        backgroundColor: preset.palette.surface,
+                        borderColor: preset.palette.border,
+                        borderRadius: `${Math.min(preset.tokens.cardRadiusPx, 12)}px`,
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span
+                          className="h-1.5 w-10 rounded-full"
+                          style={{ backgroundColor: preset.palette.text, opacity: 0.8 }}
+                        />
+                        <span
+                          className="size-2.5 rounded-full"
+                          style={{ backgroundColor: previewPrimary }}
+                        />
+                      </div>
+                      <div
+                        className="flex items-center justify-between gap-1.5 border px-1.5 py-1"
+                        style={{
+                          backgroundColor: preset.palette.card,
+                          borderColor: preset.palette.border,
+                          borderRadius: `${Math.max(4, Math.min(preset.tokens.cardRadiusPx - 4, 8))}px`,
+                        }}
+                      >
+                        <span
+                          className="h-1.5 w-12 rounded-full"
+                          style={{ backgroundColor: preset.palette.mutedText, opacity: 0.6 }}
+                        />
+                        <span
+                          className="h-2.5 w-6 rounded-full"
+                          style={{ backgroundColor: previewPrimary }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-bold text-fg">{preset.label}</span>
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                          selected
+                            ? "bg-primary text-white"
+                            : isDark
+                              ? "bg-fg/10 text-fg-2"
+                              : "bg-surface-2 text-muted"
+                        }`}
+                      >
+                        {selected ? "انتخاب‌شده" : isDark ? "تیره" : "روشن"}
+                      </span>
+                    </div>
+                    <p className="line-clamp-2 text-[11px] leading-5 text-muted">{preset.tagline}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Brand Color Swatches — always one click away for non-technical users */}
           <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-            <span className="text-xs font-semibold text-muted">رنگ اصلی ظاهر برنامه:</span>
+            <span className="text-xs font-semibold text-muted">رنگ اصلی برند (قابل شخصی‌سازی روی هر سبک):</span>
             {COLOR_SWATCHES.map((swatch) => {
               const selected = draft.primaryColor.toLowerCase() === swatch.hex.toLowerCase();
               return (
@@ -251,6 +369,14 @@ export function RequirementsSection({
             })}
           </div>
         </div>
+
+        {/* Visual Sitemap / Navigation Preview */}
+        <SitemapPreview
+          spec={draft}
+          productKind={productKind}
+          disabled={disabled}
+          onMakeEntry={makeScreenEntry}
+        />
 
         <div className="grid gap-5 lg:grid-cols-2">
           {/* Screens */}
@@ -540,7 +666,10 @@ export function RequirementsSection({
               const nextRaw = event.target.value;
               setRawJson(nextRaw);
               try {
-                setDraft(JSON.parse(nextRaw) as AppSpec);
+                const parsed = JSON.parse(nextRaw) as Partial<AppSpec>;
+                if (parsed && typeof parsed === "object" && Array.isArray(parsed.screens) && Array.isArray(parsed.features)) {
+                  setDraft(parsed as AppSpec);
+                }
                 setJsonError(null);
               } catch {
                 // Keep raw text editable while user types; validate on save.

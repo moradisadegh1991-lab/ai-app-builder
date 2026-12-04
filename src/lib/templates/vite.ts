@@ -1,3 +1,4 @@
+import { resolveDesignTokens } from "../design-presets";
 import type { AppSpec } from "../spec";
 import { PERSIAN_HELPERS_PATH, PERSIAN_HELPERS_SOURCE } from "./persian";
 import type { GeneratedFile } from "./types";
@@ -26,6 +27,7 @@ export function viteAppFiles(
 ): GeneratedFile[] {
   const { spec } = ctx;
   const rtl = spec.language === "fa";
+  const { palette } = resolveDesignTokens(spec.designStyle, spec.primaryColor);
   return [
     {
       path: "package.json",
@@ -140,7 +142,14 @@ createRoot(document.getElementById("root")!).render(
       content: `@import "tailwindcss";
 
 @theme {
-  --color-primary: ${spec.primaryColor};
+  --color-primary: ${palette.primary};
+  --color-accent: ${palette.accent};
+  --color-surface: ${palette.surface};
+  --color-surface-muted: ${palette.mutedSurface};
+  --color-card: ${palette.card};
+  --color-border: ${palette.border};
+  --color-ink: ${palette.text};
+  --color-ink-muted: ${palette.mutedText};
   --font-sans: ${rtl ? '"Vazirmatn Variable", ' : ""}ui-sans-serif, system-ui, sans-serif;
 }
 
@@ -151,6 +160,8 @@ body,
 }
 
 body {
+  background-color: var(--color-surface);
+  color: var(--color-ink);
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
   -webkit-tap-highlight-color: transparent;

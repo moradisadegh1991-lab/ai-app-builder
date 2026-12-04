@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_DESIGN_STYLE, DESIGN_STYLE_IDS, isDesignStyleId } from "./design-presets";
 
 // The structured requirements document the AI produces from a raw idea.
 // The user reviews and approves it before any code is generated.
@@ -33,6 +34,9 @@ export const appSpecSchema = z.object({
   backendReason: z.string().max(500).default(""),
   devicePermissions: z.array(z.string().max(60)).max(10).default([]),
   designNotes: z.string().max(1000).default(""),
+  designStyle: z
+    .preprocess((v) => (isDesignStyleId(v) ? v : DEFAULT_DESIGN_STYLE), z.enum(DESIGN_STYLE_IDS))
+    .default(DEFAULT_DESIGN_STYLE),
   valueProposition: z.string().max(500).default(""),
   userFlows: z.array(z.string().max(300)).max(12).default([]),
   sampleContent: z.array(z.string().max(240)).max(10).default([]),

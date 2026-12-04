@@ -1,3 +1,4 @@
+import { resolveDesignTokens } from "../design-presets";
 import { BUILD_SCRIPT_PATH } from "./common";
 import { escapeHtml, type TemplateContext } from "./vite";
 import type { GeneratedFile } from "./types";
@@ -23,6 +24,7 @@ ls -lh dist-apk/app.apk
 
 export function expoFiles(ctx: TemplateContext, needsBackend: boolean): GeneratedFile[] {
   const { spec } = ctx;
+  const { preset, palette } = resolveDesignTokens(spec.designStyle, spec.primaryColor);
   const files: GeneratedFile[] = [
     {
       path: "package.json",
@@ -109,8 +111,11 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     {
       path: "src/theme.ts",
       content: `export const theme = {
-  primary: "${spec.primaryColor}",
+  primary: "${palette.primary}",
   rtl: ${spec.language === "fa"},
+  stylePreset: "${preset.id}",
+  mode: "${palette.mode}" as const,
+  palette: ${JSON.stringify(palette, null, 2)},
 };
 `,
     },

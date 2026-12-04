@@ -464,6 +464,7 @@ export function ProjectWorkspace({
           {activeSection === "requirements" && (
             <RequirementsSection
               spec={project.spec}
+              productKind={project.kind}
               approved={facts.specApproved}
               disabled={disabled}
               onGenerate={(feedback) => setEstimate({ kind: "spec", feedback })}

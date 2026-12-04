@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import type * as esbuildTypes from "esbuild";
 import type { AppTemplate } from "../db/schema";
+import { resolveDesignTokens } from "../design-presets";
 import type { AppSpec } from "../spec";
 import type { GeneratedFile } from "../templates/types";
 
@@ -329,11 +330,17 @@ export function extractTailwindCandidates(files: GeneratedFile[]): string[] {
   return [...candidates];
 }
 
-async function compilePreviewTailwindCss(files: GeneratedFile[], primaryColor: string, rtl: boolean): Promise<string> {
+async function compilePreviewTailwindCss(
+  files: GeneratedFile[],
+  spec: AppSpec | null | undefined,
+  primaryColor: string,
+  rtl: boolean,
+): Promise<string> {
+  const { palette } = resolveDesignTokens(spec?.designStyle, primaryColor);
   const cssFiles = files.filter((f) => f.path.endsWith(".css") && f.path.startsWith("src/"));
   const indexCss =
     files.find((f) => f.path === "src/index.css")?.content ??
-    `@import "tailwindcss";\n@theme { --color-primary: ${primaryColor}; --font-sans: ${rtl ? '"Vazirmatn", ' : ""}ui-sans-serif, system-ui, sans-serif; }\n`;
+    `@import "tailwindcss";\n@theme { --color-primary: ${palette.primary}; --color-accent: ${palette.accent}; --color-surface: ${palette.surface}; --color-surface-muted: ${palette.mutedSurface}; --color-card: ${palette.card}; --color-border: ${palette.border}; --color-ink: ${palette.text}; --color-ink-muted: ${palette.mutedText}; --font-sans: ${rtl ? '"Vazirmatn", ' : ""}ui-sans-serif, system-ui, sans-serif; }\nbody { background-color: var(--color-surface); color: var(--color-ink); }\n`;
   const extraCss = cssFiles
     .filter((f) => f.path !== "src/index.css")
     .map((f) => f.content.replace(/@import\s+["']tailwindcss["'];?/g, ""))
@@ -594,7 +601,7 @@ if (rootEl) {
   const rtl = (input.spec?.language ?? "fa") === "fa";
   const primaryColor = input.spec?.primaryColor ?? "#087a63";
   const appTitle = input.spec?.appName ?? input.slug;
-  const compiledCss = await compilePreviewTailwindCss(input.files, primaryColor, rtl);
+  const compiledCss = await compilePreviewTailwindCss(input.files, input.spec, primaryColor, rtl);
 
   // Safe in-memory storage shim because `sandbox="allow-scripts"` runs in an opaque null origin
   // where native window.localStorage throws SecurityError.

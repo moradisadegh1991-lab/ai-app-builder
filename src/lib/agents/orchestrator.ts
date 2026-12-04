@@ -3,6 +3,8 @@ import { generateStructured } from "../ai";
 import { SPEC_SYSTEM, specPrompt, codeOutputSchema, codeSystemPrompt } from "../ai/prompts";
 import { imagesOf, textFilesOf } from "../attachments";
 import type { schema } from "../db";
+import { resolveDesignTokens } from "../design-presets";
+import { buildSitemapGraph } from "../sitemap";
 import { appSpecSchema, type AppSpec } from "../spec";
 import { templateLockedPaths } from "../templates";
 import { ALLOWED_LIBRARIES } from "../templates/libraries";
@@ -60,6 +62,8 @@ export const MAX_REPAIR_ROUNDS = 2;
  */
 export function buildSpecBlueprint(project: schema.Project, spec: AppSpec) {
   const rtl = spec.language === "fa";
+  const { preset, palette } = resolveDesignTokens(spec.designStyle, spec.primaryColor);
+  const sitemap = buildSitemapGraph(spec, project.kind);
   const textAttachments = textFilesOf(project.attachments).map((file) => ({
     name: file.name,
     excerpt: file.text.slice(0, 3000),
@@ -70,28 +74,46 @@ export function buildSpecBlueprint(project: schema.Project, spec: AppSpec) {
     template: project.template,
     brand: {
       name: spec.appName,
-      primaryColor: spec.primaryColor,
+      primaryColor: palette.primary,
       language: spec.language,
       direction: rtl ? "rtl" : "ltr",
       font: rtl ? "Vazirmatn Variable (already bundled — do not fetch external fonts)" : "system-ui",
     },
     designSystem: {
-      palette: {
-        primary: spec.primaryColor,
-        surface: "#ffffff",
-        mutedSurface: "#f8fafc",
-        text: "#0f172a",
+      stylePreset: {
+        id: preset.id,
+        label: preset.enLabel,
+        mode: preset.palette.mode,
+        radius: preset.tokens.radius,
+        shadow: preset.tokens.shadow,
+        density: preset.tokens.density,
+        buttonStyle: preset.tokens.buttonStyle,
+        navigationStyle: preset.tokens.navigationStyle,
+        guidance: preset.promptGuidance,
       },
+      palette,
       layoutRules: [
         project.kind === "website"
           ? "Responsive website: sticky header navigation, clear hero/overview, clean card sections, responsive grid, mobile menu/tabs."
           : "Mobile-first Android app: touch-friendly 44px+ targets, clean top header, bottom tab bar or simple screen switcher, smooth forms.",
+        preset.promptGuidance,
         "Every approved screen must be reachable and interactive with realistic starter data, empty/loading/error states, and zero dead buttons.",
         rtl
           ? "Full RTL layout with natural Persian copy, logical spacing (ms-/me-/ps-/pe-/text-start/text-end), and Jalali dates / Toman prices via src/lib/fa.ts."
           : "Clean LTR layout with crisp microcopy and accessible labels.",
       ],
       notes: spec.designNotes,
+    },
+    sitemap: {
+      navigationPattern: sitemap.navigationPattern,
+      entryNodeId: sitemap.entryNodeId,
+      nodes: sitemap.nodes.map((node) => ({
+        id: node.id,
+        name: node.name,
+        route: node.route,
+        tier: node.tier,
+      })),
+      edges: sitemap.edges,
     },
     screens: spec.screens,
     features: spec.features,
