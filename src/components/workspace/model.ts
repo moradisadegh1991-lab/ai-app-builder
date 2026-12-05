@@ -123,7 +123,12 @@ export function workspaceFacts(project: ProjectView): WorkspaceFacts {
   const deployReady = deploy.phase === "ready";
   const deployFailed = deploy.phase === "failed";
   // A URL is offered only once the deployment really is ready; never while it is still being built.
-  const liveUrl = project.hosting === "vercel" ? (deployReady ? safeUrl(deployment?.url) : null) : project.hosting === "vps" ? (deployReady ? safeUrl(vps?.url) : null) : null;
+  const externalLiveUrl = project.hosting === "vercel" ? (deployReady ? safeUrl(deployment?.url) : null) : project.hosting === "vps" ? (deployReady ? safeUrl(vps?.url) : null) : null;
+  const managedLivePath =
+    project.managedPublish?.status === "live" && project.managedPublish.previewPath.startsWith("/sites/")
+      ? project.managedPublish.previewPath
+      : null;
+  const liveUrl = externalLiveUrl ?? managedLivePath;
 
   return {
     specApproved: Boolean(project.specApprovedAt),

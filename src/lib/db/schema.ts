@@ -413,11 +413,37 @@ export const usageReservations = pgTable(
   (t) => [index("usage_reservations_user_idx").on(t.userId, t.createdAt)],
 );
 
+export const managedPublishes = pgTable(
+  "managed_publishes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    generationId: uuid("generation_id")
+      .notNull()
+      .references(() => generationJobs.id, { onDelete: "cascade" }),
+    subdomain: text("subdomain").notNull().unique(),
+    // live | unpublished
+    status: text("status").notNull().default("live"),
+    html: text("html").notNull(),
+    bundledBytes: integer("bundled_bytes").notNull().default(0),
+    viewsCount: integer("views_count").notNull().default(0),
+    publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("managed_publishes_project_idx").on(t.projectId),
+    index("managed_publishes_subdomain_idx").on(t.subdomain),
+  ],
+);
+
 export type User = typeof users.$inferSelect;
 export type Project = typeof projects.$inferSelect;
 export type GenerationJob = typeof generationJobs.$inferSelect;
 export type BuildJob = typeof buildJobs.$inferSelect;
 export type Deployment = typeof deployments.$inferSelect;
+export type ManagedPublish = typeof managedPublishes.$inferSelect;
 export type IntegrationProvider = (typeof integrationProvider.enumValues)[number];
 export type AppTemplate = (typeof appTemplate.enumValues)[number];
 export type ProjectKind = (typeof projectKind.enumValues)[number];

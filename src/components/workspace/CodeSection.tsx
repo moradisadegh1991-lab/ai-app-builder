@@ -9,6 +9,7 @@ import { Icon, type IconName } from "../ui/Icon";
 import { BrandAssetsCard } from "./BrandAssetsCard";
 import { BusinessModulesPicker } from "./BusinessModulesPicker";
 import { DiffSummaryPanel } from "./DiffSummaryPanel";
+import { InstantPublishCard } from "./InstantPublishCard";
 import { InteractiveProductPreview } from "./InteractiveProductPreview";
 import { Section } from "./parts";
 import { estimateTokens } from "./token-estimate";
@@ -107,6 +108,8 @@ export function CodeSection({
   onGenerate,
   onEdit,
   onApplyModules,
+  onPublishManaged,
+  onUnpublishManaged,
   onRestoreGeneration,
   onEditRequirements,
   onContinue,
@@ -118,6 +121,8 @@ export function CodeSection({
   onGenerate: () => void;
   onEdit?: (instruction: string, target?: PreviewEditTarget | null) => Promise<boolean>;
   onApplyModules?: (modules: BusinessModuleId[], applyWithAi: boolean) => Promise<boolean>;
+  onPublishManaged?: (subdomain?: string) => Promise<boolean>;
+  onUnpublishManaged?: () => Promise<boolean>;
   onRestoreGeneration?: (generationId: string) => Promise<boolean>;
   onEditRequirements?: () => void;
   onContinue?: () => void;
@@ -586,6 +591,16 @@ export function CodeSection({
               <strong className="text-fg">بهینه‌سازی خودکار موتور ساخت:</strong>{" "}
               {autoFixes.length.toLocaleString("fa-IR")} اصلاح پیشگیرانه (مانند تنظیم کتابخانه‌ها و مسیرهای ایمپورت) به‌صورت خودکار انجام شد تا در مرحلهٔ Build خطایی رخ ندهد.
             </div>
+          )}
+
+          {/* 1-Click Managed Instant Subdomain Publish (*.idea2app.ir) */}
+          {onPublishManaged && onUnpublishManaged && (
+            <InstantPublishCard
+              project={project}
+              disabled={disabled}
+              onPublish={onPublishManaged}
+              onUnpublish={onUnpublishManaged}
+            />
           )}
 
           {/* Interactive Prototype Preview with Click-to-Edit */}

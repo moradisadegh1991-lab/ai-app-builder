@@ -17,6 +17,7 @@ import { CodeSection } from "./workspace/CodeSection";
 import { CostEstimate } from "./workspace/CostEstimate";
 import { VisualStudio } from "./workspace/VisualStudio";
 import { CloudDeploySection, LocalDeploySection, VpsDeploySection } from "./workspace/DeploySection";
+import { InstantPublishCard } from "./workspace/InstantPublishCard";
 import {
   currentSection,
   initialWorkspaceError,
@@ -37,13 +38,14 @@ import { ResponseGate } from "./workspace/sync";
 import { useAutoFixPreference } from "./workspace/useAutoFixPreference";
 import { useProjectSync } from "./workspace/useProjectSync";
 
-type Busy = null | "spec" | "approve" | "code" | "modules" | "restore" | "github" | "rebuild" | "fix" | "edit" | "cloud";
+type Busy = null | "spec" | "approve" | "code" | "modules" | "publish" | "restore" | "github" | "rebuild" | "fix" | "edit" | "cloud";
 
 const BUSY_MESSAGES: Record<Exclude<Busy, null>, string> = {
   spec: "هوش مصنوعی در حال تحلیل ایده است (معمولاً کمتر از یک دقیقه)…",
   approve: "در حال ذخیره…",
   code: "موتور هوشمند در حال ساخت و اعتبارسنجی کد است (معمولاً ۳۰ تا ۹۰ ثانیه)…",
   modules: "در حال نصب و اعتبارسنجی ماژول‌های کسب‌وکار…",
+  publish: "در حال آماده‌سازی و انتشار فوری روی ساب‌دامین مدیریت‌شده…",
   restore: "در حال بازگردانی نسخهٔ انتخاب‌شده…",
   github: "در حال ساخت Repository و ثبت کد در GitHub…",
   rebuild: "در حال شروع Build جدید…",
@@ -495,6 +497,10 @@ export function ProjectWorkspace({
                     provider,
                   })
                 }
+                onPublishManaged={(subdomain) =>
+                  run("publish", `${base}/publish`, "POST", subdomain ? { subdomain } : {})
+                }
+                onUnpublishManaged={() => run("publish", `${base}/publish`, "DELETE")}
                 onRestoreGeneration={(generationId) =>
                   run("restore", `${base}/generations/${generationId}/restore`, "POST")
                 }
@@ -536,40 +542,54 @@ export function ProjectWorkspace({
               />
             ))}
 
-          {activeSection === "deploy" &&
-            (project.hosting === "none" ? (
-              facts.hasCode ? (
-                <LocalDeploySection />
-              ) : (
-                <LockedSection
-                  message="ابتدا کد پروژه را تولید کنید."
-                  onGo={() => go("code")}
-                  action="رفتن به کد پروژه"
+          {activeSection === "deploy" && (
+            <div className="flex flex-col gap-5">
+              {facts.hasCode && project.template !== "expo" && (
+                <InstantPublishCard
+                  project={project}
+                  disabled={disabled}
+                  onPublish={(subdomain) =>
+                    run("publish", `${base}/publish`, "POST", subdomain ? { subdomain } : {})
+                  }
+                  onUnpublish={() => run("publish", `${base}/publish`, "DELETE")}
                 />
-              )
-            ) : !project.repo ? (
-              <LockedSection
-                message="برای استقرار، ابتدا کد را به GitHub بفرستید."
-                onGo={() => go("build")}
-                action="رفتن به GitHub و Build"
-              />
-            ) : project.hosting === "vercel" ? (
-              <CloudDeploySection
-                project={project}
-                disabled={disabled}
-                onProvision={() => run("cloud", `${base}/cloud`, "POST")}
-              />
-            ) : (
-              <VpsDeploySection
-                project={project}
-                disabled={disabled}
-                onChange={applySyncedProject}
-                onError={setRequestError}
-                onFix={() => run("fix", `${base}/fix`, "POST", { provider })}
-                canFix={project.vps?.status === "error"}
-                track={track}
-              />
-            ))}
+              )}
+
+              {project.hosting === "none" ? (
+                facts.hasCode ? (
+                  <LocalDeploySection />
+                ) : (
+                  <LockedSection
+                    message="ابتدا کد پروژه را تولید کنید."
+                    onGo={() => go("code")}
+                    action="رفتن به کد پروژه"
+                  />
+                )
+              ) : !project.repo ? (
+                <LockedSection
+                  message="برای استقرار اختصاصی روی Vercel یا VPS شخصی، ابتدا کد را به GitHub بفرستید (یا از انتشار فوری ساب‌دامین رایگان بالا استفاده کنید)."
+                  onGo={() => go("build")}
+                  action="رفتن به GitHub و Build"
+                />
+              ) : project.hosting === "vercel" ? (
+                <CloudDeploySection
+                  project={project}
+                  disabled={disabled}
+                  onProvision={() => run("cloud", `${base}/cloud`, "POST")}
+                />
+              ) : (
+                <VpsDeploySection
+                  project={project}
+                  disabled={disabled}
+                  onChange={applySyncedProject}
+                  onError={setRequestError}
+                  onFix={() => run("fix", `${base}/fix`, "POST", { provider })}
+                  canFix={project.vps?.status === "error"}
+                  track={track}
+                />
+              )}
+            </div>
+          )}
         </main>
       </div>
     </div>

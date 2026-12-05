@@ -5,6 +5,7 @@ import { db, schema } from "./db";
 import { computeProjectDiff, type ProjectDiffResult } from "./diff";
 import { HttpError } from "./http";
 import { getIntegration } from "./integrations/store";
+import { managedPublishUrls } from "./managed-hosting-domain";
 import { workflowView } from "./workflows/queue";
 import { queryRows } from "./workflows/sql";
 
@@ -335,6 +336,25 @@ export async function projectAgent(projectId: string) {
   return agent ?? null;
 }
 
+export async function projectManagedPublish(projectId: string) {
+  const [pub] = await db()
+    .select({
+      id: schema.managedPublishes.id,
+      projectId: schema.managedPublishes.projectId,
+      generationId: schema.managedPublishes.generationId,
+      subdomain: schema.managedPublishes.subdomain,
+      status: schema.managedPublishes.status,
+      bundledBytes: schema.managedPublishes.bundledBytes,
+      viewsCount: schema.managedPublishes.viewsCount,
+      publishedAt: schema.managedPublishes.publishedAt,
+      updatedAt: schema.managedPublishes.updatedAt,
+    })
+    .from(schema.managedPublishes)
+    .where(eq(schema.managedPublishes.projectId, projectId))
+    .limit(1);
+  return pub ?? null;
+}
+
 export async function requireGitHubToken(userId: string): Promise<string> {
   const github = await getIntegration(userId, "github");
   if (!github) throw new HttpError(400, "حساب GitHub متصل نیست. از صفحه «اتصال‌ها و کلیدها» GitHub را وصل کنید.");
@@ -350,12 +370,13 @@ export function requireRepo(project: schema.Project) {
 
 /** Client-safe project view, used by pages and API responses. */
 export async function projectView(project: schema.Project) {
-  const [generation, generations, build, deployment, agent, fixRounds, workflow, cost] = await Promise.all([
+  const [generation, generations, build, deployment, agent, managedPublish, fixRounds, workflow, cost] = await Promise.all([
     currentGeneration(project),
     projectGenerationHistory(project.id, project.currentGenerationId),
     latestBuild(project.id),
     projectDeployment(project.id),
     projectAgent(project.id),
+    projectManagedPublish(project.id),
     fixRoundsSinceGreen(project.id),
     workflowView(project.id),
     projectCost(project.id, project.userId),
@@ -439,6 +460,19 @@ export async function projectView(project: schema.Project) {
           lastLog: agent.lastLog,
           lastReportAt: agent.lastReportAt?.toISOString() ?? null,
           stale: agent.lastReportAt ? Date.now() - agent.lastReportAt.getTime() > 10 * 60_000 : false,
+        }
+      : null,
+    managedPublish: managedPublish
+      ? {
+          subdomain: managedPublish.subdomain,
+          status: managedPublish.status as "live" | "unpublished",
+          ...managedPublishUrls(managedPublish.subdomain),
+          generationId: managedPublish.generationId,
+          isOutdated: Boolean(project.currentGenerationId && managedPublish.generationId !== project.currentGenerationId),
+          bundledBytes: managedPublish.bundledBytes,
+          viewsCount: managedPublish.viewsCount,
+          publishedAt: managedPublish.publishedAt.toISOString(),
+          updatedAt: managedPublish.updatedAt.toISOString(),
         }
       : null,
     createdAt: project.createdAt.toISOString(),

@@ -652,6 +652,20 @@ BEGIN
 END;
 $$;
 
+CREATE TABLE IF NOT EXISTS "managed_publishes" (
+  "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+  "project_id" uuid NOT NULL UNIQUE REFERENCES "projects"("id") ON DELETE CASCADE,
+  "generation_id" uuid NOT NULL REFERENCES "generation_jobs"("id") ON DELETE CASCADE,
+  "subdomain" text NOT NULL UNIQUE,
+  "status" text NOT NULL DEFAULT 'live',
+  "html" text NOT NULL,
+  "bundled_bytes" integer NOT NULL DEFAULT 0,
+  "views_count" integer NOT NULL DEFAULT 0,
+  "published_at" timestamp with time zone NOT NULL DEFAULT now(),
+  "updated_at" timestamp with time zone NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS "managed_publishes_subdomain_idx" ON "managed_publishes" ("subdomain");
+
 CREATE SCHEMA IF NOT EXISTS drizzle;
 CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations(id serial primary key,hash text not null,created_at bigint);
 INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('c7aae28b7fc8e386b34f179a913fd0cba517157d8510f99f8a88e9617be17bb3',1793104180235);
@@ -670,5 +684,6 @@ INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('6d58504ea73385
 INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('5a9c1af54dc47b0b58deb72b194956594846b76c39b14fba07c4cf4d36e96c3f',1795000000005);
 INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('b4bcdcffdef995a41ba0d1cb9b1a6a0e71f4cc1456855555b023fe4756a5e21f',1795000000006);
 INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('be2ab7e86d1089489d25be5913a66047f903c9f8ec7367de251a5c9139eea2c4',1795000000010);
+INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('971a7b8bdef33a19e1dd354fc8f3830241382e89540afff85ebccb850d9a1807',1795000000020);
 END
 $setup$;
