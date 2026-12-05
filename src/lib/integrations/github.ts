@@ -154,11 +154,17 @@ export interface RepoInfo {
   defaultBranch: string;
 }
 
-export async function createRepository(token: string, baseName: string, description: string): Promise<RepoInfo> {
+export async function createRepository(
+  token: string,
+  baseName: string,
+  description: string,
+  org?: string,
+): Promise<RepoInfo> {
+  const endpoint = org ? `/orgs/${encodeURIComponent(org)}/repos` : "/user/repos";
   for (let attempt = 0; attempt < 4; attempt++) {
     const name = attempt === 0 ? baseName : `${baseName}-${Math.random().toString(36).slice(2, 6)}`;
     try {
-      const repo = await gh(token, "POST", "/user/repos", {
+      const repo = await gh(token, "POST", endpoint, {
         name,
         description: description.slice(0, 300),
         private: true,

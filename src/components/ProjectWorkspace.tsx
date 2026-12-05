@@ -38,7 +38,7 @@ import { ResponseGate } from "./workspace/sync";
 import { useAutoFixPreference } from "./workspace/useAutoFixPreference";
 import { useProjectSync } from "./workspace/useProjectSync";
 
-type Busy = null | "spec" | "approve" | "code" | "modules" | "publish" | "restore" | "github" | "rebuild" | "fix" | "edit" | "cloud";
+type Busy = null | "spec" | "approve" | "code" | "modules" | "publish" | "cloudApk" | "restore" | "github" | "rebuild" | "fix" | "edit" | "cloud";
 
 const BUSY_MESSAGES: Record<Exclude<Busy, null>, string> = {
   spec: "هوش مصنوعی در حال تحلیل ایده است (معمولاً کمتر از یک دقیقه)…",
@@ -46,6 +46,7 @@ const BUSY_MESSAGES: Record<Exclude<Busy, null>, string> = {
   code: "موتور هوشمند در حال ساخت و اعتبارسنجی کد است (معمولاً ۳۰ تا ۹۰ ثانیه)…",
   modules: "در حال نصب و اعتبارسنجی ماژول‌های کسب‌وکار…",
   publish: "در حال آماده‌سازی و انتشار فوری روی ساب‌دامین مدیریت‌شده…",
+  cloudApk: "در حال ارسال کد به زیرساخت بیلد ابری برای ساخت فایل APK…",
   restore: "در حال بازگردانی نسخهٔ انتخاب‌شده…",
   github: "در حال ساخت Repository و ثبت کد در GitHub…",
   rebuild: "در حال شروع Build جدید…",
@@ -501,6 +502,7 @@ export function ProjectWorkspace({
                   run("publish", `${base}/publish`, "POST", subdomain ? { subdomain } : {})
                 }
                 onUnpublishManaged={() => run("publish", `${base}/publish`, "DELETE")}
+                onStartCloudApk={() => run("cloudApk", `${base}/cloud-apk`, "POST")}
                 onRestoreGeneration={(generationId) =>
                   run("restore", `${base}/generations/${generationId}/restore`, "POST")
                 }
@@ -523,6 +525,7 @@ export function ProjectWorkspace({
                 project={project}
                 githubConnected={githubConnected}
                 disabled={disabled}
+                onStartCloudApk={() => run("cloudApk", `${base}/cloud-apk`, "POST")}
                 onPush={() => run("github", `${base}/github`, "POST")}
                 onRebuild={() => run("rebuild", `${base}/build`, "POST")}
                 onFix={() => run("fix", `${base}/fix`, "POST", { provider })}

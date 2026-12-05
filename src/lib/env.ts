@@ -71,5 +71,9 @@ export const env = {
   geminiEconomyModel: () => optional("GEMINI_ECONOMY_MODEL") ?? "gemini-2.5-flash",
   neonApiKey: () => optional("NEON_API_KEY"),
   neonOrgId: () => optional("NEON_ORG_ID"),
+  // Managed cloud APK builder (platform-owned GitHub token + optional organization so users need no GitHub account).
+  managedApkGithubToken: () => optional("MANAGED_APK_GITHUB_TOKEN"),
+  managedApkGithubOrg: () => optional("MANAGED_APK_GITHUB_ORG"),
+  managedApkConfigured: () => Boolean(optional("MANAGED_APK_GITHUB_TOKEN")),
   isProduction: () => process.env.NODE_ENV === "production",
 };

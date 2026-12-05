@@ -1,5 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
+import { env } from "../env";
 import { runAgents, type AgentContext, type AgentResult } from "../agents/orchestrator";
 import { verifyInSandbox } from "../agents/sandbox";
 import {
@@ -9,6 +10,7 @@ import {
   projectAgent,
   getOwnedProject,
 } from "../projects";
+import { startManagedApkBuild } from "../managed-apk";
 import { pushToGitHub, syncBuild } from "../pipeline";
 import { claimRun, renewLease, taskStore, type ClaimedRun } from "./queue";
 import { queryRows } from "./sql";
@@ -139,6 +141,23 @@ export async function workOne(
           `${run.input.kind}: specialist team validated changes`,
         );
         return { sha: pushed.lastCommitSha };
+      });
+    } else if (
+      result.code &&
+      !project.githubRepo &&
+      project.managedBuildRepo &&
+      env.managedApkConfigured() &&
+      run.input.kind === "fix"
+    ) {
+      await store.step("publish", "publisher", { generationId: run.id, mode: "managed-apk" }, async () => {
+        await renewLease(run);
+        const user = (await db().select().from(schema.users).where(eq(schema.users.id, run.user_id)))[0]!;
+        const job = await startManagedApkBuild(
+          user,
+          await getOwnedProject(run.user_id, run.project_id),
+          "fix: specialist team validated managed APK changes",
+        );
+        return { sha: job.commitSha, buildId: job.id };
       });
     }
     const completed =

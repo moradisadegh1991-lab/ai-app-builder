@@ -29,6 +29,7 @@ export function projectStatus(status: string) {
 export interface BuildLike {
   status: string;
   conclusion: string | null;
+  provider?: "github" | "managed";
 }
 
 export function buildStatus(build: BuildLike | null, isWebsite: boolean): { label: string; tone: Tone } {
@@ -36,7 +37,7 @@ export function buildStatus(build: BuildLike | null, isWebsite: boolean): { labe
   if (build.status !== "completed") {
     const running: Record<string, string> = {
       waiting: "در انتظار شروع",
-      queued: "در صف GitHub Actions",
+      queued: build.provider === "managed" ? "در صف بیلد ابری" : "در صف GitHub Actions",
       in_progress: isWebsite ? "در حال Build سایت" : "در حال ساخت APK",
     };
     return { label: running[build.status] ?? build.status, tone: "info" };

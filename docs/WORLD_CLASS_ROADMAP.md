@@ -6,10 +6,10 @@
 
 ## ایستگاه فعلی (Current Checkpoint)
 
-- **پیشرفت کل**: `11 / 14` بخش تکمیل و تست‌شده (`79%`)
+- **پیشرفت کل**: `12 / 14` بخش تکمیل و تست‌شده (`86%`)
 - **فاز فعال**: فاز ۳ — مقیاس‌پذیری و درآمد اشتراکی پایدار (Managed SaaS & Growth)
-- **کار بعدی آمادهٔ اجرا**: **`P3-2`** — بیلد ابری APK بدون نیاز به حساب GitHub شخصی کاربر
-- **آخرین کامیت تأییدشده روی `main`**: `P3-1` (ثبت‌شده در جدول پیشرفت پایین)
+- **کار بعدی آمادهٔ اجرا**: **`P3-3`** — اتصال دامنهٔ اختصاصی + آنالیتیکس داخلی پروژه‌ها
+- **آخرین کامیت تأییدشده روی `main`**: `P3-2` (ثبت‌شده در جدول پیشرفت پایین)
 
 ---
 
@@ -117,8 +117,14 @@
     - کارت انتشار ۱-کلیکی `InstantPublishCard.tsx` در هر دو بخش `CodeSection.tsx` و `DeploySection` (`ProjectWorkspace.tsx`) + نمایش وضعیت به‌روزرسانی نسخه و آمار بازدید بدون نیاز به GitHub/Vercel.
     - تست‌های کامل واحد، `proxy.ts` و API با دیتابیس PGlite (`tests/managed-publish.test.ts` — ۲ تست جامع، کل مجموعه ۳۴۴/۳۴۴ پاس + `assemble-standalone.mjs` موفق).
 
-- [ ] **P3-2 — بیلد ابری APK بدون نیاز به حساب GitHub شخصی کاربر**
+- [x] **P3-2 — بیلد ابری APK بدون نیاز به حساب GitHub شخصی کاربر**
   - **هدف**: ساخت و دانلود مستقیم فایل نصب اندروید از طریق زیرساخت مدیریت‌شدهٔ پلتفرم با سهمیه‌بندی پلن‌ها.
+  - **تحویل‌دادنی‌ها**:
+    - مایگریشن `drizzle/0017_managed_cloud_apk_builds.sql` (و همگام‌سازی `_journal.json` و `all-in-one.sql`) همراه با ستون‌های `provider`/`generation_id`/`builder_owner`/`builder_repo` روی `build_jobs`، `managed_build_owner`/`managed_build_repo` روی `projects`، جدول `managed_apk_admissions` و تابع اتمی PostgreSQL `admit_managed_apk_build` با قفل سطح کاربر (کاملاً ایزوله از سهمیهٔ GitHub شخصی `admit_free_build`).
+    - سرویس مدیریت‌شدهٔ `src/lib/managed-apk.ts` با سهمیه‌بندی ۳۰ روزهٔ پلن‌ها (`رایگان: ۲`، `پلاس: ۱۵`، `پرو: ۶۰`، `مکس: ۲۰۰`، `توسعه‌دهنده: نامحدود` + امکان بازنویسی با `MANAGED_APK_QUOTA_*`)، ایجاد مخزن خصوصی روی زیرساخت پلتفرم (`MANAGED_APK_GITHUB_TOKEN` و `MANAGED_APK_GITHUB_ORG`)، تزریق خودکار `API_URL`، مخفی‌سازی کامل آدرس مخزن و توکن پلتفرم از کاربر و دانلود مستقیم با لینک امضاشدهٔ کوتاه‌عمر در `GET /api/projects/[id]/apk`.
+    - مسیر جدید `POST /api/projects/[id]/cloud-apk`، پشتیبانی کامل `syncBuild`/`rebuild`/`downloadApkUrl` در `src/lib/pipeline.ts` و بازسازی خودکار در `worker.ts` پس از اصلاح خطا (`fix`) بدون نیاز به GitHub شخصی.
+    - کارت ۱-کلیکی `CloudApkBuildCard.tsx` با نوار سهمیه، پیشرفت زنده، دانلود مستقیم APK و اصلاح خودکار خطا در هر دو بخش `BuildSection.tsx` و `CodeSection.tsx` + ارتقای `workspace/model.ts` (هدایت مستقیم اپ‌ها به بیلد ابری بدون مانع GitHub) و جدول مقایسهٔ `/pricing`.
+    - تست‌های کامل واحد، سهمیه‌بندی اتمی، امنیت و API با دیتابیس PGlite (`tests/managed-cloud-apk.test.ts` — ۵ تست جامع، کل مجموعه ۳۴۹/۳۴۹ پاس + `build:selfhost` موفق).
 
 - [ ] **P3-3 — اتصال دامنهٔ اختصاصی + آنالیتیکس داخلی پروژه‌ها**
   - **هدف**: اتصال دامنهٔ `.ir` / `.com` و نمایش آمار بازدید، ثبت فرم و سفارش برای صاحبان سایت/اپ.
@@ -142,4 +148,5 @@
 | `P2-2` | 2026-12-04 | ✅ تکمیل | `2ddb6bf` | `typecheck` (۰ خطا) · `npm test` (۳۳۳/۳۳۳) · `next build` موفق |
 | `P2-3` | 2026-12-04 | ✅ تکمیل | `7e08245` | `typecheck` (۰ خطا) · `npm test` (۳۳۸/۳۳۸) · `next build` موفق |
 | `P2-4` | 2026-12-05 | ✅ تکمیل | `e806c6c` | `typecheck` (۰ خطا) · `npm test` (۳۴۲/۳۴۲) · `next build` موفق |
-| `P3-1` | 2026-12-05 | ✅ تکمیل | `feat(p3-1)` | `typecheck` (۰ خطا) · `npm test` (۳۴۴/۳۴۴) · `next build` + `selfhost` موفق |
+| `P3-1` | 2026-12-05 | ✅ تکمیل | `860f5cf` | `typecheck` (۰ خطا) · `npm test` (۳۴۴/۳۴۴) · `next build` + `selfhost` موفق |
+| `P3-2` | 2026-12-05 | ✅ تکمیل | `feat(p3-2)` | `typecheck` (۰ خطا) · `npm test` (۳۴۹/۳۴۹) · `next build` + `selfhost` موفق |

@@ -8,6 +8,7 @@ import type { ProjectView } from "@/lib/projects";
 import { Icon, type IconName } from "../ui/Icon";
 import { BrandAssetsCard } from "./BrandAssetsCard";
 import { BusinessModulesPicker } from "./BusinessModulesPicker";
+import { CloudApkBuildCard } from "./CloudApkBuildCard";
 import { DiffSummaryPanel } from "./DiffSummaryPanel";
 import { InstantPublishCard } from "./InstantPublishCard";
 import { InteractiveProductPreview } from "./InteractiveProductPreview";
@@ -110,6 +111,7 @@ export function CodeSection({
   onApplyModules,
   onPublishManaged,
   onUnpublishManaged,
+  onStartCloudApk,
   onRestoreGeneration,
   onEditRequirements,
   onContinue,
@@ -123,6 +125,7 @@ export function CodeSection({
   onApplyModules?: (modules: BusinessModuleId[], applyWithAi: boolean) => Promise<boolean>;
   onPublishManaged?: (subdomain?: string) => Promise<boolean>;
   onUnpublishManaged?: () => Promise<boolean>;
+  onStartCloudApk?: () => Promise<boolean>;
   onRestoreGeneration?: (generationId: string) => Promise<boolean>;
   onEditRequirements?: () => void;
   onContinue?: () => void;
@@ -600,6 +603,16 @@ export function CodeSection({
               disabled={disabled}
               onPublish={onPublishManaged}
               onUnpublish={onUnpublishManaged}
+            />
+          )}
+
+          {/* 1-Click Managed Cloud APK Build (No Personal GitHub Needed) */}
+          {onStartCloudApk && (
+            <CloudApkBuildCard
+              project={project}
+              disabled={disabled}
+              compact
+              onStartCloudApk={onStartCloudApk}
             />
           )}
 

@@ -9,6 +9,7 @@ import * as github from "./integrations/github";
 import { getOrCreateNeonProject, runSchema } from "./integrations/neon";
 import { getIntegration } from "./integrations/store";
 import * as vercel from "./integrations/vercel";
+import { resolveBuildCredentials, startManagedApkBuild } from "./managed-apk";
 import {
   currentGeneration,
   latestBuild,
@@ -66,7 +67,16 @@ export async function pushToGitHub(user: schema.User, project: schema.Project, m
     generation.files,
     message ?? `feat: ${generation.kind === "fix" ? "AI build fix" : "AI generated app"} (${generation.provider})`,
   );
-  const [job] = await db().insert(schema.buildJobs).values({ projectId: project.id, commitSha, trigger: "push" }).returning({ id: schema.buildJobs.id });
+  const [job] = await db()
+    .insert(schema.buildJobs)
+    .values({
+      projectId: project.id,
+      generationId: generation.id,
+      provider: "github",
+      commitSha,
+      trigger: "push",
+    })
+    .returning({ id: schema.buildJobs.id });
   await linkBuildAdmission(admission, job!.id);
   return updateProject(project.id, {
     status: "pushed",
@@ -79,12 +89,13 @@ export async function pushToGitHub(user: schema.User, project: schema.Project, m
 
 export async function syncBuild(user: schema.User, project: schema.Project) {
   const build = await latestBuild(project.id);
-  if (!build || !project.githubOwner || !project.githubRepo) return build;
+  if (!build) return build;
+  if (build.provider !== "managed" && (!project.githubOwner || !project.githubRepo)) return build;
+  if (build.provider === "managed" && !env.managedApkConfigured()) return build;
   if (build.status === "completed" && (build.conclusion !== "success" || build.releaseAssetId || build.artifactId)) {
     return build;
   }
-  const token = await requireGitHubToken(user.id);
-  const { owner, repo } = requireRepo(project);
+  const { token, owner, repo } = await resolveBuildCredentials(user.id, project, build);
 
   const run = build.runId
     ? await github.getWorkflowRun(token, owner, repo, build.runId)
@@ -129,24 +140,44 @@ export async function syncBuild(user: schema.User, project: schema.Project) {
 }
 
 export async function rebuild(user: schema.User, project: schema.Project) {
+  const latest = await latestBuild(project.id);
+  if (latest?.provider === "managed") {
+    await startManagedApkBuild(user, project, "rebuild: managed cloud APK");
+    return;
+  }
   const { owner, repo } = requireRepo(project);
   if (!project.lastCommitSha) throw new HttpError(400, "هنوز کدی در GitHub ثبت نشده است.");
   const token = await requireGitHubToken(user.id);
   const admission = await admitBuild(user.id, project.id, project.template, "dispatch");
   await github.dispatchWorkflow(token, owner, repo, workflowFile(project.template), "main");
-  const [job] = await db().insert(schema.buildJobs).values({
-    projectId: project.id,
-    commitSha: project.lastCommitSha,
-    trigger: "dispatch",
-  }).returning({ id: schema.buildJobs.id });
+  const [job] = await db()
+    .insert(schema.buildJobs)
+    .values({
+      projectId: project.id,
+      generationId: project.currentGenerationId,
+      provider: "github",
+      commitSha: project.lastCommitSha,
+      trigger: "dispatch",
+    })
+    .returning({ id: schema.buildJobs.id });
   await linkBuildAdmission(admission, job!.id);
 }
 
-export async function downloadApkUrl(user: schema.User, project: schema.Project) {
-  const build = await latestBuild(project.id);
+export async function downloadApkUrl(user: schema.User, project: schema.Project, buildId?: string | null) {
+  let build: schema.BuildJob | null = null;
+  if (buildId) {
+    if (!/^[0-9a-f-]{36}$/i.test(buildId)) throw new HttpError(404, "بیلد مورد نظر پیدا نشد.");
+    const [found] = await db()
+      .select()
+      .from(schema.buildJobs)
+      .where(and(eq(schema.buildJobs.id, buildId), eq(schema.buildJobs.projectId, project.id)))
+      .limit(1);
+    build = found ?? null;
+  } else {
+    build = await latestBuild(project.id);
+  }
   if (!build || build.conclusion !== "success") throw new HttpError(404, "هنوز APK موفقی ساخته نشده است.");
-  const { owner, repo } = requireRepo(project);
-  const token = await requireGitHubToken(user.id);
+  const { token, owner, repo } = await resolveBuildCredentials(user.id, project, build);
   if (build.releaseAssetId) return github.releaseAssetDownloadUrl(token, owner, repo, build.releaseAssetId);
   if (build.artifactId) return github.artifactDownloadUrl(token, owner, repo, build.artifactId);
   throw new HttpError(404, "فایل APK برای این Build پیدا نشد.");

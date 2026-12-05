@@ -23,6 +23,8 @@ export interface Plan {
   /** economy = small fast models; standard = the providers' flagship models. */
   modelTier: "economy" | "standard";
   maxProjects: number | null;
+  /** Managed cloud APK builds (no personal GitHub needed) per rolling 30-day window; null = unlimited. */
+  monthlyCloudApkBuilds: number | null;
   features: string[];
   highlighted?: boolean;
 }
@@ -40,11 +42,12 @@ export const PLANS: Record<PlanId, Plan> = {
     weeklyTokens: 300_000,
     modelTier: "economy",
     maxProjects: 2,
+    monthlyCloudApkBuilds: 2,
     features: [
       "مدل‌های اقتصادی (GPT-5 mini، Claude Haiku، Gemini Flash)",
       "۱۰۰ هزار توکن در هر ۵ ساعت، ۳۰۰ هزار در هفته",
       "۲ پروژه فعال",
-      "ساخت APK و استقرار روی VPS",
+      "۲ بیلد ابری APK در ماه (بدون نیاز به GitHub)",
     ],
   },
   plus: {
@@ -56,12 +59,13 @@ export const PLANS: Record<PlanId, Plan> = {
     weeklyTokens: 400_000,
     modelTier: "standard",
     maxProjects: 10,
+    monthlyCloudApkBuilds: 15,
     highlighted: true,
     features: [
       "مدل‌های اصلی (GPT-5، Claude Opus، Gemini Pro)",
       "۱۵۰ هزار توکن در هر ۵ ساعت، ۴۰۰ هزار در هفته",
       "۱۰ پروژه فعال",
-      "اصلاح خودکار خطای Build",
+      "۱۵ بیلد ابری APK در ماه + اصلاح خودکار خطا",
     ],
   },
   pro: {
@@ -73,7 +77,12 @@ export const PLANS: Record<PlanId, Plan> = {
     weeklyTokens: 2_000_000,
     modelTier: "standard",
     maxProjects: 50,
-    features: ["همه امکانات پلاس", "۴ برابر پلاس در هر ۵ ساعت، ۵ برابر در هفته", "۵۰ پروژه فعال"],
+    monthlyCloudApkBuilds: 60,
+    features: [
+      "همه امکانات پلاس",
+      "۴ برابر پلاس در هر ۵ ساعت، ۵ برابر در هفته",
+      "۵۰ پروژه فعال · ۶۰ بیلد ابری APK در ماه",
+    ],
   },
   max: {
     id: "max",
@@ -84,7 +93,12 @@ export const PLANS: Record<PlanId, Plan> = {
     weeklyTokens: 5_000_000,
     modelTier: "standard",
     maxProjects: null,
-    features: ["همه امکانات پرو", "۱۰ برابر پلاس در هر ۵ ساعت، ۱۲.۵ برابر در هفته", "پروژه نامحدود"],
+    monthlyCloudApkBuilds: 200,
+    features: [
+      "همه امکانات پرو",
+      "۱۰ برابر پلاس در هر ۵ ساعت، ۱۲.۵ برابر در هفته",
+      "پروژه نامحدود · ۲۰۰ بیلد ابری APK در ماه",
+    ],
   },
 };
 
@@ -101,7 +115,8 @@ export const DEVELOPER_PLAN: Plan = {
   weeklyTokens: UNLIMITED_TOKENS,
   modelTier: "standard",
   maxProjects: null,
-  features: ["همه امکانات مکس", "بدون سقف توکن و پروژه"],
+  monthlyCloudApkBuilds: null,
+  features: ["همه امکانات مکس", "بدون سقف توکن، پروژه و بیلد ابری APK"],
 };
 
 export const PAID_PLANS = (["plus", "pro", "max"] as const).map((id) => PLANS[id]);

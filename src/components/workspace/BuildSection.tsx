@@ -5,6 +5,7 @@ import { Button, Switch } from "glisse";
 import { GuideToggle } from "../guides/Guide";
 import { Icon } from "../ui/Icon";
 import { TONE_BADGE, buildStatus } from "../ui/status";
+import { CloudApkBuildCard } from "./CloudApkBuildCard";
 import { deployInfo } from "./model";
 import { ExternalLink, Section } from "./parts";
 
@@ -22,11 +23,12 @@ function runningHint(status: string, isWebsite: boolean) {
   return "وضعیت هر چند ثانیه خودکار به‌روز می‌شود";
 }
 
-/** GitHub repository, the latest GitHub Actions build, the APK download and build repair. */
+/** Managed Cloud APK builder + optional personal GitHub Actions build, APK download and build repair. */
 export function BuildSection({
   project,
   githubConnected,
   disabled,
+  onStartCloudApk,
   onPush,
   onRebuild,
   onFix,
@@ -35,44 +37,54 @@ export function BuildSection({
   project: ProjectView;
   githubConnected: boolean;
   disabled: boolean;
+  onStartCloudApk: () => Promise<boolean>;
   onPush: () => void;
   onRebuild: () => void;
   onFix: () => void;
   autoFix: AutoFixControl;
 }) {
   const build = project.build;
+  const personalBuild = build && build.provider !== "managed" ? build : null;
   const isWebsite = project.kind === "website";
   const pushedCurrent = project.status === "pushed";
   const deploy = deployInfo(project);
   // Only a really deployed site has an address worth showing.
   const liveUrl = deploy.phase === "ready" && project.deployment?.url && /^https?:\/\//.test(project.deployment.url) ? project.deployment.url : null;
-  const status = buildStatus(build, isWebsite);
-  const running = Boolean(build && build.status !== "completed");
+  const status = buildStatus(personalBuild, isWebsite);
+  const running = Boolean(personalBuild && personalBuild.status !== "completed");
 
-  if (!githubConnected) {
-    return (
-      <Section icon="git-branch" title={isWebsite ? "GitHub و Build سایت" : "GitHub و ساخت APK"} description="کد در مخزن خصوصی شما ذخیره و با GitHub Actions ساخته می‌شود.">
-        <div className="flex flex-col gap-4">
-          <div className="alert alert-warning">
-            <Icon name="alert" className="mt-1" />
-            <span>برای ذخیرهٔ کد و ساخت {isWebsite ? "سایت" : "APK"}، ابتدا حساب GitHub خود را متصل کنید (رایگان).</span>
-          </div>
-          <div>
-            <a href="/api/auth/github" className="btn-primary">
-              <Icon name="github" size={16} />
-              اتصال GitHub
-            </a>
-          </div>
-          <GuideToggle id="github" />
-        </div>
-      </Section>
-    );
-  }
-
-  return (
+  const githubSection = !githubConnected ? (
     <Section
       icon="git-branch"
-      title={isWebsite ? "GitHub و Build سایت" : "GitHub و ساخت APK"}
+      title={isWebsite ? "GitHub و Build سایت" : "مخزن GitHub شخصی (اختیاری)"}
+      description={
+        isWebsite
+          ? "کد در مخزن خصوصی شما ذخیره و با GitHub Actions ساخته می‌شود."
+          : "اگر می‌خواهید مالکیت کامل مخزن سورس‌کد در حساب GitHub خودتان باشد یا از استقرار Vercel/VPS استفاده کنید، GitHub را متصل کنید."
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <div className={isWebsite ? "alert alert-warning" : "panel-muted flex items-start gap-2.5 px-4 py-3 text-xs leading-6 text-fg-2"}>
+          <Icon name={isWebsite ? "alert" : "info"} className="mt-0.5 shrink-0" />
+          <span>
+            {isWebsite
+              ? "برای ذخیرهٔ کد و ساخت سایت، ابتدا حساب GitHub خود را متصل کنید (رایگان)."
+              : "برای ساخت و دانلود APK نیازی به GitHub ندارید (از بیلد ابری بالا استفاده کنید). اتصال GitHub فقط برای ذخیرهٔ سورس در حساب شخصی شما یا استقرار اختصاصی لازم است."}
+          </span>
+        </div>
+        <div>
+          <a href="/api/auth/github" className={isWebsite ? "btn-primary" : "btn-secondary"}>
+            <Icon name="github" size={16} />
+            اتصال حساب GitHub (اختیاری)
+          </a>
+        </div>
+        <GuideToggle id="github" />
+      </div>
+    </Section>
+  ) : (
+    <Section
+      icon="git-branch"
+      title={isWebsite ? "GitHub و Build سایت" : "مخزن GitHub شخصی و Build (اختیاری)"}
       description="هر ارسال به GitHub یک Build جدید در GitHub Actions اجرا می‌کند."
       actions={
         <button className="btn-primary btn-sm" disabled={disabled || pushedCurrent} onClick={onPush} title={pushedCurrent ? "آخرین نسخهٔ کد در GitHub است" : undefined}>
@@ -98,9 +110,9 @@ export function BuildSection({
           </span>
         </div>
 
-        {!build && project.repo && <p className="text-sm text-muted">هنوز Buildی گزارش نشده است.</p>}
+        {!personalBuild && project.repo && <p className="text-sm text-muted">هنوز Buildی در GitHub شخصی گزارش نشده است.</p>}
 
-        {build && (
+        {personalBuild && (
           <div className="panel overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
               <div className="flex min-w-0 items-center gap-3">
@@ -119,23 +131,23 @@ export function BuildSection({
                 </span>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-fg">
-                    Build {build.runNumber ? `#${build.runNumber.toLocaleString("fa-IR")}` : ""}
+                    Build {personalBuild.runNumber ? `#${personalBuild.runNumber.toLocaleString("fa-IR")}` : ""}
                     <span className={TONE_BADGE[status.tone]}>{status.label}</span>
                   </div>
                   <div className="mt-0.5 text-xs text-muted">
-                    <span className="ltr font-mono">commit {build.commitSha.slice(0, 7)}</span>
-                    {running && <> · {runningHint(build.status, isWebsite)}</>}
+                    <span className="ltr font-mono">commit {personalBuild.commitSha.slice(0, 7)}</span>
+                    {running && <> · {runningHint(personalBuild.status, isWebsite)}</>}
                   </div>
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
-                {build.runUrl && (
-                  <a href={build.runUrl} target="_blank" rel="noopener noreferrer" className="btn-secondary btn-sm">
+                {personalBuild.runUrl && (
+                  <a href={personalBuild.runUrl} target="_blank" rel="noopener noreferrer" className="btn-secondary btn-sm">
                     <Icon name="terminal" size={14} />
                     گزارش Build
                   </a>
                 )}
-                {build.status === "completed" && (
+                {personalBuild.status === "completed" && (
                   <button className="btn-secondary btn-sm" disabled={disabled} onClick={onRebuild}>
                     <Icon name="refresh" size={14} />
                     Build مجدد
@@ -150,23 +162,23 @@ export function BuildSection({
               </div>
             )}
 
-            {build.conclusion === "success" && !isWebsite && build.downloadable && (
+            {personalBuild.conclusion === "success" && !isWebsite && personalBuild.downloadable && (
               <div className="flex flex-col gap-3 border-t border-line bg-success-soft px-4 py-3">
                 <div className="flex flex-wrap items-center gap-3">
-                  <a href={`/api/projects/${project.id}/apk`} className="btn-success">
+                  <a href={`/api/projects/${project.id}/apk?buildId=${personalBuild.id}`} className="btn-success">
                     <Icon name="download" size={16} />
                     دانلود فایل APK
                   </a>
                   <span className="text-xs text-success-fg">
-                    <span className="ltr">{build.apkName}</span>
-                    {build.apkSizeBytes ? ` · ${(build.apkSizeBytes / 1024 / 1024).toFixed(1)} MB` : ""} — نسخهٔ آزمایشی با امضای Debug
+                    <span className="ltr">{personalBuild.apkName}</span>
+                    {personalBuild.apkSizeBytes ? ` · ${(personalBuild.apkSizeBytes / 1024 / 1024).toFixed(1)} MB` : ""} — نسخهٔ آزمایشی با امضای Debug
                   </span>
                 </div>
                 <GuideToggle id="install-apk" />
               </div>
             )}
 
-            {build.conclusion === "success" && isWebsite && (
+            {personalBuild.conclusion === "success" && isWebsite && (
               <div className="border-t border-line px-4 py-3 text-sm">
                 {deploy.phase === "ready" && liveUrl ? (
                   <div className="flex flex-wrap items-center gap-2 text-success-fg">
@@ -189,7 +201,7 @@ export function BuildSection({
               </div>
             )}
 
-            {build.conclusion === "failure" && (
+            {personalBuild.conclusion === "failure" && (
               <div className="flex flex-col gap-3 border-t border-danger-line bg-danger-soft px-4 py-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <Button
@@ -223,5 +235,20 @@ export function BuildSection({
         )}
       </div>
     </Section>
+  );
+
+  if (isWebsite) return githubSection;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <CloudApkBuildCard
+        project={project}
+        disabled={disabled}
+        onStartCloudApk={onStartCloudApk}
+        onFix={onFix}
+        autoFix={autoFix}
+      />
+      {githubSection}
+    </div>
   );
 }

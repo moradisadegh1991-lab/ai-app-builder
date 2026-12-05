@@ -149,7 +149,8 @@ export function workspaceFacts(project: ProjectView): WorkspaceFacts {
 export function currentSection(project: ProjectView, facts = workspaceFacts(project)): SectionId {
   if (!facts.specApproved) return "requirements";
   if (!facts.hasCode) return "code";
-  if (!facts.buildSucceeded || project.status !== "pushed") return "build";
+  const managedDone = project.build?.provider === "managed" && !project.build.isOutdated;
+  if (!facts.buildSucceeded || (project.status !== "pushed" && !managedDone)) return "build";
   if (project.hosting !== "none" && !facts.deployReady) return "deploy";
   return "overview";
 }
@@ -194,24 +195,37 @@ export function workspaceSections(project: ProjectView, busy: boolean): Workspac
     sections.push({ id: "preview", label: "پیش‌نمایش زنده", icon: "eye", state: "done", hint: "نسخه منتشرشده" });
   }
 
+  const managedBuild = project.build?.provider === "managed";
+  const buildDone = f.buildSucceeded && (project.status === "pushed" || (managedBuild && !project.build?.isOutdated));
+
   sections.push(
     {
       id: "build",
-      label: f.isWebsite ? "GitHub و Build" : "GitHub و APK",
-      icon: "git-branch",
-      state: mark("build", f.buildSucceeded && project.status === "pushed", !f.hasCode, f.buildFailed, f.buildRunning),
+      label: f.isWebsite ? "GitHub و Build" : "ساخت APK",
+      icon: f.isWebsite ? "git-branch" : "smartphone",
+      state: mark("build", buildDone, !f.hasCode, f.buildFailed, f.buildRunning),
       hint: project.build
         ? f.buildRunning
-          ? "در حال اجرا"
+          ? managedBuild
+            ? "بیلد ابری در حال اجرا"
+            : "در حال اجرا"
           : f.buildSucceeded
-            ? "Build موفق"
+            ? managedBuild && project.build.isOutdated
+              ? "نسخهٔ جدید آمادهٔ بیلد"
+              : managedBuild
+                ? "APK آمادهٔ دانلود"
+                : "Build موفق"
             : f.buildFailed
               ? "Build ناموفق"
               : "پایان یافت"
         : project.repo
           ? "در GitHub"
           : f.hasCode
-            ? "آماده ارسال"
+            ? f.isWebsite
+              ? "آماده ارسال"
+              : project.cloudApk?.configured
+                ? "بیلد ابری آماده"
+                : "آماده ساخت"
             : "قفل",
     },
     {
@@ -250,16 +264,50 @@ export function nextAction(project: ProjectView, githubConnected: boolean): Next
   if (!f.hasCode) {
     return { title: `تولید کد ${product}`, description: "کد کامل پروژه بر اساس نیازمندی‌های تأییدشده ساخته می‌شود.", section: "code" };
   }
-  if (!githubConnected) {
-    return { title: "اتصال GitHub", description: "کد در یک مخزن خصوصی در حساب شما ذخیره و همان‌جا Build می‌شود.", section: "build" };
-  }
+  const managedBuild = project.build?.provider === "managed";
+  const cloudApkReady = !f.isWebsite && Boolean(project.cloudApk?.configured);
+
   if (f.buildRunning) {
-    return { title: "Build در حال اجراست", description: "وضعیت هر چند ثانیه خودکار به‌روز می‌شود.", section: "build", running: true };
+    return {
+      title: managedBuild ? "بیلد ابری APK در حال اجراست" : "Build در حال اجراست",
+      description: "وضعیت هر چند ثانیه خودکار به‌روز می‌شود.",
+      section: "build",
+      running: true,
+    };
   }
   if (f.buildFailed) {
     return { title: "اصلاح خطای Build", description: "گزارش خطا را به هوش مصنوعی بدهید تا کد را اصلاح و دوباره Build کند.", section: "build" };
   }
-  if (project.status !== "pushed") {
+  if (!githubConnected) {
+    if (managedBuild && f.buildSucceeded && project.build?.isOutdated) {
+      return {
+        title: "ساخت APK از نسخهٔ جدید",
+        description: "کد پروژه تغییر کرده است؛ با ۱ کلیک نسخهٔ جدید فایل نصب اندروید را بسازید.",
+        section: "build",
+      };
+    }
+    if (managedBuild && f.buildSucceeded) {
+      if (project.hosting === "none") {
+        return { title: "نصب APK روی گوشی", description: "فایل APK آماده دانلود مستقیم است.", section: "build" };
+      }
+    } else if (cloudApkReady) {
+      return {
+        title: "ساخت ابری APK (بدون نیاز به GitHub)",
+        description: "با ۱ کلیک فایل نصب اندروید (.apk) را روی زیرساخت ابری پلتفرم بسازید و دانلود کنید.",
+        section: "build",
+      };
+    } else {
+      return { title: "اتصال GitHub", description: "کد در یک مخزن خصوصی در حساب شما ذخیره و همان‌جا Build می‌شود.", section: "build" };
+    }
+  }
+  if (project.status !== "pushed" && !(managedBuild && f.buildSucceeded && !project.build?.isOutdated)) {
+    if (managedBuild && project.build?.isOutdated) {
+      return {
+        title: "ساخت APK از نسخهٔ جدید",
+        description: "کد پروژه تغییر کرده است؛ نسخهٔ جدید فایل APK را بسازید یا به GitHub ارسال کنید.",
+        section: "build",
+      };
+    }
     return { title: project.repo ? "ارسال نسخه جدید به GitHub" : "ساخت مخزن و شروع Build", description: "آخرین نسخه کد هنوز در GitHub ثبت نشده است.", section: "build" };
   }
   if (!f.buildSucceeded) {

@@ -5,6 +5,7 @@ import { db, schema } from "./db";
 import { computeProjectDiff, type ProjectDiffResult } from "./diff";
 import { HttpError } from "./http";
 import { getIntegration } from "./integrations/store";
+import { cloudApkStatus } from "./managed-apk";
 import { managedPublishUrls } from "./managed-hosting-domain";
 import { workflowView } from "./workflows/queue";
 import { queryRows } from "./workflows/sql";
@@ -370,17 +371,19 @@ export function requireRepo(project: schema.Project) {
 
 /** Client-safe project view, used by pages and API responses. */
 export async function projectView(project: schema.Project) {
-  const [generation, generations, build, deployment, agent, managedPublish, fixRounds, workflow, cost] = await Promise.all([
-    currentGeneration(project),
-    projectGenerationHistory(project.id, project.currentGenerationId),
-    latestBuild(project.id),
-    projectDeployment(project.id),
-    projectAgent(project.id),
-    projectManagedPublish(project.id),
-    fixRoundsSinceGreen(project.id),
-    workflowView(project.id),
-    projectCost(project.id, project.userId),
-  ]);
+  const [generation, generations, build, deployment, agent, managedPublish, cloudApk, fixRounds, workflow, cost] =
+    await Promise.all([
+      currentGeneration(project),
+      projectGenerationHistory(project.id, project.currentGenerationId),
+      latestBuild(project.id),
+      projectDeployment(project.id),
+      projectAgent(project.id),
+      projectManagedPublish(project.id),
+      cloudApkStatus(project.userId, project),
+      fixRoundsSinceGreen(project.id),
+      workflowView(project.id),
+      projectCost(project.id, project.userId),
+    ]);
   return {
     id: project.id,
     name: project.name,
@@ -428,9 +431,17 @@ export async function projectView(project: schema.Project) {
     build: build
       ? {
           id: build.id,
+          provider: (build.provider === "managed" ? "managed" : "github") as "github" | "managed",
+          generationId: build.generationId ?? null,
+          isOutdated: Boolean(
+            project.currentGenerationId &&
+              build.generationId &&
+              build.generationId !== project.currentGenerationId,
+          ),
           status: build.status,
           conclusion: build.conclusion,
-          runUrl: build.runUrl,
+          // Never expose the platform's private managed builder repository URL to users.
+          runUrl: build.provider === "managed" ? null : build.runUrl,
           runNumber: build.runNumber,
           apkName: build.apkName,
           apkSizeBytes: build.apkSizeBytes,
@@ -439,6 +450,7 @@ export async function projectView(project: schema.Project) {
           createdAt: build.createdAt.toISOString(),
         }
       : null,
+    cloudApk,
     deployment: deployment
       ? {
           status: deployment.status,

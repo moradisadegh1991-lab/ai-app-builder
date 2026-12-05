@@ -122,6 +122,8 @@ export const projects = pgTable(
     githubOwner: text("github_owner"),
     githubRepo: text("github_repo"),
     githubRepoId: bigint("github_repo_id", { mode: "number" }),
+    managedBuildOwner: text("managed_build_owner"),
+    managedBuildRepo: text("managed_build_repo"),
     lastCommitSha: text("last_commit_sha"),
     lastError: text("last_error"),
     ...timestamps,
@@ -161,6 +163,11 @@ export const buildJobs = pgTable(
     projectId: uuid("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
+    generationId: uuid("generation_id").references(() => generationJobs.id, { onDelete: "set null" }),
+    // github = user's personal GitHub Actions; managed = platform-managed cloud APK builder.
+    provider: text("provider").notNull().default("github"),
+    builderOwner: text("builder_owner"),
+    builderRepo: text("builder_repo"),
     commitSha: text("commit_sha").notNull(),
     trigger: text("trigger").notNull().default("push"),
     runId: bigint("run_id", { mode: "number" }),
@@ -197,6 +204,19 @@ export const buildAdmissions = pgTable(
     buildJobId: uuid("build_job_id").references(() => buildJobs.id, { onDelete: "set null" }),
   },
   (t) => [index("build_admissions_user_created_idx").on(t.userId, t.createdAt)],
+);
+
+export const managedApkAdmissions = pgTable(
+  "managed_apk_admissions",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    planId: text("plan_id").notNull(),
+    buildJobId: uuid("build_job_id").references(() => buildJobs.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("managed_apk_admissions_user_created_idx").on(t.userId, t.createdAt)],
 );
 
 export const deployments = pgTable(
