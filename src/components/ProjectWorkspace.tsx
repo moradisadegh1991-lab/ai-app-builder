@@ -17,7 +17,9 @@ import { CodeSection } from "./workspace/CodeSection";
 import { CostEstimate } from "./workspace/CostEstimate";
 import { VisualStudio } from "./workspace/VisualStudio";
 import { CloudDeploySection, LocalDeploySection, VpsDeploySection } from "./workspace/DeploySection";
+import { CustomDomainCard } from "./workspace/CustomDomainCard";
 import { InstantPublishCard } from "./workspace/InstantPublishCard";
+import { ProjectAnalyticsCard } from "./workspace/ProjectAnalyticsCard";
 import {
   currentSection,
   initialWorkspaceError,
@@ -548,15 +550,24 @@ export function ProjectWorkspace({
           {activeSection === "deploy" && (
             <div className="flex flex-col gap-5">
               {facts.hasCode && project.template !== "expo" && (
-                <InstantPublishCard
-                  project={project}
-                  disabled={disabled}
-                  onPublish={(subdomain) =>
-                    run("publish", `${base}/publish`, "POST", subdomain ? { subdomain } : {})
-                  }
-                  onUnpublish={() => run("publish", `${base}/publish`, "DELETE")}
-                />
+                <>
+                  <InstantPublishCard
+                    project={project}
+                    disabled={disabled}
+                    onPublish={(subdomain) =>
+                      run("publish", `${base}/publish`, "POST", subdomain ? { subdomain } : {})
+                    }
+                    onUnpublish={() => run("publish", `${base}/publish`, "DELETE")}
+                  />
+                  <CustomDomainCard
+                    project={project}
+                    disabled={disabled}
+                    onProjectUpdate={applySyncedProject}
+                  />
+                </>
               )}
+
+              {facts.hasCode && <ProjectAnalyticsCard project={project} />}
 
               {project.hosting === "none" ? (
                 facts.hasCode ? (

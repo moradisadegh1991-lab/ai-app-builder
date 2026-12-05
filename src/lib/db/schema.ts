@@ -458,12 +458,59 @@ export const managedPublishes = pgTable(
   ],
 );
 
+export const customDomains = pgTable(
+  "custom_domains",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    domain: text("domain").notNull().unique(),
+    // pending | verified | failed
+    status: text("status").notNull().default("pending"),
+    verificationToken: text("verification_token").notNull(),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    ...timestamps,
+  },
+  (t) => [
+    index("custom_domains_project_idx").on(t.projectId),
+    uniqueIndex("custom_domains_domain_idx").on(t.domain),
+  ],
+);
+
+export const projectAnalyticsEvents = pgTable(
+  "project_analytics_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    // pageview | form_submit | order | cta_click
+    eventType: text("event_type").notNull(),
+    path: text("path").notNull().default("/"),
+    host: text("host"),
+    label: text("label"),
+    amountToman: bigint("amount_toman", { mode: "number" }),
+    visitorHash: text("visitor_hash"),
+    referrer: text("referrer"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("project_analytics_project_created_idx").on(t.projectId, t.createdAt),
+    index("project_analytics_project_type_idx").on(t.projectId, t.eventType, t.createdAt),
+  ],
+);
+
 export type User = typeof users.$inferSelect;
 export type Project = typeof projects.$inferSelect;
 export type GenerationJob = typeof generationJobs.$inferSelect;
 export type BuildJob = typeof buildJobs.$inferSelect;
 export type Deployment = typeof deployments.$inferSelect;
 export type ManagedPublish = typeof managedPublishes.$inferSelect;
+export type CustomDomain = typeof customDomains.$inferSelect;
+export type ProjectAnalyticsEvent = typeof projectAnalyticsEvents.$inferSelect;
 export type IntegrationProvider = (typeof integrationProvider.enumValues)[number];
 export type AppTemplate = (typeof appTemplate.enumValues)[number];
 export type ProjectKind = (typeof projectKind.enumValues)[number];

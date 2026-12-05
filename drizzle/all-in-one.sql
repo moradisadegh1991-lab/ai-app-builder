@@ -725,6 +725,36 @@ BEGIN
 END;
 $$;
 
+CREATE TABLE IF NOT EXISTS "custom_domains" (
+  "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+  "project_id" uuid NOT NULL REFERENCES "projects"("id") ON DELETE CASCADE,
+  "domain" text NOT NULL UNIQUE,
+  "status" text NOT NULL DEFAULT 'pending',
+  "verification_token" text NOT NULL,
+  "verified_at" timestamp with time zone,
+  "last_checked_at" timestamp with time zone,
+  "last_error" text,
+  "created_at" timestamp with time zone NOT NULL DEFAULT now(),
+  "updated_at" timestamp with time zone NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS "custom_domains_project_idx" ON "custom_domains" ("project_id");
+CREATE TABLE IF NOT EXISTS "project_analytics_events" (
+  "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+  "project_id" uuid NOT NULL REFERENCES "projects"("id") ON DELETE CASCADE,
+  "event_type" text NOT NULL,
+  "path" text NOT NULL DEFAULT '/',
+  "host" text,
+  "label" text,
+  "amount_toman" bigint,
+  "visitor_hash" text,
+  "referrer" text,
+  "created_at" timestamp with time zone NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS "project_analytics_project_created_idx"
+  ON "project_analytics_events" ("project_id", "created_at");
+CREATE INDEX IF NOT EXISTS "project_analytics_project_type_idx"
+  ON "project_analytics_events" ("project_id", "event_type", "created_at");
+
 CREATE SCHEMA IF NOT EXISTS drizzle;
 CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations(id serial primary key,hash text not null,created_at bigint);
 INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('c7aae28b7fc8e386b34f179a913fd0cba517157d8510f99f8a88e9617be17bb3',1793104180235);
@@ -745,5 +775,6 @@ INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('b4bcdcffdef995
 INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('be2ab7e86d1089489d25be5913a66047f903c9f8ec7367de251a5c9139eea2c4',1795000000010);
 INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('971a7b8bdef33a19e1dd354fc8f3830241382e89540afff85ebccb850d9a1807',1795000000020);
 INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('0a168218341f4a736457a9dfed6898564540133c5fda78195db048610cc13c1f',1795000000030);
+INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('7dfb2fdb8e54b3a07e40bc421663c397382beb114781e539c50ac3f6b55467cd',1795000000040);
 END
 $setup$;

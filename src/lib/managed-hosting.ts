@@ -9,6 +9,7 @@ import {
   validateSubdomain,
 } from "./managed-hosting-domain";
 import { buildLivePreviewHtml } from "./preview/bundle";
+import { buildAnalyticsTrackerCode } from "./project-analytics";
 import type { AppSpec } from "./spec";
 import type { GeneratedFile } from "./templates/types";
 
@@ -30,7 +31,7 @@ function escapeHtmlAttr(value: string): string {
 export const MANAGED_SITE_SECURITY_HEADERS: Record<string, string> = {
   "content-type": "text/html; charset=utf-8",
   "content-security-policy":
-    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; frame-ancestors 'self'; base-uri 'none'; form-action 'self'",
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "cache-control": "public, max-age=30, stale-while-revalidate=60",
@@ -91,9 +92,15 @@ export async function buildManagedPublishHtml(input: {
     headExtras += `    <link rel="icon" type="image/svg+xml" href="${faviconUri}" />\n`;
   }
 
-  const html = compiled.html.includes("</head>")
+  let html = compiled.html.includes("</head>")
     ? compiled.html.replace("</head>", `${headExtras}  </head>`)
     : compiled.html;
+
+  const trackerCode = buildAnalyticsTrackerCode(input.subdomain);
+  const closeScriptIdx = html.lastIndexOf("</script>");
+  if (closeScriptIdx !== -1) {
+    html = `${html.slice(0, closeScriptIdx)}\n${trackerCode}\n${html.slice(closeScriptIdx)}`;
+  }
 
   return {
     ok: true,

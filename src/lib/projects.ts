@@ -1,12 +1,14 @@
 import { and, desc, eq, lt, ne, sql } from "drizzle-orm";
 import { attachmentSummary } from "./attachments";
 import { projectCost } from "./billing/project-cost";
+import { listProjectCustomDomains } from "./custom-domains";
 import { db, schema } from "./db";
 import { computeProjectDiff, type ProjectDiffResult } from "./diff";
 import { HttpError } from "./http";
 import { getIntegration } from "./integrations/store";
 import { cloudApkStatus } from "./managed-apk";
 import { managedPublishUrls } from "./managed-hosting-domain";
+import { getProjectAnalyticsSummary } from "./project-analytics";
 import { workflowView } from "./workflows/queue";
 import { queryRows } from "./workflows/sql";
 
@@ -371,19 +373,32 @@ export function requireRepo(project: schema.Project) {
 
 /** Client-safe project view, used by pages and API responses. */
 export async function projectView(project: schema.Project) {
-  const [generation, generations, build, deployment, agent, managedPublish, cloudApk, fixRounds, workflow, cost] =
-    await Promise.all([
-      currentGeneration(project),
-      projectGenerationHistory(project.id, project.currentGenerationId),
-      latestBuild(project.id),
-      projectDeployment(project.id),
-      projectAgent(project.id),
-      projectManagedPublish(project.id),
-      cloudApkStatus(project.userId, project),
-      fixRoundsSinceGreen(project.id),
-      workflowView(project.id),
-      projectCost(project.id, project.userId),
-    ]);
+  const [
+    generation,
+    generations,
+    build,
+    deployment,
+    agent,
+    managedPublish,
+    cloudApk,
+    analytics,
+    fixRounds,
+    workflow,
+    cost,
+  ] = await Promise.all([
+    currentGeneration(project),
+    projectGenerationHistory(project.id, project.currentGenerationId),
+    latestBuild(project.id),
+    projectDeployment(project.id),
+    projectAgent(project.id),
+    projectManagedPublish(project.id),
+    cloudApkStatus(project.userId, project),
+    getProjectAnalyticsSummary(project.id, 14),
+    fixRoundsSinceGreen(project.id),
+    workflowView(project.id),
+    projectCost(project.id, project.userId),
+  ]);
+  const customDomains = await listProjectCustomDomains(project.id, managedPublish?.subdomain ?? null);
   return {
     id: project.id,
     name: project.name,
@@ -487,6 +502,8 @@ export async function projectView(project: schema.Project) {
           updatedAt: managedPublish.updatedAt.toISOString(),
         }
       : null,
+    customDomains,
+    analytics,
     createdAt: project.createdAt.toISOString(),
     updatedAt: project.updatedAt.toISOString(),
   };

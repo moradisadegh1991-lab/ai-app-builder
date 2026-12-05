@@ -75,5 +75,8 @@ export const env = {
   managedApkGithubToken: () => optional("MANAGED_APK_GITHUB_TOKEN"),
   managedApkGithubOrg: () => optional("MANAGED_APK_GITHUB_ORG"),
   managedApkConfigured: () => Boolean(optional("MANAGED_APK_GITHUB_TOKEN")),
+  // Optional DNS targets shown in the Custom Domain (.ir / .com) setup wizard.
+  managedCnameTarget: () => optional("MANAGED_CNAME_TARGET"),
+  managedServerIp: () => optional("MANAGED_SERVER_IP"),
   isProduction: () => process.env.NODE_ENV === "production",
 };

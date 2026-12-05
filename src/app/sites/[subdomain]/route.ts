@@ -1,4 +1,5 @@
 import { loadLiveManagedSite, MANAGED_SITE_SECURITY_HEADERS } from "@/lib/managed-hosting";
+import { recordPublicSitePageview } from "@/lib/project-analytics";
 
 const NOT_FOUND_HTML = `<!doctype html>
 <html lang="fa" dir="rtl">
@@ -23,7 +24,7 @@ const NOT_FOUND_HTML = `<!doctype html>
 
 /** Public zero-auth renderer for projects published on `*.idea2app.ir` (and `/sites/[subdomain]`). */
 export async function GET(
-  _request: Request,
+  request: Request,
   ctx: { params: Promise<{ subdomain: string }> },
 ) {
   const { subdomain } = await ctx.params;
@@ -39,6 +40,8 @@ export async function GET(
       },
     });
   }
+
+  await recordPublicSitePageview(site.projectId, request);
 
   return new Response(site.html, {
     status: 200,

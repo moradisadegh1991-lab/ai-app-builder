@@ -5,6 +5,7 @@ import { Icon } from "../ui/Icon";
 import { DEPLOYMENT_STATUS, TONE_BADGE, VPS_STATUS, buildStatus, projectStatus } from "../ui/status";
 import { deployLabel, type NextAction, type SectionId, type WorkspaceSection } from "./model";
 import { ExternalLink, Fact, Section, StepMarker } from "./parts";
+import { ProjectAnalyticsCard } from "./ProjectAnalyticsCard";
 
 const TEMPLATE_LABEL: Record<string, string> = {
   web: "وب‌سایت React + Vite",
@@ -121,6 +122,17 @@ export function OverviewSection({
                 <span className={TONE_BADGE[deploy.tone]}>{deploy.label}</span>
               </Fact>
             )}
+            {project.customDomains?.some((d) => d.status === "verified") && (
+              <Fact label="دامنهٔ اختصاصی">
+                {project.customDomains
+                  .filter((d) => d.status === "verified")
+                  .map((d) => (
+                    <ExternalLink key={d.id} href={d.url} className="ltr me-2">
+                      {d.domain}
+                    </ExternalLink>
+                  ))}
+              </Fact>
+            )}
             {project.generation?.model && (
               <Fact label="مدل آخرین تولید">
                 <span className="ltr font-mono text-xs">{project.generation.model}</span>
@@ -129,6 +141,13 @@ export function OverviewSection({
           </dl>
         </Section>
       </div>
+
+      {(project.managedPublish?.status === "live" ||
+        (project.analytics?.totals.pageviews ?? 0) > 0 ||
+        (project.analytics?.totals.orders ?? 0) > 0 ||
+        (project.analytics?.totals.formSubmits ?? 0) > 0) && (
+        <ProjectAnalyticsCard project={project} />
+      )}
     </div>
   );
 }

@@ -127,6 +127,13 @@
       "when": 1795000000030,
       "tag": "0017_managed_cloud_apk_builds",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795000000040,
+      "tag": "0018_custom_domains_and_analytics",
+      "breakpoints": true
     }
   ]
 }

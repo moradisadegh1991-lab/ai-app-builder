@@ -30,6 +30,7 @@ export const RESERVED_SUBDOMAINS = new Set([
   "staging",
   "preview",
   "sites",
+  "domain",
   "showcase",
   "idea2app",
   "root",

@@ -6,10 +6,10 @@
 
 ## ایستگاه فعلی (Current Checkpoint)
 
-- **پیشرفت کل**: `12 / 14` بخش تکمیل و تست‌شده (`86%`)
+- **پیشرفت کل**: `13 / 14` بخش تکمیل و تست‌شده (`93%`)
 - **فاز فعال**: فاز ۳ — مقیاس‌پذیری و درآمد اشتراکی پایدار (Managed SaaS & Growth)
-- **کار بعدی آمادهٔ اجرا**: **`P3-3`** — اتصال دامنهٔ اختصاصی + آنالیتیکس داخلی پروژه‌ها
-- **آخرین کامیت تأییدشده روی `main`**: `P3-2` (ثبت‌شده در جدول پیشرفت پایین)
+- **کار بعدی آمادهٔ اجرا**: **`P3-4`** — گالری عمومی نمونه‌کارها و ریمیکس اجتماعی (Showcase & PLG Loop)
+- **آخرین کامیت تأییدشده روی `main`**: `P3-3` (ثبت‌شده در جدول پیشرفت پایین)
 
 ---
 
@@ -126,8 +126,15 @@
     - کارت ۱-کلیکی `CloudApkBuildCard.tsx` با نوار سهمیه، پیشرفت زنده، دانلود مستقیم APK و اصلاح خودکار خطا در هر دو بخش `BuildSection.tsx` و `CodeSection.tsx` + ارتقای `workspace/model.ts` (هدایت مستقیم اپ‌ها به بیلد ابری بدون مانع GitHub) و جدول مقایسهٔ `/pricing`.
     - تست‌های کامل واحد، سهمیه‌بندی اتمی، امنیت و API با دیتابیس PGlite (`tests/managed-cloud-apk.test.ts` — ۵ تست جامع، کل مجموعه ۳۴۹/۳۴۹ پاس + `build:selfhost` موفق).
 
-- [ ] **P3-3 — اتصال دامنهٔ اختصاصی + آنالیتیکس داخلی پروژه‌ها**
+- [x] **P3-3 — اتصال دامنهٔ اختصاصی + آنالیتیکس داخلی پروژه‌ها**
   - **هدف**: اتصال دامنهٔ `.ir` / `.com` و نمایش آمار بازدید، ثبت فرم و سفارش برای صاحبان سایت/اپ.
+  - **تحویل‌دادنی‌ها**:
+    - جداول جدید `custom_domains` و `project_analytics_events` در `src/lib/db/schema.ts` + مایگریشن `drizzle/0018_custom_domains_and_analytics.sql` (و همگام‌سازی `_journal.json` و `all-in-one.sql`).
+    - موتور اعتبارسنجی دامنهٔ `.ir`/`.com` و ساخت راهنمای DNS (TXT + CNAME/A برای آروان‌کلود، کلودفلر و ثبت‌کننده‌ها) در `src/lib/custom-domains-shared.ts` و تأیید واقعی DNS (`resolveTxt`/`resolveCname`/`resolve4`) در `src/lib/custom-domains.ts` + مسیریابی دامنه‌های اختصاصی در `src/proxy.ts` و رندر عمومی `GET /sites/domain/[domain]`.
+    - موتور آنالیتیکس داخلی حریم‌خصوصی‌محور (`src/lib/project-analytics.ts`) بدون کوکی و بدون ذخیرهٔ IP خام، تزریق خودکار ردیاب سبک درون بستهٔ HTML منتشرشده (با حفظ تک‌تگ `<script>` و `connect-src 'self'` در CSP) برای ثبت خودکار بازدید صفحه، بازدیدکنندهٔ یکتا، ارسال فرم، سفارش/رزرو و مبلغ تومانی.
+    - مسیرهای API: `GET/POST /api/projects/[id]/domains`، `DELETE /api/projects/[id]/domains/[domainId]`، `POST /api/projects/[id]/domains/[domainId]/verify`، `GET /api/projects/[id]/analytics` و دریافت‌کنندهٔ rate-limited عمومی `POST /api/public/analytics`.
+    - کارت‌های تعاملی `CustomDomainCard.tsx` (با کپی ۱-کلیکی رکوردهای DNS و بررسی زنده) و `ProjectAnalyticsCard.tsx` (۴ کارت KPI، نمودار روند روزانهٔ ۷/۱۴/۳۰ روزه و فید آخرین فرم‌ها و سفارش‌ها) در `ProjectWorkspace.tsx` و `OverviewSection.tsx` + به‌روزرسانی جدول مقایسهٔ `/pricing`.
+    - تست‌های کامل واحد، `proxy.ts`، تأیید DNS، رندر دامنهٔ اختصاصی و آنالیتیکس روی PGlite (`tests/custom-domains-and-analytics.test.ts` — ۳ تست جامع، کل مجموعه ۳۵۲/۳۵۲ پاس + `build:selfhost` موفق).
 
 - [ ] **P3-4 — گالری عمومی نمونه‌کارها و ریمیکس اجتماعی (Showcase & PLG Loop)**
   - **هدف**: صفحهٔ نمایش نمونه‌کارهای ساخته‌شده با Idea2App AI و دکمهٔ «شبیه این بساز» برای جذب ارگانیک کاربر.
@@ -149,4 +156,5 @@
 | `P2-3` | 2026-12-04 | ✅ تکمیل | `7e08245` | `typecheck` (۰ خطا) · `npm test` (۳۳۸/۳۳۸) · `next build` موفق |
 | `P2-4` | 2026-12-05 | ✅ تکمیل | `e806c6c` | `typecheck` (۰ خطا) · `npm test` (۳۴۲/۳۴۲) · `next build` موفق |
 | `P3-1` | 2026-12-05 | ✅ تکمیل | `860f5cf` | `typecheck` (۰ خطا) · `npm test` (۳۴۴/۳۴۴) · `next build` + `selfhost` موفق |
-| `P3-2` | 2026-12-05 | ✅ تکمیل | `feat(p3-2)` | `typecheck` (۰ خطا) · `npm test` (۳۴۹/۳۴۹) · `next build` + `selfhost` موفق |
+| `P3-2` | 2026-12-05 | ✅ تکمیل | `e4f7804` | `typecheck` (۰ خطا) · `npm test` (۳۴۹/۳۴۹) · `next build` + `selfhost` موفق |
+| `P3-3` | 2026-12-05 | ✅ تکمیل | `feat(p3-3)` | `typecheck` (۰ خطا) · `npm test` (۳۵۲/۳۵۲) · `next build` + `selfhost` موفق |
