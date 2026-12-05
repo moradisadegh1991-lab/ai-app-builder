@@ -8,6 +8,9 @@ const BUILD_SCRIPT = `#!/usr/bin/env bash
 set -euo pipefail
 
 npm install --no-audit --no-fund
+if [ -f scripts/generate-expo-assets.mjs ]; then
+  node scripts/generate-expo-assets.mjs
+fi
 # Align native module versions with the installed Expo SDK.
 npx expo install --fix
 npx expo prebuild --platform android --no-install
@@ -68,8 +71,18 @@ export function expoFiles(ctx: TemplateContext, needsBackend: boolean): Generate
               version: "1.0.0",
               orientation: "portrait",
               userInterfaceStyle: "automatic",
+              icon: "./assets/icon.png",
+              splash: {
+                image: "./assets/splash-icon.png",
+                resizeMode: "contain",
+                backgroundColor: palette.primary,
+              },
               android: {
                 package: ctx.packageId,
+                adaptiveIcon: {
+                  foregroundImage: "./assets/adaptive-icon.png",
+                  backgroundColor: palette.primary,
+                },
                 permissions: ctx.androidPermissions,
               },
             },

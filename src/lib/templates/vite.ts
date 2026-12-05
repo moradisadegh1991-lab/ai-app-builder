@@ -115,6 +115,9 @@ export default defineConfig({
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="${spec.primaryColor}" />
     <meta name="description" content="${escapeHtml(spec.summary.slice(0, 160))}" />
+    <link rel="icon" type="image/svg+xml" href="/brand/icon.svg" />
+    <link rel="apple-touch-icon" href="/brand/icon.svg" />
+    <link rel="manifest" href="/site.webmanifest" />
 ${buildSeoHeadTags(spec, ctx.slug)}    <title>${escapeHtml(spec.appName)}</title>
   </head>
   <body>

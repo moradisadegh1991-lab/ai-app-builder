@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { DESIGN_STYLE_PRESETS, resolveDesignPreset, type DesignStyleId } from "@/lib/design-presets";
 import type { AppSpec } from "@/lib/spec";
 import { Icon } from "../ui/Icon";
+import { BrandAssetsCard } from "./BrandAssetsCard";
 import { BusinessModulesPicker } from "./BusinessModulesPicker";
 import { Section } from "./parts";
 import { SitemapPreview } from "./SitemapPreview";
@@ -370,6 +371,9 @@ export function RequirementsSection({
             })}
           </div>
         </div>
+
+        {/* Live Auto-Generated Brand & App Assets Preview */}
+        <BrandAssetsCard spec={draft} productKind={productKind} />
 
         {/* Plug-and-Play Business Modules (Stage 1 pre-selection) */}
         <BusinessModulesPicker

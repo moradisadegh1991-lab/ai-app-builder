@@ -6,10 +6,10 @@
 
 ## ایستگاه فعلی (Current Checkpoint)
 
-- **پیشرفت کل**: `9 / 14` بخش تکمیل و تست‌شده (`64%`)
-- **فاز فعال**: فاز ۲ — تمپلیت‌های واقعی و ماژول‌های پول‌ساز کسب‌وکار
-- **کار بعدی آمادهٔ اجرا**: **`P2-4`** — تولید خودکار دارایی‌های برند و آیکون واقعی APK (Brand & App Assets)
-- **آخرین کامیت تأییدشده روی `main`**: `P2-3` (ثبت‌شده در جدول پیشرفت پایین)
+- **پیشرفت کل**: `10 / 14` بخش تکمیل و تست‌شده (`71%`)
+- **فاز فعال**: فاز ۳ — مقیاس‌پذیری و درآمد اشتراکی پایدار (Managed SaaS & Growth)
+- **کار بعدی آمادهٔ اجرا**: **`P3-1`** — انتشار فوری ۱-کلیکی روی ساب‌دامین مدیریت‌شده (`*.idea2app.ir`)
+- **آخرین کامیت تأییدشده روی `main`**: `P2-4` (ثبت‌شده در جدول پیشرفت پایین)
 
 ---
 
@@ -96,8 +96,13 @@
     - مسیر `POST /api/projects/[id]/modules` برای نصب فوری ۱-کلیکی (۰ توکن با تأیید کامپایلر و ثبت نسخه در تاریخچه) یا اتصال هوشمند به صفحات با AI + کامپوننت `BusinessModulesPicker.tsx` در هر دو مرحلهٔ نیازمندی‌ها و استودیوی کد.
     - تست‌های کامل واحد، کامپایلر/امنیت `verifier.ts`، پیش‌نمایش زنده و API با دیتابیس PGlite (`tests/business-modules.test.ts` و `tests/business-modules-api.test.ts` — ۵ تست جدید، کل مجموعه ۳۳۸/۳۳۸ پاس).
 
-- [ ] **P2-4 — تولید خودکار دارایی‌های برند و آیکون واقعی APK (Brand & App Assets)**
+- [x] **P2-4 — تولید خودکار دارایی‌های برند و آیکون واقعی APK (Brand & App Assets)**
   - **هدف**: تولید خودکار آیکون اپلیکیشن (Adaptive Icon)، Splash Screen و گرافیک/کاورهای SVG متناسب با رنگ و حوزهٔ برند در قالب‌های Web، Capacitor و Expo.
+  - **تحویل‌دادنی‌ها**:
+    - موتور ایزومورفیک تولید دارایی‌های برند (`src/lib/brand-assets.ts`) با تشخیص هوشمند حوزهٔ کسب‌وکار (فروشگاه، کلینیک، کافه/رستوران، CRM، بازرسی میدانی، آموزش، شرکتی، عمومی) و تولید SVGهای ایمن (ضد XSS) برای آیکون اپ، صفحهٔ شروع (Splash) و کاور OpenGraph (۱۲۰۰×۶۳۰) متناسب با پالت و سبک بصری انتخاب‌شده.
+    - تزریق خودکار در قالب‌ها: Web/PWA (`public/brand/*.svg`، `public/site.webmanifest`، لینک Favicon/Apple Touch/OG Image در `index.html`)، Capacitor (`scripts/apply-android-assets.mjs` برای تولید VectorDrawable بومی اندروید `ic_launcher_foreground.xml`، `ic_launcher_background.xml`، `mipmap-anydpi-v26/ic_launcher*.xml` و `drawable/splash.xml` در CI) و Expo (`app.json` icon/splash/adaptiveIcon + اسکریپت بدون وابستگی `scripts/generate-expo-assets.mjs` برای تولید PNGهای واقعی).
+    - کارت پیش‌نمایش زنده و دانلود ۱-کلیکی SVGها (`BrandAssetsCard.tsx`) در هر دو مرحلهٔ نیازمندی‌ها (`RequirementsSection.tsx`) و استودیوی کد (`CodeSection.tsx`).
+    - تست‌های کامل واحد، قالب‌ها و اجرای واقعی اسکریپت‌های Capacitor و Expo (`tests/brand-assets.test.ts` — ۴ تست جدید، کل مجموعه ۳۴۲/۳۴۲ پاس).
 
 ---
 
@@ -129,4 +134,5 @@
 | `P1-4` | 2026-12-04 | ✅ تکمیل | `6160a92` | `typecheck` (۰ خطا) · `npm test` (۳۱۹/۳۱۹) · `next build` موفق |
 | `P2-1` | 2026-12-04 | ✅ تکمیل | `8c7a92e` | `typecheck` (۰ خطا) · `npm test` (۳۲۶/۳۲۶) · `next build` موفق |
 | `P2-2` | 2026-12-04 | ✅ تکمیل | `2ddb6bf` | `typecheck` (۰ خطا) · `npm test` (۳۳۳/۳۳۳) · `next build` موفق |
-| `P2-3` | 2026-12-04 | ✅ تکمیل | `feat(p2-3)` | `typecheck` (۰ خطا) · `npm test` (۳۳۸/۳۳۸) · `next build` موفق |
+| `P2-3` | 2026-12-04 | ✅ تکمیل | `7e08245` | `typecheck` (۰ خطا) · `npm test` (۳۳۸/۳۳۸) · `next build` موفق |
+| `P2-4` | 2026-12-05 | ✅ تکمیل | `feat(p2-4)` | `typecheck` (۰ خطا) · `npm test` (۳۴۲/۳۴۲) · `next build` موفق |

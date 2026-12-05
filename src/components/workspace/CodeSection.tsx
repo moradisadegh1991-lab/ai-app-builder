@@ -6,6 +6,7 @@ import type { BusinessModuleId } from "@/lib/business-modules/catalog";
 import type { PreviewEditTarget } from "@/lib/edit-target";
 import type { ProjectView } from "@/lib/projects";
 import { Icon, type IconName } from "../ui/Icon";
+import { BrandAssetsCard } from "./BrandAssetsCard";
 import { BusinessModulesPicker } from "./BusinessModulesPicker";
 import { DiffSummaryPanel } from "./DiffSummaryPanel";
 import { InteractiveProductPreview } from "./InteractiveProductPreview";
@@ -720,6 +721,9 @@ export function CodeSection({
               onClose={() => setDiffDismissedForId(inspectedDiffId)}
             />
           )}
+
+          {/* Auto-Generated Brand & APK Assets Showcase */}
+          {spec && <BrandAssetsCard spec={spec} productKind={project.kind} slug={project.slug} />}
 
           {/* Plug-and-Play Business Modules (1-click install / AI wire-up) */}
           {onApplyModules && spec && (

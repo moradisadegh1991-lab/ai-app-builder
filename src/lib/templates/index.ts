@@ -1,3 +1,4 @@
+import { brandAssetFiles } from "../brand-assets";
 import { businessModuleEnvDocs, businessModuleFiles } from "../business-modules";
 import type { AppTemplate } from "../db/schema";
 import type { AppSpec } from "../spec";
@@ -153,6 +154,7 @@ function buildTemplateFiles(
   const templateFiles: GeneratedFile[] = [
     ...appFiles,
     ...(needsBackend ? backendFiles() : []),
+    ...brandAssetFiles(template, spec),
     ...businessModuleFiles(template, slug, spec),
     { path: workflowPath(template), content: buildWorkflow(template, slug) },
     { path: MANIFEST_PATH, content: projectManifest(template, needsBackend) },

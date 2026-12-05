@@ -735,9 +735,11 @@ export function buildSeoHeadTags(spec: AppSpec, slug: string): string {
     <meta property="og:title" content="${title}" />
     <meta property="og:description" content="${desc}" />
     <meta property="og:url" content="${siteUrl}/" />
+    <meta property="og:image" content="${siteUrl}/brand/cover.svg" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${title}" />
     <meta name="twitter:description" content="${desc}" />
+    <meta name="twitter:image" content="${siteUrl}/brand/cover.svg" />
     <script type="application/ld+json">${jsonLd}</script>
 `;
 }

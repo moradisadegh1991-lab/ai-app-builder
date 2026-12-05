@@ -24,6 +24,9 @@ npm run build
 if [ ! -d android ]; then
   npx cap add android
 fi
+if [ -f scripts/apply-android-assets.mjs ]; then
+  node scripts/apply-android-assets.mjs
+fi
 if [ -f android-permissions.txt ]; then
   node scripts/add-android-permissions.mjs
 fi
