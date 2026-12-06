@@ -42,11 +42,7 @@ const ALLOWED_HOST_PACKAGES = new Set([
   "scheduler",
 ]);
 
-/** Clean functional browser shims for vetted libraries not installed in the host platform's node_modules. */
-const VIRTUAL_SHIMS: Record<string, string> = {
-  "lucide-react": `
-import React from "react";
-const PATHS = {
+const LUCIDE_ICON_PATHS: Record<string, string> = {
   Home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
   Search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
   Plus: '<path d="M12 5v14M5 12h14"/>',
@@ -105,6 +101,73 @@ const PATHS = {
   Sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   Moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
 };
+
+const RESERVED_IDENTIFIERS = new Set([
+  "default",
+  "class",
+  "function",
+  "var",
+  "let",
+  "const",
+  "return",
+  "import",
+  "export",
+  "new",
+  "delete",
+  "in",
+  "of",
+  "typeof",
+  "void",
+  "yield",
+  "await",
+  "super",
+  "this",
+  "null",
+  "true",
+  "false",
+]);
+
+/** Collects all named icon identifiers imported from `lucide-react` across virtual project files. */
+function collectLucideIconImports(fileMap: Map<string, string>): string[] {
+  const names = new Set<string>();
+  const importRe = /import\s+(?:type\s+)?\{([^}]+)\}\s+from\s+["']lucide-react["']/g;
+  for (const [filePath, content] of fileMap.entries()) {
+    if (!/\.(tsx?|jsx?)$/.test(filePath)) continue;
+    for (const match of content.matchAll(importRe)) {
+      const block = (match[1] ?? "")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/\/\/[^\n]*/g, "");
+      for (const rawPart of block.split(",")) {
+        const cleaned = rawPart.trim().replace(/^type\s+/, "");
+        if (!cleaned) continue;
+        const importedName = (cleaned.split(/\s+as\s+/)[0] ?? "").trim();
+        if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(importedName) && !RESERVED_IDENTIFIERS.has(importedName)) {
+          names.add(importedName);
+        }
+      }
+    }
+  }
+  return [...names];
+}
+
+/**
+ * Generates a pure ESM `lucide-react` virtual module with real static named exports for every
+ * built-in and project-imported icon (avoiding CommonJS Proxy `__toESM` empty ownKeys bugs).
+ */
+function buildLucideShimSource(extraNames: Iterable<string>): string {
+  const allNames = new Set<string>(Object.keys(LUCIDE_ICON_PATHS));
+  for (const name of extraNames) {
+    if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) && !RESERVED_IDENTIFIERS.has(name)) {
+      allNames.add(name);
+    }
+  }
+  const namedExports = [...allNames]
+    .map((name) => `export const ${name} = getIcon(${JSON.stringify(name)});`)
+    .join("\n");
+
+  return `
+import React from "react";
+const PATHS = ${JSON.stringify(LUCIDE_ICON_PATHS)};
 const FALLBACK = '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/>';
 function makeIcon(name) {
   const inner = PATHS[name] || FALLBACK;
@@ -127,16 +190,24 @@ function makeIcon(name) {
   };
 }
 const cache = new Map();
-const proxy = new Proxy({}, {
+function getIcon(name) {
+  if (!cache.has(name)) cache.set(name, makeIcon(name));
+  return cache.get(name);
+}
+${namedExports}
+const defaultProxy = new Proxy({}, {
   get(_t, prop) {
-    if (prop === "__esModule") return true;
     if (typeof prop !== "string") return undefined;
-    if (!cache.has(prop)) cache.set(prop, makeIcon(prop));
-    return cache.get(prop);
+    return getIcon(prop);
   },
 });
-module.exports = proxy;
-`,
+export default defaultProxy;
+`;
+}
+
+/** Clean functional browser shims for vetted libraries not installed in the host platform's node_modules. */
+const VIRTUAL_SHIMS: Record<string, string> = {
+  "lucide-react": buildLucideShimSource([]),
 
   "react-router-dom": `
 import React, { createContext, useContext, useMemo, useState } from "react";
@@ -543,8 +614,9 @@ if (rootEl) {
         loader: "js",
       }));
 
+      const dynamicLucideShim = buildLucideShimSource(collectLucideIconImports(fileMap));
       build.onLoad({ filter: /.*/, namespace: "preview-shim" }, (args) => ({
-        contents: VIRTUAL_SHIMS[args.path] ?? "export {};",
+        contents: args.path === "lucide-react" ? dynamicLucideShim : VIRTUAL_SHIMS[args.path] ?? "export {};",
         loader: "js",
         resolveDir: process.cwd(),
       }));

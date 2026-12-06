@@ -176,4 +176,39 @@ describe("in-memory sandboxed live preview compiler", () => {
     expect(json.generationId).toBe("gen-42");
     expect(json.html).toContain("کافه سپید");
   });
+
+  it("exports lucide-react icons as real ESM named exports so React never throws error #130 (undefined element type)", async () => {
+    const result = await buildLivePreviewHtml({
+      files: [
+        {
+          path: "src/App.tsx",
+          content: `import { ShoppingBag, Coffee, NonStandardCustomIcon as CustomGlyph } from "lucide-react";
+export default function App() {
+  if (typeof ShoppingBag !== "function" || typeof Coffee !== "function" || typeof CustomGlyph !== "function") {
+    throw new Error("ICON_UNDEFINED");
+  }
+  return (
+    <div>
+      <ShoppingBag size={18} />
+      <Coffee size={18} />
+      <CustomGlyph size={18} />
+    </div>
+  );
+}`,
+        },
+      ],
+      spec,
+      template: "web",
+      slug: "icon-check",
+    });
+
+    expect(result.ok).toBe(true);
+    const html = result.html!;
+    // Must emit direct ESM icon bindings, NOT CommonJS `exports = new Proxy(...)` which breaks esbuild __toESM!
+    expect(html).not.toMatch(/\.exports\s*=\s*new Proxy/);
+    // All 3 icons (built-in ShoppingBag, custom Coffee, aliased NonStandardCustomIcon) must be statically generated
+    expect(html).toContain('"ShoppingBag"');
+    expect(html).toContain('"Coffee"');
+    expect(html).toContain('"NonStandardCustomIcon"');
+  });
 });
