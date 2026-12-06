@@ -8,10 +8,7 @@ import { enqueueWorkflow, resumeWorkflow } from "../src/lib/workflows/queue";
 import { workOne } from "../src/lib/workflows/worker";
 import { PRIMARY_DEVELOPER_EMAIL } from "../src/lib/platform/config";
 import { appSpecSchema } from "../src/lib/spec";
-import {
-  FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS,
-  FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
-} from "../src/lib/agents/orchestrator";
+import { FRONTEND_SCREENS_MAX_OUTPUT_TOKENS } from "../src/lib/agents/orchestrator";
 
 const h = vi.hoisted(() => ({ database: null as unknown }));
 vi.mock("../src/lib/db", async () => ({
@@ -128,7 +125,7 @@ const fullstackScreensOutput = {
   files: [
     {
       path: "src/App.tsx",
-      content: `import { useEffect, useState } from "react";\nimport { apiFetch } from "./lib/api";\nimport { Layout } from "./components/Layout";\nimport { INITIAL_ITEMS } from "./data/seed";\nimport type { Item } from "./types";\nexport default function App() {\n  const [items, setItems] = useState<Item[]>(INITIAL_ITEMS);\n  useEffect(() => { void apiFetch<Item[]>("/api/tasks").then((rows) => { if (Array.isArray(rows) && rows.length) setItems(rows); }).catch(() => undefined); }, []);\n  return <Layout title="مدیریت کار تیمی"><ul>{items.map((item) => <li key={item.id}>{item.title}</li>)}</ul></Layout>;\n}`,
+      content: `import { useEffect, useState } from "react";\nimport { apiFetch } from "./lib/api";\nimport { Layout } from "./components/Layout";\nimport { INITIAL_APP_RECORDS } from "./data/seed";\nimport type { AppRecord } from "./types";\nexport default function App() {\n  const [items, setItems] = useState<AppRecord[]>(INITIAL_APP_RECORDS);\n  useEffect(() => { void apiFetch<AppRecord[]>("/api/tasks").then((rows) => { if (Array.isArray(rows) && rows.length) setItems(rows); }).catch(() => undefined); }, []);\n  return <Layout title="مدیریت کار تیمی"><ul>{items.map((item) => <li key={item.id}>{item.title}</li>)}</ul></Layout>;\n}`,
     },
   ],
   libraries: [],
@@ -139,7 +136,7 @@ const offlineScreensOutput = {
   files: [
     {
       path: "src/App.tsx",
-      content: `import { useState } from "react";\nimport { Layout } from "./components/Layout";\nimport { INITIAL_ITEMS } from "./data/seed";\nimport type { Item } from "./types";\nexport default function App() {\n  const [items] = useState<Item[]>(INITIAL_ITEMS);\n  return <Layout title="ایده‌یار"><ul>{items.map((item) => <li key={item.id}>{item.title}</li>)}</ul></Layout>;\n}`,
+      content: `import { useState } from "react";\nimport { Layout } from "./components/Layout";\nimport { INITIAL_APP_RECORDS } from "./data/seed";\nimport type { AppRecord } from "./types";\nexport default function App() {\n  const [items] = useState<AppRecord[]>(INITIAL_APP_RECORDS);\n  return <Layout title="ایده‌یار"><ul>{items.map((item) => <li key={item.id}>{item.title}</li>)}</ul></Layout>;\n}`,
     },
   ],
   libraries: [],
@@ -238,18 +235,14 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
       runId = await enqueueWorkflow(devUser!, project!, { kind: "code", provider: "openai" });
       expect(await workOne(undefined, { runId })).toBe(true);
 
-      // Run 1 assertions: architecture, backend, frontend-foundation succeeded; frontend timed out ambiguously.
-      expect(callLog).toHaveLength(4);
+      // Run 1 assertions: frontend-foundation ran deterministically (0 gateway calls);
+      // architecture & backend succeeded; frontend timed out ambiguously.
+      expect(callLog).toHaveLength(3);
       expect(callLog.map((c) => c.step).sort()).toEqual([
         "architecture",
         "backend",
         "frontend",
-        "frontend-foundation",
       ]);
-      expect(callLog.find((c) => c.step === "frontend-foundation")).toMatchObject({
-        model: "Gemini-2.5-Flash",
-        maxTokens: FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS,
-      });
       expect(callLog.find((c) => c.step === "frontend")).toMatchObject({
         model: "Gemini-2.5-Flash",
         maxTokens: FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
@@ -257,7 +250,7 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
 
       // Ambiguous timeout MUST NOT trigger an automatic second paid request on worker re-poll.
       expect(await workOne(undefined, { runId })).toBe(false);
-      expect(callLog).toHaveLength(4);
+      expect(callLog).toHaveLength(3);
 
       const [failedRun] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
       expect(failedRun?.status).toBe("failed");
@@ -275,23 +268,23 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
         frontend: "failed",
       });
 
-      // Exactly 3 settled reservations + 1 retained 'held' reservation for the ambiguous timeout.
+      // Exactly 2 settled reservations + 1 retained 'held' reservation for the ambiguous timeout (0 for deterministic foundation).
       const resAfterTimeout = await database
         .select()
         .from(schema.usageReservations)
         .where(eq(schema.usageReservations.runId, runId));
-      expect(resAfterTimeout).toHaveLength(4);
-      expect(resAfterTimeout.filter((r) => r.state === "settled")).toHaveLength(3);
+      expect(resAfterTimeout).toHaveLength(3);
+      expect(resAfterTimeout.filter((r) => r.state === "settled")).toHaveLength(2);
       const heldRes = resAfterTimeout.filter((r) => r.state === "held");
       expect(heldRes).toHaveLength(1);
 
-      // Canonical Arvan response IDs (google/gemini-2.5-pro, moonshotai/kimi-k2.6, google/gemini-2.5-flash)
+      // Canonical Arvan response IDs (google/gemini-2.5-pro, moonshotai/kimi-k2.6)
       // all matched their Arvan reference tariffs and recorded positive Toman costs.
       const recordsAfterTimeout = await database
         .select()
         .from(schema.usageRecords)
         .where(eq(schema.usageRecords.runId, runId));
-      expect(recordsAfterTimeout).toHaveLength(3);
+      expect(recordsAfterTimeout).toHaveLength(2);
       expect(recordsAfterTimeout.every((r) => (r.estimatedCostToman ?? 0) > 0)).toBe(true);
 
       // Switch frontend role model before Resume; succeeded checkpoints must still replay untouched.
@@ -307,8 +300,8 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
       expect(await workOne(undefined, { runId })).toBe(true);
 
       // Resume executed ONLY the failed frontend step (1 new call, 0 repeats of succeeded steps).
-      expect(callLog).toHaveLength(5);
-      expect(callLog[4]).toEqual({
+      expect(callLog).toHaveLength(4);
+      expect(callLog[3]).toEqual({
         step: "frontend",
         model: "Gemini-2.5-Pro",
         maxTokens: FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
@@ -346,15 +339,15 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
         .select()
         .from(schema.usageReservations)
         .where(eq(schema.usageReservations.runId, runId));
-      expect(resFinal).toHaveLength(5);
+      expect(resFinal).toHaveLength(4);
       expect(resFinal.filter((r) => r.state === "held").map((r) => r.id)).toEqual([heldRes[0]!.id]);
-      expect(resFinal.filter((r) => r.state === "settled")).toHaveLength(4);
+      expect(resFinal.filter((r) => r.state === "settled")).toHaveLength(3);
 
       const recordsFinal = await database
         .select()
         .from(schema.usageRecords)
         .where(eq(schema.usageRecords.runId, runId));
-      expect(recordsFinal).toHaveLength(4);
+      expect(recordsFinal).toHaveLength(3);
       expect(recordsFinal.every((r) => (r.estimatedCostToman ?? 0) > 0)).toBe(true);
     } finally {
       warnSpy.mockRestore();
@@ -383,20 +376,17 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
     vi.stubEnv("ARVAN_AGENT_FRONTEND_MODEL", "Gemini-2.5-Flash");
 
     const calls: { step: string; model: string; maxTokens: number }[] = [];
-    let attemptMode: "timeout-phase1" | "504-phase2" | "succeed-phase2" = "timeout-phase1";
+    let attemptMode: "timeout-phase2" | "504-phase2" | "succeed-phase2" = "timeout-phase2";
 
     const fetchMock = vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
       const body = JSON.parse(String(init?.body ?? "{}"));
       const step = classifyCall(body);
       calls.push({ step, model: body.model, maxTokens: body.max_tokens });
 
-      if (step === "frontend-foundation") {
-        if (attemptMode === "timeout-phase1") {
+      if (step === "frontend") {
+        if (attemptMode === "timeout-phase2") {
           throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
         }
-        return arvanJsonResponse("google/gemini-2.5-flash", foundationOutput, 3200, 2600);
-      }
-      if (step === "frontend") {
         if (attemptMode === "504-phase2") {
           return new Response("<html><title>504 Gateway Time-out</title></html>", {
             status: 504,
@@ -412,54 +402,54 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     try {
-      // Attempt 1: ambiguous TimeoutError on Phase 1 (frontend-foundation) -> strictly 1 call, no auto-retry.
+      // Attempt 1: Phase 1 (frontend-foundation) runs deterministically (0 calls);
+      // Phase 2 (frontend) hits ambiguous TimeoutError -> strictly 1 call, no auto-retry.
       const runId = await enqueueWorkflow(devUser!, project!, { kind: "code", provider: "openai" });
       expect(await workOne(undefined, { runId })).toBe(true);
       expect(calls).toHaveLength(1);
       expect(calls[0]).toEqual({
-        step: "frontend-foundation",
+        step: "frontend",
         model: "Gemini-2.5-Flash",
-        maxTokens: FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS,
+        maxTokens: FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
       });
       expect(calls[0]!.maxTokens).toBeLessThan(28000);
       expect(await workOne(undefined, { runId })).toBe(false);
       expect(calls).toHaveLength(1);
 
-      // Attempt 2 (Resume): Phase 1 succeeds and checkpoints; Phase 2 hits ambiguous 504 -> strictly 2 new calls, no auto-retry.
+      // Attempt 2 (Resume): Phase 1 replays deterministically (0 calls); Phase 2 hits ambiguous 504 -> strictly 1 new call, no auto-retry.
       attemptMode = "504-phase2";
       const [p1] = await database.select().from(schema.projects).where(eq(schema.projects.id, project!.id));
       await resumeWorkflow(devUser!, p1!);
       expect(await workOne(undefined, { runId })).toBe(true);
-      expect(calls).toHaveLength(3);
-      expect(calls[1]!.step).toBe("frontend-foundation");
-      expect(calls[2]).toEqual({
+      expect(calls).toHaveLength(2);
+      expect(calls[1]).toEqual({
         step: "frontend",
         model: "Gemini-2.5-Flash",
         maxTokens: FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
       });
-      expect(calls[2]!.maxTokens).toBeLessThan(28000);
+      expect(calls[1]!.maxTokens).toBeLessThan(28000);
       expect(await workOne(undefined, { runId })).toBe(false);
-      expect(calls).toHaveLength(3);
+      expect(calls).toHaveLength(2);
 
-      // Attempt 3 (Resume): Phase 1 replays from checkpoint (0 calls); ONLY Phase 2 runs (1 new call)!
+      // Attempt 3 (Resume): Phase 1 replays from checkpoint (0 calls); ONLY Phase 2 runs (1 new call) and succeeds!
       attemptMode = "succeed-phase2";
       const [p2] = await database.select().from(schema.projects).where(eq(schema.projects.id, project!.id));
       await resumeWorkflow(devUser!, p2!);
       expect(await workOne(undefined, { runId })).toBe(true);
-      expect(calls).toHaveLength(4);
-      expect(calls[3]!.step).toBe("frontend");
+      expect(calls).toHaveLength(3);
+      expect(calls[2]!.step).toBe("frontend");
 
       const [doneRun] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
       expect(doneRun?.status).toBe("succeeded");
 
-      // Both ambiguous failures kept their reservations in 'held' state; both succeeded steps settled.
+      // Both ambiguous failures kept their reservations in 'held' state; the succeeded Phase-2 call settled (0 reservations for deterministic Phase 1).
       const allRes = await database
         .select()
         .from(schema.usageReservations)
         .where(eq(schema.usageReservations.runId, runId));
-      expect(allRes).toHaveLength(4);
+      expect(allRes).toHaveLength(3);
       expect(allRes.filter((r) => r.state === "held")).toHaveLength(2);
-      expect(allRes.filter((r) => r.state === "settled")).toHaveLength(2);
+      expect(allRes.filter((r) => r.state === "settled")).toHaveLength(1);
     } finally {
       warnSpy.mockRestore();
       errSpy.mockRestore();

@@ -23,6 +23,7 @@ import {
   type AgentTaskInput,
   type Verification,
 } from "./contracts";
+import { buildDeterministicFrontendFoundation } from "./frontend-foundation";
 import { ROLE_PROMPTS } from "./prompts";
 import { healAndVerifyProject, type StaticVerificationResult } from "./verifier";
 
@@ -457,21 +458,38 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
           };
         }
 
-        const foundation = await call(
-          "frontend-foundation",
-          "frontend",
-          codeOutputSchema,
-          JSON.stringify({
-            ...sharedContract,
-            frontendPhase: {
-              phase: "foundation",
-              goal: "Build ONLY the compact shared foundation under src/: types (src/types.ts), concise domain-authentic starter seed & state/storage/API helpers (src/data/seed.ts with 3-4 items per entity), and responsive navigation shell/shared UI primitives (src/components/Layout.tsx). Do NOT write full screen bodies or the final entry App file yet.",
-            },
-            existingFiles: existingFrontendFiles,
-          }),
-          FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS,
-          `${frontendBaseSystem}\nPHASE 1 OF 2 (FOUNDATION ONLY): Ignore the ${entryFilePath} entry-file requirement for this step only — Phase 2 will output ${entryFilePath} and every approved screen. Keep exports clean, strictly typed, and compact (well under ${FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS} tokens).`,
-        );
+        const foundation =
+          project.template !== "expo"
+            ? await store.step(
+                "frontend-foundation",
+                "frontend",
+                {
+                  mode: "deterministic-foundation-v1",
+                  template: project.template,
+                  kind: project.kind,
+                  slug: project.slug,
+                  spec,
+                },
+                async () => ({
+                  model: "deterministic-foundation",
+                  data: buildDeterministicFrontendFoundation(project, spec),
+                }),
+              )
+            : await call(
+                "frontend-foundation",
+                "frontend",
+                codeOutputSchema,
+                JSON.stringify({
+                  ...sharedContract,
+                  frontendPhase: {
+                    phase: "foundation",
+                    goal: "Build ONLY the compact shared foundation under src/: types (src/types.ts), concise domain-authentic starter seed & state/storage/API helpers (src/data/seed.ts with 3-4 items per entity), and responsive navigation shell/shared UI primitives (src/components/Layout.tsx). Do NOT write full screen bodies or the final entry App file yet.",
+                  },
+                  existingFiles: existingFrontendFiles,
+                }),
+                FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS,
+                `${frontendBaseSystem}\nPHASE 1 OF 2 (FOUNDATION ONLY): Ignore the ${entryFilePath} entry-file requirement for this step only — Phase 2 will output ${entryFilePath} and every approved screen. Keep exports clean, strictly typed, and compact (well under ${FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS} tokens).`,
+              );
 
         const acceptedFoundation = filterOwnedFiles(foundation.data.files, "frontend", false);
         const foundationFiles = mergeOwnedFiles(existingFrontendFiles, acceptedFoundation, "frontend");
@@ -484,13 +502,14 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
             ...sharedContract,
             frontendPhase: {
               phase: "screens-and-entry",
+              foundationSource: project.template !== "expo" ? "deterministic-template" : "model",
               foundationPaths: foundationFiles.map((f) => f.path),
-              goal: `Implement EVERY approved screen, element, feature, user flow, and pre-installed business module wiring plus the complete entry file (${entryFilePath} with export default), importing directly from the foundation files in existingFiles. Return ONLY the new screen/component files and ${entryFilePath} (plus any foundation file you genuinely had to modify); do NOT repeat unchanged foundation files.`,
+              goal: `The shared foundation (${foundationFiles.map((f) => f.path).join(", ")}) is already pre-generated and strictly typed in existingFiles. Implement ONLY the domain screens, interactive components, pre-installed business module wiring (preinstalledClientModules), and the complete entry file (${entryFilePath} with export default), importing directly from existingFiles. Do NOT repeat unchanged foundation files.`,
             },
             existingFiles: foundationFiles,
           }),
           FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
-          `${frontendBaseSystem}\nPHASE 2 OF 2 (SCREENS & ENTRY): Reuse the foundation files in existingFiles without repeating unchanged files. Implement 100% of approved screens, features, and business modules concisely so the complete JSON fits comfortably under ${FRONTEND_SCREENS_MAX_OUTPUT_TOKENS} tokens.`,
+          `${frontendBaseSystem}\nPHASE 2 OF 2 (SCREENS & ENTRY): Reuse the pre-built foundation files in existingFiles (types, seed data, storage helpers, Layout, StatCard, EmptyState) without repeating unchanged files. Implement 100% of approved screens, features, and business modules concisely so the complete JSON fits comfortably under ${FRONTEND_SCREENS_MAX_OUTPUT_TOKENS} tokens.`,
         );
 
         return {

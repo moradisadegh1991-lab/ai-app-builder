@@ -100,6 +100,9 @@ async function callOpenAI(req: CompletionRequest): Promise<CompletionResult> {
       model: data.model ?? req.model,
       inputTokens: data.usage?.prompt_tokens ?? 0,
       outputTokens: data.usage?.completion_tokens ?? 0,
+      ...(typeof data.usage?.completion_tokens_details?.reasoning_tokens === "number"
+        ? { reasoningTokens: data.usage.completion_tokens_details.reasoning_tokens }
+        : {}),
     },
     data.choices?.[0]?.finish_reason === "length",
   );
@@ -204,6 +207,9 @@ async function callGemini(req: CompletionRequest): Promise<CompletionResult> {
       model: req.model,
       inputTokens: data.usageMetadata?.promptTokenCount ?? 0,
       outputTokens: (data.usageMetadata?.candidatesTokenCount ?? 0) + (data.usageMetadata?.thoughtsTokenCount ?? 0),
+      ...(typeof data.usageMetadata?.thoughtsTokenCount === "number"
+        ? { reasoningTokens: data.usageMetadata.thoughtsTokenCount }
+        : {}),
     },
     candidate?.finishReason === "MAX_TOKENS",
   );
@@ -239,6 +245,9 @@ async function callGateway(req: CompletionRequest): Promise<CompletionResult> {
       model: data.model ?? req.model,
       inputTokens: data.usage?.prompt_tokens ?? 0,
       outputTokens: data.usage?.completion_tokens ?? 0,
+      ...(typeof data.usage?.completion_tokens_details?.reasoning_tokens === "number"
+        ? { reasoningTokens: data.usage.completion_tokens_details.reasoning_tokens }
+        : {}),
     },
     choice?.finish_reason === "length",
   );

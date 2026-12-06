@@ -31,4 +31,5 @@ export interface CompletionResult {
   model: string;
   inputTokens: number;
   outputTokens: number;
+  reasoningTokens?: number;
 }
