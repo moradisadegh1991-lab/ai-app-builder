@@ -4,9 +4,9 @@ import { activePlan, effectiveTokenLimits } from "../billing/subscription";
 import { db } from "../db";
 import { HttpError } from "../http";
 import { queryRows } from "./sql";
-import { hardRunCapToman } from "./hard-cap";
+import { effectiveRunHardCapToman, hardRunCapToman } from "./hard-cap";
 
-export { hardRunCapToman };
+export { effectiveRunHardCapToman, hardRunCapToman };
 
 async function execRows<T>(executor: { execute(query: SQL): Promise<unknown> }, query: SQL): Promise<T[]> {
   const result = await executor.execute(query);
@@ -24,6 +24,10 @@ export function tokenReservation(
   return Buffer.byteLength(system + prompt, "utf8") + maxOutputTokens + images.length * 4096;
 }
 type MoneyReservation = { projectId?: string; amount: number };
+export interface RunReservationPolicy {
+  runHardCapToman?: number;
+  maxGatewayCalls?: number;
+}
 const moneyKeys = ["platform_day", "platform_month", "user_day", "user_month", "project_day", "project_month", "run"] as const;
 
 /** Limits are explicit administrator configuration; never infer financial limits from plan prices. */
@@ -43,10 +47,26 @@ export function moneyLimits(raw: string | undefined, free: boolean): Record<stri
     return limits;
   } catch { return null; }
 }
-export async function reserveUsage(userId: string, runId: string | undefined, tokens: number, platform: boolean, money?: MoneyReservation) {
+export async function reserveUsage(
+  userId: string,
+  runId: string | undefined,
+  tokens: number,
+  platform: boolean,
+  money?: MoneyReservation,
+  policy?: RunReservationPolicy,
+) {
   const id = randomUUID();
   const { plan, isDeveloper } = await activePlan(userId);
-  const runHardCap = platform ? hardRunCapToman() : null;
+  const runHardCap = platform ? effectiveRunHardCapToman(policy?.runHardCapToman) : null;
+  const maxGatewayCalls = policy?.maxGatewayCalls ?? null;
+  if (maxGatewayCalls !== null) {
+    if (!Number.isSafeInteger(maxGatewayCalls) || maxGatewayCalls < 1 || maxGatewayCalls > 20) {
+      throw new HttpError(400, "سقف تعداد تماس با مدل باید عددی صحیح و مثبت باشد.");
+    }
+    if (!runId) {
+      throw new HttpError(409, "محدودیت تعداد تماس مدل فقط برای اجرای دارای شناسهٔ اجرا (runId) قابل اعمال است.");
+    }
+  }
   if (runHardCap !== null) {
     if (!runId) {
       throw new HttpError(409, "سقف هزینهٔ تجمعی فقط برای اجرای دارای شناسهٔ اجرا (runId) قابل اعمال است.");
@@ -56,23 +76,27 @@ export async function reserveUsage(userId: string, runId: string | undefined, to
     }
   }
   // Developer accounts are exempt from internal token, monetary, and cumulative workflow caps,
-  // UNLESS an explicit AI_RUN_HARD_CAP_TOMAN is configured for a bounded run.
+  // UNLESS an explicit run hard cap (global or per-run) or per-run call budget is configured.
   if (isDeveloper) {
     const reservedToman = platform && money && Number.isSafeInteger(money.amount) && money.amount > 0 ? money.amount : null;
-    if (runHardCap !== null && runId && reservedToman !== null) {
+    if ((runHardCap !== null || maxGatewayCalls !== null) && runId) {
+      if (runHardCap !== null && reservedToman === null) {
+        throw new HttpError(503, "هزینهٔ تخمینی این تماس برای کنترل سقف تجمعی قابل تأیید نیست.");
+      }
       const outcome = await db().transaction(async (tx) => {
         // Acquire the advisory lock in its own statement BEFORE querying usage_reservations so
         // PostgreSQL READ COMMITTED takes a fresh snapshot after any concurrent writer commits.
         await tx.execute(sql`select pg_advisory_xact_lock(19871205)`);
-        const [summary] = await execRows<{ has_unpriced: boolean; used: string | number }>(
+        const [summary] = await execRows<{ total_calls: string | number; has_unpriced: boolean; used: string | number }>(
           tx,
           sql`select
+            count(*) filter (where u.run_id = ${runId}::uuid)::bigint as total_calls,
             exists (
-              select 1 from usage_reservations u
-              where u.run_id = ${runId}::uuid
-                and u.used_platform_key
-                and u.state <> 'released'
-                and u.reserved_toman is null
+              select 1 from usage_reservations u2
+              where u2.run_id = ${runId}::uuid
+                and u2.used_platform_key
+                and u2.state <> 'released'
+                and u2.reserved_toman is null
             ) as has_unpriced,
             coalesce(sum(u.reserved_toman) filter (
               where u.run_id = ${runId}::uuid
@@ -82,9 +106,16 @@ export async function reserveUsage(userId: string, runId: string | undefined, to
             ), 0)::bigint as used
           from usage_reservations u`,
         );
+        const totalCalls = Number(summary?.total_calls ?? 0);
+        if (maxGatewayCalls !== null && (!Number.isSafeInteger(totalCalls) || totalCalls >= maxGatewayCalls)) {
+          return { allowed: false, reason: "max_calls" as const };
+        }
         const used = Number(summary?.used ?? 0);
-        if (summary?.has_unpriced || !Number.isSafeInteger(used) || used + reservedToman > runHardCap) {
-          return { allowed: false, capExceeded: true };
+        if (
+          runHardCap !== null &&
+          (summary?.has_unpriced || !Number.isSafeInteger(used) || used + reservedToman! > runHardCap)
+        ) {
+          return { allowed: false, reason: "hard_cap" as const };
         }
         const rows = await execRows<{ allowed: boolean }>(
           tx,
@@ -92,10 +123,19 @@ export async function reserveUsage(userId: string, runId: string | undefined, to
             ${id}::uuid,${userId}::uuid,${money?.projectId ?? null}::uuid,${runId}::uuid,
             ${tokens},${platform},${reservedToman}::bigint) as allowed`,
         );
-        return { allowed: Boolean(rows[0]?.allowed), capExceeded: false };
+        return { allowed: Boolean(rows[0]?.allowed), reason: null };
       });
-      if (outcome.capExceeded) {
-        throw new HttpError(429, `سقف هزینهٔ تجمعی این اجرا (${runHardCap.toLocaleString("fa-IR")} تومان) با احتساب رزروهای تسویه‌نشده پر شده است.`);
+      if (outcome.reason === "max_calls") {
+        throw new HttpError(
+          429,
+          `سقف تعداد تماس با مدل برای این اجرا (${maxGatewayCalls!.toLocaleString("fa-IR")} تماس) تکمیل شده است.`,
+        );
+      }
+      if (outcome.reason === "hard_cap") {
+        throw new HttpError(
+          429,
+          `سقف هزینهٔ تجمعی این اجرا (${runHardCap!.toLocaleString("fa-IR")} تومان) با احتساب رزروهای تسویه‌نشده پر شده است.`,
+        );
       }
       if (!outcome.allowed) {
         throw new HttpError(409, "امکان ثبت رزرو مصرف برای این اجرا وجود ندارد؛ وضعیت اجرا یا حساب را بررسی کنید.");
@@ -118,40 +158,65 @@ export async function reserveUsage(userId: string, runId: string | undefined, to
     limits.run = Math.min(limits.run, runHardCap);
   }
   const { windowTokens, weeklyTokens } = effectiveTokenLimits(userId, plan, isDeveloper);
-  const rows = platform
-    ? runHardCap !== null && runId
-      ? await db().transaction(async (tx) => {
-          await tx.execute(sql`select pg_advisory_xact_lock(19871205)`);
-          const [summary] = await execRows<{ has_unpriced: boolean; used: string | number }>(
-            tx,
-            sql`select
-              exists (
-                select 1 from usage_reservations u
-                where u.run_id = ${runId}::uuid
-                  and u.used_platform_key
-                  and u.state <> 'released'
-                  and u.reserved_toman is null
-              ) as has_unpriced,
-              coalesce(sum(u.reserved_toman) filter (
-                where u.run_id = ${runId}::uuid
-                  and u.used_platform_key
-                  and u.state <> 'released'
-                  and u.reserved_toman is not null
-              ), 0)::bigint as used
-            from usage_reservations u`,
-          );
-          const used = Number(summary?.used ?? 0);
-          if (summary?.has_unpriced || !Number.isSafeInteger(used) || used + money!.amount > runHardCap) {
-            return [{ allowed: false }];
-          }
-          return execRows<{ allowed: boolean }>(
+  const guarded = (runHardCap !== null || maxGatewayCalls !== null) && runId;
+  if (guarded) {
+    const outcome = await db().transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(19871205)`);
+      const [summary] = await execRows<{ total_calls: string | number; has_unpriced: boolean; used: string | number }>(
+        tx,
+        sql`select
+          count(*) filter (where u.run_id = ${runId}::uuid)::bigint as total_calls,
+          exists (
+            select 1 from usage_reservations u2
+            where u2.run_id = ${runId}::uuid
+              and u2.used_platform_key
+              and u2.state <> 'released'
+              and u2.reserved_toman is null
+          ) as has_unpriced,
+          coalesce(sum(u.reserved_toman) filter (
+            where u.run_id = ${runId}::uuid
+              and u.used_platform_key
+              and u.state <> 'released'
+              and u.reserved_toman is not null
+          ), 0)::bigint as used
+        from usage_reservations u`,
+      );
+      const totalCalls = Number(summary?.total_calls ?? 0);
+      if (maxGatewayCalls !== null && (!Number.isSafeInteger(totalCalls) || totalCalls >= maxGatewayCalls)) {
+        return { allowed: false, reason: "max_calls" as const };
+      }
+      const used = Number(summary?.used ?? 0);
+      if (
+        runHardCap !== null &&
+        (summary?.has_unpriced || !Number.isSafeInteger(used) || used + money!.amount > runHardCap)
+      ) {
+        return { allowed: false, reason: "hard_cap" as const };
+      }
+      const rows = platform
+        ? await execRows<{ allowed: boolean }>(
             tx,
             sql`select reserve_ai_money(${id}::uuid,${userId}::uuid,${money!.projectId ?? null}::uuid,${runId}::uuid,
               ${tokens},${windowTokens}::bigint,${weeklyTokens}::bigint,${money!.amount}::bigint,${JSON.stringify(limits)}::jsonb) as allowed`,
+          )
+        : await execRows<{ allowed: boolean }>(
+            tx,
+            sql`select reserve_ai_usage(${id}::uuid,${userId}::uuid,${runId}::uuid,
+              ${tokens},false,${windowTokens}::bigint,${weeklyTokens}::bigint) as allowed`,
           );
-        })
-      : await queryRows<{ allowed: boolean }>(sql`select reserve_ai_money(${id}::uuid,${userId}::uuid,${money!.projectId ?? null}::uuid,${runId ?? null}::uuid,
-          ${tokens},${windowTokens}::bigint,${weeklyTokens}::bigint,${money!.amount}::bigint,${JSON.stringify(limits)}::jsonb) as allowed`)
+      return { allowed: Boolean(rows[0]?.allowed), reason: null };
+    });
+    if (outcome.reason === "max_calls") {
+      throw new HttpError(
+        429,
+        `سقف تعداد تماس با مدل برای این اجرا (${maxGatewayCalls!.toLocaleString("fa-IR")} تماس) تکمیل شده است.`,
+      );
+    }
+    if (!outcome.allowed) throw new HttpError(429, "بودجهٔ باقی‌مانده کافی نیست یا مصرف قبلی نیاز به بررسی دارد.");
+    return id;
+  }
+  const rows = platform
+    ? await queryRows<{ allowed: boolean }>(sql`select reserve_ai_money(${id}::uuid,${userId}::uuid,${money!.projectId ?? null}::uuid,${runId ?? null}::uuid,
+        ${tokens},${windowTokens}::bigint,${weeklyTokens}::bigint,${money!.amount}::bigint,${JSON.stringify(limits)}::jsonb) as allowed`)
     : await queryRows<{ allowed: boolean }>(sql`select reserve_ai_usage(${id}::uuid,${userId}::uuid,${runId ?? null}::uuid,
         ${tokens},false,${windowTokens}::bigint,${weeklyTokens}::bigint) as allowed`);
   if (!rows[0]?.allowed) throw new HttpError(429, "بودجهٔ باقی‌مانده کافی نیست یا مصرف قبلی نیاز به بررسی دارد.");

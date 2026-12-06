@@ -1,10 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { AGENT_LABELS, AGENT_ROLES, type AgentRole } from "@/lib/agents/contracts";
+import { AGENT_LABELS, AGENT_MODEL_ID_REGEX, AGENT_ROLES, type AgentRole } from "@/lib/agents/contracts";
+import { HttpError } from "@/lib/http";
 import { arvanDefaultModels, arvanReference, estimateReferencePrice } from "./arvan-reference";
 
-const MODEL_ID_REGEX = /^[a-zA-Z0-9._/: -]{1,160}$/;
+const MODEL_ID_REGEX = AGENT_MODEL_ID_REGEX;
 
 export const agentModelOverridesSchema = z.object({
   overrides: z.partialRecord(
@@ -80,14 +81,26 @@ export function saveAgentModelOverrides(input: Partial<Record<AgentRole, string 
 
 /**
  * Resolves the configured model for a specific agent role, prioritizing:
- * 1) Saved Developer/Admin override
- * 2) Environment variable (ARVAN_AGENT_<ROLE>_... or AGENT_<ROLE>_...)
- * 3) Default Arvan role model (when Arvan gateway is enabled)
+ * 1) Per-run model override (strictly scoped to one workflow run)
+ * 2) Saved Developer/Admin global override
+ * 3) Environment variable (ARVAN_AGENT_<ROLE>_... or AGENT_<ROLE>_...)
+ * 4) Default Arvan role model (when Arvan gateway is enabled)
  */
 export function resolveRoleModelOverride(
   role: AgentRole,
-  opts: { arvanEnabled: boolean; economy: boolean },
+  opts: {
+    arvanEnabled: boolean;
+    economy: boolean;
+    runRoleModels?: Partial<Record<AgentRole, string>>;
+  },
 ): string | undefined {
+  const perRun = opts.runRoleModels?.[role]?.trim();
+  if (perRun) {
+    if (!MODEL_ID_REGEX.test(perRun)) {
+      throw new HttpError(400, "شناسه مدل اختصاصی این اجرا نامعتبر است.");
+    }
+    return perRun;
+  }
   const saved = readOverridesFromDisk()[role];
   if (saved) return saved;
   const suffix = opts.economy ? "ECONOMY_MODEL" : "MODEL";

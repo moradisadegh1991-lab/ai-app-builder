@@ -18,6 +18,7 @@ import {
   architectureSchema,
   mergeOwnedFiles,
   ownsAgentPath,
+  parseRunOverrides,
   roleProvider,
   type AgentRole,
   type AgentTaskInput,
@@ -223,6 +224,7 @@ function summarizeVerification(result: StaticVerificationResult, notesFromModel:
  */
 export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
   const { project, input, store } = ctx;
+  const runOverrides = parseRunOverrides(input.runOverrides);
 
   async function call<T>(
     key: string,
@@ -248,6 +250,7 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
         maxOutputTokens,
         images,
         signal: ctx.signal,
+        runOverrides,
       }),
     );
     // Normalize replayed PostgreSQL jsonb outputs back through the Zod schema so

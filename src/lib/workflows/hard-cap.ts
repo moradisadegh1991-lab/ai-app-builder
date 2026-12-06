@@ -17,3 +17,19 @@ export function hardRunCapToman(raw = process.env.AI_RUN_HARD_CAP_TOMAN): number
   }
   return value;
 }
+
+/**
+ * Computes the effective cumulative Toman cap for a specific workflow run.
+ * A per-run cap can tighten (or supply when unset) the global cap, never relax a stricter global cap.
+ */
+export function effectiveRunHardCapToman(
+  perRunCap?: number | null,
+  rawGlobal = process.env.AI_RUN_HARD_CAP_TOMAN,
+): number | null {
+  const globalCap = hardRunCapToman(rawGlobal);
+  if (perRunCap === undefined || perRunCap === null) return globalCap;
+  if (!Number.isSafeInteger(perRunCap) || perRunCap < 1 || perRunCap > 999_999_999_999) {
+    throw new HttpError(400, "سقف هزینهٔ اختصاصی این اجرا باید عددی صحیح و مثبت باشد.");
+  }
+  return globalCap === null ? perRunCap : Math.min(globalCap, perRunCap);
+}

@@ -14,8 +14,8 @@ import { resolveRoleModelOverride } from "./agent-models";
 import { arvanDefaultModel, arvanFallbackModel, arvanReferenceRate, arvanResponseMatchesRequestedModel } from "./arvan-reference";
 import { AI_PROVIDERS, AI_PROVIDER_LABELS, type AiProviderId, type CompletionImage } from "./types";
 import { reserveUsage, settleUsage, tokenReservation, releaseUsage } from "../workflows/budgets";
-import { hardRunCapToman } from "../workflows/hard-cap";
-import type { AgentRole } from "../agents/contracts";
+import { effectiveRunHardCapToman } from "../workflows/hard-cap";
+import { parseRunOverrides, type AgentRole, type RunOverrides } from "../agents/contracts";
 
 export { AI_PROVIDERS, AI_PROVIDER_LABELS, type AiProviderId };
 
@@ -174,6 +174,8 @@ export interface StructuredCallOptions<T> {
   runId?: string;
   role?: AgentRole;
   signal?: AbortSignal;
+  /** Optional overrides scoped strictly to this single workflow run. */
+  runOverrides?: RunOverrides;
 }
 
 const MAX_ARVAN_RATE_LIMIT_RETRIES = 2;
@@ -215,6 +217,9 @@ function waitForRetry(ms: number, signal?: AbortSignal): Promise<void> {
  * plan's usage windows and recording token usage for cost control.
  */
 export async function generateStructured<T>(options: StructuredCallOptions<T>): Promise<{ data: T; model: string }> {
+  const runOverrides = parseRunOverrides(options.runOverrides);
+  const disableFallback = autoFallbackDisabled() || Boolean(runOverrides?.disableAutoFallback);
+  const disableRetry = autoRetryDisabled() || Boolean(runOverrides?.disableAutoRetry);
   const { plan: callerPlan, isDeveloper } = await activePlan(options.userId);
   // A burst guard on top of the plan's token windows (developers are never request-throttled).
   if (!isDeveloper) {
@@ -225,7 +230,11 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
   const useArvan = Boolean(key.usedPlatformKey && key.gatewayBaseUrl && arvanEnabled());
   if (options.role) {
     const economy = !isDeveloper && key.usedPlatformKey && callerPlan.modelTier === "economy";
-    const model = resolveRoleModelOverride(options.role, { arvanEnabled: useArvan, economy });
+    const model = resolveRoleModelOverride(options.role, {
+      arvanEnabled: useArvan,
+      economy,
+      runRoleModels: runOverrides?.roleModels,
+    });
     if (useArvan && !model)
       throw new HttpError(503, "مدل این نقش در درگاه آروان هنوز تنظیم نشده است.");
     if (model) key.model = key.gatewayBaseUrl ? gatewayModel(options.provider, model) : model;
@@ -258,7 +267,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
     // Include a fixed allowance for protocol overhead; unknown image charges are not estimated.
     const inputTokenBound = Buffer.byteLength(options.system + options.prompt, "utf8") + (options.images?.length ?? 0) * 4096 + 4096;
     const maxCost = key.usedPlatformKey ? estimateToman(maxRateQuote, inputTokenBound, maxOutputTokens) : null;
-    const runHardCap = key.usedPlatformKey ? hardRunCapToman() : null;
+    const runHardCap = key.usedPlatformKey ? effectiveRunHardCapToman(runOverrides?.runHardCapToman) : null;
     if (key.usedPlatformKey && (!isDeveloper || runHardCap !== null) && (!maxCost || maxCost < 1))
       throw new HttpError(503, "قیمت معتبر این مدل در دسترس نیست؛ بعداً تلاش کنید یا کلید شخصی وارد کنید.");
     if (runHardCap !== null && !options.runId)
@@ -268,7 +277,29 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
       : options.projectId
         ? { projectId: options.projectId, amount: 0 }
         : undefined;
-    const reservation = await reserveUsage(options.userId, options.runId, reserved, key.usedPlatformKey, moneyReservation);
+    const reservationPolicy =
+      runOverrides?.runHardCapToman !== undefined || runOverrides?.maxGatewayCalls !== undefined
+        ? {
+            runHardCapToman: runOverrides.runHardCapToman,
+            maxGatewayCalls: runOverrides.maxGatewayCalls,
+          }
+        : undefined;
+    const reservation = reservationPolicy
+      ? await reserveUsage(
+          options.userId,
+          options.runId,
+          reserved,
+          key.usedPlatformKey,
+          moneyReservation,
+          reservationPolicy,
+        )
+      : await reserveUsage(
+          options.userId,
+          options.runId,
+          reserved,
+          key.usedPlatformKey,
+          moneyReservation,
+        );
     // On an interrupted call, retain the hold: the remote provider may have billed it.
     let result;
     let truncated: CompletionTruncatedError | undefined;
@@ -316,7 +347,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
             }),
           );
         }
-        if (useArvan && !autoFallbackDisabled() && error instanceof AiProviderError && error.status === 424 && !switchedToFallback) {
+        if (useArvan && !disableFallback && error instanceof AiProviderError && error.status === 424 && !switchedToFallback) {
           const candidate = arvanFallbackModel(options.role, key.model);
           const priced = candidate && Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate));
           if (priced && candidate) {
@@ -328,14 +359,14 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
         }
         if (
           useArvan &&
-          !autoRetryDisabled() &&
+          !disableRetry &&
           error instanceof AiProviderError &&
           error.status === 429 &&
           error.reason === "rate_limit" &&
           arvanRateLimitRetries < MAX_ARVAN_RATE_LIMIT_RETRIES
         ) {
           arvanRateLimitRetries++;
-          const candidate = !switchedToFallback && !autoFallbackDisabled() ? arvanFallbackModel(options.role, key.model) : undefined;
+          const candidate = !switchedToFallback && !disableFallback ? arvanFallbackModel(options.role, key.model) : undefined;
           const fallbackQuote =
             candidate && (isDeveloper || Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate)));
           const usableFallback = fallbackQuote ? candidate : undefined;
@@ -390,7 +421,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
     }
 
     if (truncated) {
-      if (autoRetryDisabled()) throw truncated;
+      if (disableRetry) throw truncated;
       const nextLimit = Math.min(maxOutputTokens * 2, 32768);
       if (truncationRetries >= 1 || nextLimit <= maxOutputTokens) throw truncated;
       truncationRetries++;

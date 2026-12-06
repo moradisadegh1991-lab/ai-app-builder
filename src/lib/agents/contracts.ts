@@ -5,6 +5,35 @@ import type { GeneratedFile } from "../templates/types";
 
 export const AGENT_ROLES = ["architect", "designer", "frontend", "backend", "reviewer", "debugger"] as const;
 export type AgentRole = (typeof AGENT_ROLES)[number];
+
+export const AGENT_MODEL_ID_REGEX = /^[a-zA-Z0-9._/: -]{1,160}$/;
+
+/**
+ * Optional execution overrides scoped strictly to a single workflow run.
+ * Stored on `workflow_runs.input.runOverrides` so global defaults and other projects
+ * remain completely untouched.
+ */
+export const runOverridesSchema = z
+  .object({
+    roleModels: z
+      .partialRecord(
+        z.enum(AGENT_ROLES),
+        z.string().trim().regex(AGENT_MODEL_ID_REGEX, "شناسه مدل نامعتبر است."),
+      )
+      .optional(),
+    runHardCapToman: z.number().int().min(1).max(999_999_999_999).optional(),
+    maxGatewayCalls: z.number().int().min(1).max(20).optional(),
+    disableAutoRetry: z.boolean().optional(),
+    disableAutoFallback: z.boolean().optional(),
+  })
+  .strict();
+
+export type RunOverrides = z.infer<typeof runOverridesSchema>;
+
+export function parseRunOverrides(value: unknown): RunOverrides | undefined {
+  if (value === undefined || value === null) return undefined;
+  return runOverridesSchema.parse(value);
+}
 export const AGENT_LABELS: Record<AgentRole | "verifier" | "publisher", string> = {
   architect: "معمار محصول",
   designer: "طراح UI/UX",
@@ -167,6 +196,8 @@ export interface AgentTaskInput {
   instruction?: string;
   editTarget?: PreviewEditTarget;
   auto?: boolean;
+  /** Optional overrides scoped exclusively to this single workflow run. */
+  runOverrides?: RunOverrides;
 }
 export function ownsAgentPath(role: "frontend" | "backend" | "debugger", path: string) {
   const backend = path.startsWith("server/") || path === "db/schema.sql";

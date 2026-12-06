@@ -5,8 +5,22 @@ import { db, schema } from "../db";
 import { HttpError } from "../http";
 import { enforce } from "../rate-limit";
 import { queryRows } from "./sql";
-import type { AgentTaskInput } from "../agents/contracts";
+import { parseRunOverrides, type AgentTaskInput, type RunOverrides } from "../agents/contracts";
+import type { AiProviderId } from "../ai/types";
 import { WorkflowYield } from "./yield";
+
+/**
+ * Bounded per-run execution profile prepared for a fresh Ideayar ("ایده‌یار") build
+ * using its already-saved approved specification without touching prior runs/reservations
+ * or changing global settings for any other project.
+ */
+export const IDEAYAR_BOUNDED_FLASH_OVERRIDES: RunOverrides = {
+  roleModels: { frontend: "Gemini-2.5-Flash" },
+  runHardCapToman: 60_000,
+  maxGatewayCalls: 1,
+  disableAutoRetry: true,
+  disableAutoFallback: true,
+};
 
 export interface ClaimedRun {
   id: string;
@@ -34,6 +48,17 @@ export async function enqueueWorkflow(user: schema.User, project: schema.Project
   if ((input.kind === "edit" || input.kind === "fix") && !project.currentGenerationId)
     throw new HttpError(400, "کد قبلی پیدا نشد.");
   const isDev = isDeveloperEmail(user.email);
+  let normalizedInput: AgentTaskInput = input;
+  if (input.runOverrides !== undefined) {
+    if (!isDev) {
+      throw new HttpError(403, "تنظیمات اختصاصی مدل و سقف هزینهٔ اجرا فقط برای حساب توسعه‌دهنده مجاز است.");
+    }
+    const parsedOverrides = parseRunOverrides(input.runOverrides);
+    normalizedInput = {
+      ...input,
+      ...(parsedOverrides ? { runOverrides: parsedOverrides } : {}),
+    };
+  }
   if (!isDev) {
     await enforce("workflow", user.id, 20, 3600, "درخواست ساخت با تیم هوش مصنوعی");
   }
@@ -48,12 +73,29 @@ export async function enqueueWorkflow(user: schema.User, project: schema.Project
       select * from projects where id = ${project.id} and user_id = ${user.id}
       and date_trunc('milliseconds',updated_at) = ${project.updatedAt.toISOString()}::timestamptz for update
     ), inserted as (insert into workflow_runs (project_id,user_id,input,previous_status,base_generation_id,max_tokens)
-    select id,user_id,${JSON.stringify(input)}::jsonb,status,current_generation_id,${maxTokens} from project
+    select id,user_id,${JSON.stringify(normalizedInput)}::jsonb,status,current_generation_id,${maxTokens} from project
     on conflict (project_id) where status in ('queued','running') do nothing returning id,project_id)
     update projects set updated_at=now(),last_error=null where id in(select project_id from inserted)
     returning (select id from inserted) as id`);
   if (!runs[0]) throw new HttpError(409, "پروژه تغییر کرده یا عملیاتی در صف است؛ صفحه را تازه کنید.");
   return runs[0].id;
+}
+
+/**
+ * Enqueues a brand-new Stage-2 ("code") workflow run from the project's already-saved
+ * approved specification, with optional per-run overrides. Prior failed runs and any
+ * retained/held reservations on older run IDs remain untouched.
+ */
+export async function enqueueFreshCodeRun(
+  user: schema.User,
+  project: schema.Project,
+  options: { provider?: AiProviderId; runOverrides?: RunOverrides } = {},
+) {
+  return enqueueWorkflow(user, project, {
+    kind: "code",
+    provider: options.provider ?? (project.aiProvider as AiProviderId),
+    ...(options.runOverrides ? { runOverrides: options.runOverrides } : {}),
+  });
 }
 
 /**
