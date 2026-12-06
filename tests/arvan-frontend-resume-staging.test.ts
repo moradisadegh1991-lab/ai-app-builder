@@ -1,0 +1,468 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { eq } from "drizzle-orm";
+import { readdirSync, readFileSync } from "node:fs";
+import * as schema from "../src/lib/db/schema";
+import { enqueueWorkflow, resumeWorkflow } from "../src/lib/workflows/queue";
+import { workOne } from "../src/lib/workflows/worker";
+import { PRIMARY_DEVELOPER_EMAIL } from "../src/lib/platform/config";
+import { appSpecSchema } from "../src/lib/spec";
+import {
+  FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS,
+  FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
+} from "../src/lib/agents/orchestrator";
+
+const h = vi.hoisted(() => ({ database: null as unknown }));
+vi.mock("../src/lib/db", async () => ({
+  db: () => h.database,
+  schema: await import("../src/lib/db/schema"),
+}));
+
+let client: PGlite;
+let database: ReturnType<typeof drizzle<typeof schema>>;
+let devUser: schema.User;
+
+function arvanJsonResponse(model: string, payload: unknown, promptTokens = 1200, completionTokens = 2400) {
+  return new Response(
+    JSON.stringify({
+      model,
+      choices: [{ message: { content: JSON.stringify(payload) }, finish_reason: "stop" }],
+      usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens },
+    }),
+    { status: 200, headers: { "content-type": "application/json" } },
+  );
+}
+
+const fullstackRichSpec = appSpecSchema.parse({
+  appName: "مدیریت کار تیمی",
+  summary: "سامانه مدیریت پروژه‌ها و وظایف تیمی با گزارش پیشرفت",
+  language: "fa",
+  features: [
+    "ثبت و ویرایش وظایف",
+    "فیلتر بر اساس وضعیت",
+    "تقویم سررسید شمسی",
+    "گزارش عملکرد تیم",
+    "جستجوی سریع کارها",
+    "اعلان کارهای فوری",
+  ],
+  screens: [
+    { name: "داشبورد", purpose: "نمای کلی آمار کارها", elements: ["کارت آمار", "لیست فوری"] },
+    { name: "وظایف", purpose: "مدیریت لیست کارها", elements: ["فرم ثبت", "فیلتر وضعیت"] },
+    { name: "تیم", purpose: "اعضای تیم و تخصیص", elements: ["لیست اعضا"] },
+    { name: "گزارش", purpose: "خلاصه عملکرد", elements: ["خلاصه عددی"] },
+  ],
+  needsBackend: true,
+});
+
+const offlineRichSpec = appSpecSchema.parse({
+  appName: "ایده‌یار",
+  summary: "اپلیکیشن ثبت، اولویت‌بندی و پیگیری ایده‌ها و پروژه‌های شخصی",
+  language: "fa",
+  features: [
+    "ثبت سریع ایده",
+    "دسته‌بندی موضوعی",
+    "امتیازدهی اولویت",
+    "فیلتر وضعیت",
+    "جستجوی فوری",
+    "چک‌لیست مراحل اجرا",
+    "یادآور شمسی",
+    "خروجی خلاصه",
+    "نشانه‌گذاری منتخب",
+    "آمار پیشرفت",
+  ],
+  screens: [
+    { name: "خانه", purpose: "خلاصه ایده‌ها و آمار", elements: ["کارت آمار", "دکمه ثبت"] },
+    { name: "ایده‌ها", purpose: "فهرست و فیلتر ایده‌ها", elements: ["جستجو", "لیست ایده"] },
+    { name: "جزئیات", purpose: "چک‌لیست و یادداشت ایده", elements: ["چک‌لیست", "ویرایش"] },
+    { name: "تنظیمات", purpose: "تنظیمات و ماژول‌ها", elements: ["تنظیمات حساب"] },
+  ],
+  businessModules: ["telegram-bale-alerts", "payment-gateway", "seo-pack", "otp-admin"],
+  needsBackend: false,
+});
+
+const archOutput = {
+  summary: "Team task API",
+  modules: [{ name: "tasks", responsibility: "Manage team tasks" }],
+  api: [{ method: "GET", path: "/api/tasks", request: "", response: "Task[]" }],
+  tables: [{ name: "tasks", columns: ["id serial primary key", "title text not null"] }],
+  acceptance: ["Tasks load cleanly"],
+  journeys: [],
+};
+
+const backendOutput = {
+  files: [
+    {
+      path: "server/app.ts",
+      content: `import { createApi } from "./base";\nexport const app = createApi();\napp.get("/tasks", (c) => c.json([]));`,
+    },
+    {
+      path: "db/schema.sql",
+      content: "CREATE TABLE IF NOT EXISTS tasks (id serial primary key, title text not null);",
+    },
+  ],
+  libraries: [],
+  notes: "بک‌اند آماده شد",
+};
+
+const foundationOutput = {
+  files: [
+    {
+      path: "src/types.ts",
+      content: `export interface Item { id: string; title: string; status: "open" | "done"; }`,
+    },
+    {
+      path: "src/data/seed.ts",
+      content: `import type { Item } from "../types";\nexport const INITIAL_ITEMS: Item[] = [{ id: "1", title: "ایده اول", status: "open" }];`,
+    },
+    {
+      path: "src/components/Layout.tsx",
+      content: `import type { ReactNode } from "react";\nexport function Layout({ title, children }: { title: string; children: ReactNode }) {\n  return <div dir="rtl"><header><h1>{title}</h1></header><main>{children}</main></div>;\n}`,
+    },
+  ],
+  libraries: [],
+  notes: "پایه رابط کاربری ساخته شد",
+};
+
+const fullstackScreensOutput = {
+  files: [
+    {
+      path: "src/App.tsx",
+      content: `import { useEffect, useState } from "react";\nimport { apiFetch } from "./lib/api";\nimport { Layout } from "./components/Layout";\nimport { INITIAL_ITEMS } from "./data/seed";\nimport type { Item } from "./types";\nexport default function App() {\n  const [items, setItems] = useState<Item[]>(INITIAL_ITEMS);\n  useEffect(() => { void apiFetch<Item[]>("/api/tasks").then((rows) => { if (Array.isArray(rows) && rows.length) setItems(rows); }).catch(() => undefined); }, []);\n  return <Layout title="مدیریت کار تیمی"><ul>{items.map((item) => <li key={item.id}>{item.title}</li>)}</ul></Layout>;\n}`,
+    },
+  ],
+  libraries: [],
+  notes: "صفحات فرانت‌اند ساخته شد",
+};
+
+const offlineScreensOutput = {
+  files: [
+    {
+      path: "src/App.tsx",
+      content: `import { useState } from "react";\nimport { Layout } from "./components/Layout";\nimport { INITIAL_ITEMS } from "./data/seed";\nimport type { Item } from "./types";\nexport default function App() {\n  const [items] = useState<Item[]>(INITIAL_ITEMS);\n  return <Layout title="ایده‌یار"><ul>{items.map((item) => <li key={item.id}>{item.title}</li>)}</ul></Layout>;\n}`,
+    },
+  ],
+  libraries: [],
+  notes: "صفحات ایده‌یار ساخته شد",
+};
+
+function classifyCall(body: { model: string; max_tokens: number; messages: { role: string; content: string }[] }) {
+  const sys = body.messages.find((m) => m.role === "system")?.content ?? "";
+  if (sys.includes("API & Database Contract Architect")) return "architecture";
+  if (sys.includes("Lead Backend Engineer")) return "backend";
+  if (sys.includes("PHASE 1 OF 2 (FOUNDATION ONLY)")) return "frontend-foundation";
+  if (sys.includes("PHASE 2 OF 2 (SCREENS & ENTRY)")) return "frontend";
+  return "other";
+}
+
+beforeAll(async () => {
+  client = new PGlite();
+  for (const file of readdirSync("drizzle")
+    .filter((f) => /^\d.*\.sql$/.test(f))
+    .sort()) {
+    await client.exec(readFileSync(`drizzle/${file}`, "utf8"));
+  }
+  database = drizzle(client, { schema });
+  h.database = database;
+}, 60000);
+
+afterAll(async () => {
+  await client.close();
+});
+
+beforeEach(async () => {
+  await client.exec("DELETE FROM ai_tariffs; DELETE FROM rate_limits; DELETE FROM users;");
+  [devUser] = await database.insert(schema.users).values({ email: PRIMARY_DEVELOPER_EMAIL }).returning();
+  vi.stubEnv("AI_GATEWAY_KIND", "arvan");
+  vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
+  vi.stubEnv("AI_GATEWAY_API_KEY", "test-arvan-secret-key");
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe("Arvan staging: resumable split frontend + ambiguous timeout protection (fake gateway)", () => {
+  it("replays architecture, backend, and frontend-foundation on Resume, runs only failed frontend, and never sends an automatic second paid call on ambiguous timeout", async () => {
+    const [project] = await database
+      .insert(schema.projects)
+      .values({
+        userId: devUser!.id,
+        name: "مدیریت کار تیمی",
+        slug: "team-tasks",
+        idea: "سامانه مدیریت کار تیمی",
+        aiProvider: "openai",
+        kind: "website",
+        template: "web",
+        needsCloud: true,
+        status: "spec_approved",
+        spec: fullstackRichSpec,
+        specApprovedAt: new Date("2026-12-05T10:00:00Z"),
+      })
+      .returning();
+
+    vi.stubEnv("ARVAN_AGENT_FRONTEND_MODEL", "Gemini-2.5-Flash");
+
+    const callLog: { step: string; model: string; maxTokens: number }[] = [];
+    let frontendShouldTimeout = true;
+
+    const fetchMock = vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      const step = classifyCall(body);
+      callLog.push({ step, model: body.model, maxTokens: body.max_tokens });
+
+      if (step === "architecture") {
+        return arvanJsonResponse("google/gemini-2.5-pro", archOutput, 900, 450);
+      }
+      if (step === "backend") {
+        return arvanJsonResponse("moonshotai/kimi-k2.6", backendOutput, 1400, 1200);
+      }
+      if (step === "frontend-foundation") {
+        return arvanJsonResponse("google/gemini-2.5-flash", foundationOutput, 2100, 1800);
+      }
+      if (step === "frontend") {
+        if (frontendShouldTimeout) {
+          throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+        }
+        return arvanJsonResponse("google/gemini-2.5-pro", fullstackScreensOutput, 2500, 2200);
+      }
+      throw new Error(`Unexpected fake gateway step: ${step}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    let runId: string;
+    try {
+      runId = await enqueueWorkflow(devUser!, project!, { kind: "code", provider: "openai" });
+      expect(await workOne(undefined, { runId })).toBe(true);
+
+      // Run 1 assertions: architecture, backend, frontend-foundation succeeded; frontend timed out ambiguously.
+      expect(callLog).toHaveLength(4);
+      expect(callLog.map((c) => c.step).sort()).toEqual([
+        "architecture",
+        "backend",
+        "frontend",
+        "frontend-foundation",
+      ]);
+      expect(callLog.find((c) => c.step === "frontend-foundation")).toMatchObject({
+        model: "Gemini-2.5-Flash",
+        maxTokens: FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS,
+      });
+      expect(callLog.find((c) => c.step === "frontend")).toMatchObject({
+        model: "Gemini-2.5-Flash",
+        maxTokens: FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
+      });
+
+      // Ambiguous timeout MUST NOT trigger an automatic second paid request on worker re-poll.
+      expect(await workOne(undefined, { runId })).toBe(false);
+      expect(callLog).toHaveLength(4);
+
+      const [failedRun] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
+      expect(failedRun?.status).toBe("failed");
+      expect(failedRun?.error).toContain("timeout");
+
+      const tasksAfterTimeout = await database
+        .select()
+        .from(schema.agentTasks)
+        .where(eq(schema.agentTasks.runId, runId));
+      const statusByKey = Object.fromEntries(tasksAfterTimeout.map((t) => [t.key, t.status]));
+      expect(statusByKey).toEqual({
+        architecture: "succeeded",
+        backend: "succeeded",
+        "frontend-foundation": "succeeded",
+        frontend: "failed",
+      });
+
+      // Exactly 3 settled reservations + 1 retained 'held' reservation for the ambiguous timeout.
+      const resAfterTimeout = await database
+        .select()
+        .from(schema.usageReservations)
+        .where(eq(schema.usageReservations.runId, runId));
+      expect(resAfterTimeout).toHaveLength(4);
+      expect(resAfterTimeout.filter((r) => r.state === "settled")).toHaveLength(3);
+      const heldRes = resAfterTimeout.filter((r) => r.state === "held");
+      expect(heldRes).toHaveLength(1);
+
+      // Canonical Arvan response IDs (google/gemini-2.5-pro, moonshotai/kimi-k2.6, google/gemini-2.5-flash)
+      // all matched their Arvan reference tariffs and recorded positive Toman costs.
+      const recordsAfterTimeout = await database
+        .select()
+        .from(schema.usageRecords)
+        .where(eq(schema.usageRecords.runId, runId));
+      expect(recordsAfterTimeout).toHaveLength(3);
+      expect(recordsAfterTimeout.every((r) => (r.estimatedCostToman ?? 0) > 0)).toBe(true);
+
+      // Switch frontend role model before Resume; succeeded checkpoints must still replay untouched.
+      vi.stubEnv("ARVAN_AGENT_FRONTEND_MODEL", "Gemini-2.5-Pro");
+      frontendShouldTimeout = false;
+
+      const [reloadedProject] = await database
+        .select()
+        .from(schema.projects)
+        .where(eq(schema.projects.id, project!.id));
+      const resumedRunId = await resumeWorkflow(devUser!, reloadedProject!);
+      expect(resumedRunId).toBe(runId);
+      expect(await workOne(undefined, { runId })).toBe(true);
+
+      // Resume executed ONLY the failed frontend step (1 new call, 0 repeats of succeeded steps).
+      expect(callLog).toHaveLength(5);
+      expect(callLog[4]).toEqual({
+        step: "frontend",
+        model: "Gemini-2.5-Pro",
+        maxTokens: FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
+      });
+
+      const [succeededRun] = await database
+        .select()
+        .from(schema.workflowRuns)
+        .where(eq(schema.workflowRuns.id, runId));
+      expect(succeededRun?.status).toBe("succeeded");
+
+      const [finalProject] = await database
+        .select()
+        .from(schema.projects)
+        .where(eq(schema.projects.id, project!.id));
+      expect(finalProject?.status).toBe("generated");
+      expect(finalProject?.currentGenerationId).toBe(runId);
+
+      const [gen] = await database
+        .select()
+        .from(schema.generationJobs)
+        .where(eq(schema.generationJobs.id, runId));
+      const generatedPaths = (gen?.aiFiles ?? []).map((f) => f.path).sort();
+      expect(generatedPaths).toEqual([
+        "db/schema.sql",
+        "server/app.ts",
+        "src/App.tsx",
+        "src/components/Layout.tsx",
+        "src/data/seed.ts",
+        "src/types.ts",
+      ]);
+
+      // Prior ambiguous timeout hold remains untouched ('held'); resumed call is settled with Arvan tariff.
+      const resFinal = await database
+        .select()
+        .from(schema.usageReservations)
+        .where(eq(schema.usageReservations.runId, runId));
+      expect(resFinal).toHaveLength(5);
+      expect(resFinal.filter((r) => r.state === "held").map((r) => r.id)).toEqual([heldRes[0]!.id]);
+      expect(resFinal.filter((r) => r.state === "settled")).toHaveLength(4);
+
+      const recordsFinal = await database
+        .select()
+        .from(schema.usageRecords)
+        .where(eq(schema.usageRecords.runId, runId));
+      expect(recordsFinal).toHaveLength(4);
+      expect(recordsFinal.every((r) => (r.estimatedCostToman ?? 0) > 0)).toBe(true);
+    } finally {
+      warnSpy.mockRestore();
+      errSpy.mockRestore();
+    }
+  });
+
+  it("splits an offline multi-screen Capacitor app (4 screens + 4 business modules) below 28k tokens and never auto-retries ambiguous TimeoutError or 504", async () => {
+    const [project] = await database
+      .insert(schema.projects)
+      .values({
+        userId: devUser!.id,
+        name: "ایده‌یار",
+        slug: "ideayar",
+        idea: "اپ مدیریت ایده",
+        aiProvider: "openai",
+        kind: "app",
+        template: "capacitor",
+        needsCloud: false,
+        status: "spec_approved",
+        spec: offlineRichSpec,
+        specApprovedAt: new Date("2026-12-05T13:41:24Z"),
+      })
+      .returning();
+
+    vi.stubEnv("ARVAN_AGENT_FRONTEND_MODEL", "Gemini-2.5-Flash");
+
+    const calls: { step: string; model: string; maxTokens: number }[] = [];
+    let attemptMode: "timeout-phase1" | "504-phase2" | "succeed-phase2" = "timeout-phase1";
+
+    const fetchMock = vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      const step = classifyCall(body);
+      calls.push({ step, model: body.model, maxTokens: body.max_tokens });
+
+      if (step === "frontend-foundation") {
+        if (attemptMode === "timeout-phase1") {
+          throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+        }
+        return arvanJsonResponse("google/gemini-2.5-flash", foundationOutput, 3200, 2600);
+      }
+      if (step === "frontend") {
+        if (attemptMode === "504-phase2") {
+          return new Response("<html><title>504 Gateway Time-out</title></html>", {
+            status: 504,
+            headers: { "content-type": "text/html", "x-request-id": "arvan-504-test" },
+          });
+        }
+        return arvanJsonResponse("google/gemini-2.5-flash", offlineScreensOutput, 3800, 3100);
+      }
+      throw new Error(`Unexpected step: ${step}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      // Attempt 1: ambiguous TimeoutError on Phase 1 (frontend-foundation) -> strictly 1 call, no auto-retry.
+      const runId = await enqueueWorkflow(devUser!, project!, { kind: "code", provider: "openai" });
+      expect(await workOne(undefined, { runId })).toBe(true);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toEqual({
+        step: "frontend-foundation",
+        model: "Gemini-2.5-Flash",
+        maxTokens: FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS,
+      });
+      expect(calls[0]!.maxTokens).toBeLessThan(28000);
+      expect(await workOne(undefined, { runId })).toBe(false);
+      expect(calls).toHaveLength(1);
+
+      // Attempt 2 (Resume): Phase 1 succeeds and checkpoints; Phase 2 hits ambiguous 504 -> strictly 2 new calls, no auto-retry.
+      attemptMode = "504-phase2";
+      const [p1] = await database.select().from(schema.projects).where(eq(schema.projects.id, project!.id));
+      await resumeWorkflow(devUser!, p1!);
+      expect(await workOne(undefined, { runId })).toBe(true);
+      expect(calls).toHaveLength(3);
+      expect(calls[1]!.step).toBe("frontend-foundation");
+      expect(calls[2]).toEqual({
+        step: "frontend",
+        model: "Gemini-2.5-Flash",
+        maxTokens: FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
+      });
+      expect(calls[2]!.maxTokens).toBeLessThan(28000);
+      expect(await workOne(undefined, { runId })).toBe(false);
+      expect(calls).toHaveLength(3);
+
+      // Attempt 3 (Resume): Phase 1 replays from checkpoint (0 calls); ONLY Phase 2 runs (1 new call)!
+      attemptMode = "succeed-phase2";
+      const [p2] = await database.select().from(schema.projects).where(eq(schema.projects.id, project!.id));
+      await resumeWorkflow(devUser!, p2!);
+      expect(await workOne(undefined, { runId })).toBe(true);
+      expect(calls).toHaveLength(4);
+      expect(calls[3]!.step).toBe("frontend");
+
+      const [doneRun] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
+      expect(doneRun?.status).toBe("succeeded");
+
+      // Both ambiguous failures kept their reservations in 'held' state; both succeeded steps settled.
+      const allRes = await database
+        .select()
+        .from(schema.usageReservations)
+        .where(eq(schema.usageReservations.runId, runId));
+      expect(allRes).toHaveLength(4);
+      expect(allRes.filter((r) => r.state === "held")).toHaveLength(2);
+      expect(allRes.filter((r) => r.state === "settled")).toHaveLength(2);
+    } finally {
+      warnSpy.mockRestore();
+      errSpy.mockRestore();
+    }
+  });
+});

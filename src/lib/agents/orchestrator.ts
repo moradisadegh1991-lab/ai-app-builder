@@ -58,6 +58,28 @@ export interface AgentResult {
 
 export const MAX_REPAIR_ROUNDS = 2;
 
+export const FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS = 10000;
+export const FRONTEND_SCREENS_MAX_OUTPUT_TOKENS = 16000;
+export const FRONTEND_SINGLE_PASS_MAX_OUTPUT_TOKENS = 18000;
+
+/**
+ * Splits large fresh frontend builds into two independently checkpointed, resumable steps
+ * (`frontend-foundation` -> `frontend`) so each gateway call stays well below the 28k-token
+ * ceiling and timeout window without dropping any approved screen, feature, or module.
+ */
+export function shouldSplitFrontendGeneration(
+  kind: AgentTaskInput["kind"],
+  spec: AppSpec,
+  remixBase: RemixBaseContext | null,
+): boolean {
+  if (kind !== "code" || remixBase) return false;
+  return (
+    spec.screens.length >= 3 ||
+    spec.features.length >= 6 ||
+    (spec.businessModules?.length ?? 0) >= 2
+  );
+}
+
 export interface RemixBaseContext {
   starterKitId: StarterKitId;
   starterKitTitle: string;
@@ -211,7 +233,7 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
     images?: { mime: string; data: string }[],
   ) {
     const provider = roleProvider(role, input.provider);
-    return store.step(key, role, { provider, prompt, system, images, schemaVersion: 2 }, () =>
+    const result = await store.step(key, role, { provider, prompt, system, images, schemaVersion: 2 }, () =>
       generateStructured({
         userId: ctx.userId,
         projectId: project.id,
@@ -227,6 +249,9 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
         signal: ctx.signal,
       }),
     );
+    // Normalize replayed PostgreSQL jsonb outputs back through the Zod schema so
+    // downstream JSON.stringify prompts keep identical key order and input_hash on Resume.
+    return { ...result, data: output.parse(result.data) };
   }
 
   // ---------------------------------------------------------------- Stage 1: Requirements
@@ -272,7 +297,11 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
   const ignoredChanges = new Set<string>();
   let readOnlyPaths = templateLockedPaths(project.template, project.slug, spec, libraries);
 
-  function applyChanges(files: GeneratedFile[], role: "frontend" | "backend" | "debugger") {
+  function filterOwnedFiles(
+    files: GeneratedFile[],
+    role: "frontend" | "backend" | "debugger",
+    recordIgnored: boolean,
+  ): GeneratedFile[] {
     const accepted = files.filter((rawFile) => {
       const normalizedPath = rawFile.path.trim().replace(/^\.\/+/, "");
       // Allow rescuing misplaced root App.tsx -> src/App.tsx on web/capacitor
@@ -286,10 +315,12 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
       if (ownsAgentPath(role, targetPath) && !readOnlyPaths.includes(targetPath)) {
         return true;
       }
-      ignoredChanges.add(`${role}: تغییر غیرمجاز ${rawFile.path} اعمال نشد.`);
+      if (recordIgnored) {
+        ignoredChanges.add(`${role}: تغییر غیرمجاز ${rawFile.path} اعمال نشد.`);
+      }
       return false;
     });
-    const normalizedAccepted = accepted.map((file) => {
+    return accepted.map((file) => {
       const normalizedPath = file.path.trim().replace(/^\.\/+/, "");
       const targetPath =
         role !== "backend" &&
@@ -300,6 +331,10 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
           : normalizedPath;
       return { path: targetPath, content: file.content };
     });
+  }
+
+  function applyChanges(files: GeneratedFile[], role: "frontend" | "backend" | "debugger") {
+    const normalizedAccepted = filterOwnedFiles(files, role, true);
     aiFiles = mergeOwnedFiles(aiFiles, normalizedAccepted, role);
   }
 
@@ -394,20 +429,82 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
         spec.needsBackend &&
         !(input.kind === "edit" && hasExistingBackend && architectureData?.touchBackend === false);
 
-      // Run frontend and (when needed) backend specialists in parallel with strict path ownership.
-      // Promise.allSettled ensures both settle cleanly before propagating any error.
-      const results = await Promise.allSettled([
-        call(
+      const existingFrontendFiles = aiFiles.filter(
+        (f) => !f.path.startsWith("server/") && !f.path.startsWith("db/"),
+      );
+      const frontendBaseSystem = `${codeSystemPrompt(project.template, spec.needsBackend, "frontend")}\n${ROLE_PROMPTS.frontend}`;
+      const splitFrontend = shouldSplitFrontendGeneration(input.kind, spec, remixBase);
+      const entryFilePath = project.template === "expo" ? "App.tsx" : "src/App.tsx";
+
+      const runFrontend = async () => {
+        if (!splitFrontend) {
+          const single = await call(
+            "frontend",
+            "frontend",
+            codeOutputSchema,
+            JSON.stringify({
+              ...sharedContract,
+              existingFiles: existingFrontendFiles,
+            }),
+            FRONTEND_SINGLE_PASS_MAX_OUTPUT_TOKENS,
+            frontendBaseSystem,
+          );
+          return {
+            fileBatches: [single.data.files],
+            libraries: single.data.libraries,
+            notes: single.data.notes,
+            model: single.model,
+          };
+        }
+
+        const foundation = await call(
+          "frontend-foundation",
+          "frontend",
+          codeOutputSchema,
+          JSON.stringify({
+            ...sharedContract,
+            frontendPhase: {
+              phase: "foundation",
+              goal: "Build ONLY the compact shared foundation under src/: types (src/types.ts), concise domain-authentic starter seed & state/storage/API helpers (src/data/seed.ts with 3-4 items per entity), and responsive navigation shell/shared UI primitives (src/components/Layout.tsx). Do NOT write full screen bodies or the final entry App file yet.",
+            },
+            existingFiles: existingFrontendFiles,
+          }),
+          FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS,
+          `${frontendBaseSystem}\nPHASE 1 OF 2 (FOUNDATION ONLY): Ignore the ${entryFilePath} entry-file requirement for this step only — Phase 2 will output ${entryFilePath} and every approved screen. Keep exports clean, strictly typed, and compact (well under ${FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS} tokens).`,
+        );
+
+        const acceptedFoundation = filterOwnedFiles(foundation.data.files, "frontend", false);
+        const foundationFiles = mergeOwnedFiles(existingFrontendFiles, acceptedFoundation, "frontend");
+
+        const screens = await call(
           "frontend",
           "frontend",
           codeOutputSchema,
           JSON.stringify({
             ...sharedContract,
-            existingFiles: aiFiles.filter((f) => !f.path.startsWith("server/") && !f.path.startsWith("db/")),
+            frontendPhase: {
+              phase: "screens-and-entry",
+              foundationPaths: foundationFiles.map((f) => f.path),
+              goal: `Implement EVERY approved screen, element, feature, user flow, and pre-installed business module wiring plus the complete entry file (${entryFilePath} with export default), importing directly from the foundation files in existingFiles. Return ONLY the new screen/component files and ${entryFilePath} (plus any foundation file you genuinely had to modify); do NOT repeat unchanged foundation files.`,
+            },
+            existingFiles: foundationFiles,
           }),
-          28000,
-          `${codeSystemPrompt(project.template, spec.needsBackend, "frontend")}\n${ROLE_PROMPTS.frontend}`,
-        ),
+          FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
+          `${frontendBaseSystem}\nPHASE 2 OF 2 (SCREENS & ENTRY): Reuse the foundation files in existingFiles without repeating unchanged files. Implement 100% of approved screens, features, and business modules concisely so the complete JSON fits comfortably under ${FRONTEND_SCREENS_MAX_OUTPUT_TOKENS} tokens.`,
+        );
+
+        return {
+          fileBatches: [foundation.data.files, screens.data.files],
+          libraries: [...foundation.data.libraries, ...screens.data.libraries],
+          notes: screens.data.notes || foundation.data.notes,
+          model: screens.model,
+        };
+      };
+
+      // Run frontend and (when needed) backend specialists in parallel with strict path ownership.
+      // Promise.allSettled ensures both settle cleanly before propagating any error.
+      const results = await Promise.allSettled([
+        runFrontend(),
         runBackend
           ? call(
               "backend",
@@ -419,7 +516,12 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
               }),
               16000,
               `${codeSystemPrompt(project.template, spec.needsBackend, "backend")}\n${ROLE_PROMPTS.backend}`,
-            )
+            ).then((res) => ({
+              fileBatches: [res.data.files],
+              libraries: res.data.libraries,
+              notes: res.data.notes,
+              model: res.model,
+            }))
           : Promise.resolve(null),
       ]);
 
@@ -427,12 +529,15 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
         const res = results[i]!;
         if (res.status === "rejected") throw res.reason;
         if (res.value) {
-          applyChanges(res.value.data.files, i === 0 ? "frontend" : "backend");
-          libraries = [...new Set([...libraries, ...res.value.data.libraries])].filter((name) =>
+          const role = i === 0 ? "frontend" : "backend";
+          for (const batch of res.value.fileBatches) {
+            applyChanges(batch, role);
+          }
+          libraries = [...new Set([...libraries, ...res.value.libraries])].filter((name) =>
             Object.hasOwn(ALLOWED_LIBRARIES[project.template], name),
           );
           model = res.value.model;
-          if (res.value.data.notes) modelNotes = res.value.data.notes;
+          if (res.value.notes) modelNotes = res.value.notes;
         }
       }
     }

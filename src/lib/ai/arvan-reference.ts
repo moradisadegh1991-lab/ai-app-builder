@@ -23,16 +23,62 @@ export function arvanFallbackModel(role: AgentRole | undefined, currentModel: st
   return undefined;
 }
 
-/** Arvan returns this canonical ID for requests sent as Kimi-K2.6. */
+/**
+ * Catalog-verified ArvanCloud AIaaS request IDs (confirmed against GET /v1/models
+ * and arvancloud.ir/fa/pricing/aiaas) mapped to their exact snapshot pricing name
+ * and canonical upstream response model IDs observed from Arvan.
+ * Unknown model IDs fail closed (null tariff).
+ */
+export const ARVAN_VERIFIED_MODELS: Record<
+  string,
+  { priceName: string; responseIds: readonly string[] }
+> = {
+  "Gemini-2.5-Pro": {
+    priceName: "Gemini 2.5 Pro",
+    responseIds: ["google/gemini-2.5-pro"],
+  },
+  "Gemini-2.5-Flash": {
+    priceName: "Gemini 2.5 Flash",
+    responseIds: ["google/gemini-2.5-flash"],
+  },
+  "Kimi-K2.6": {
+    priceName: "Kimi K2.6",
+    responseIds: ["moonshotai/kimi-k2.6"],
+  },
+  "Claude-Sonnet-4.6": {
+    priceName: "Claude Sonnet 4.6",
+    responseIds: ["anthropic/claude-sonnet-4.6"],
+  },
+  "GPT-5.4": {
+    priceName: "GPT-5.4",
+    responseIds: ["openai/gpt-5.4", "gpt-5.4-2026-03-05"],
+  },
+  "Gemini-3.1-Pro-Preview": {
+    priceName: "Gemini 3.1 Pro Preview",
+    responseIds: ["google/gemini-3.1-pro-preview"],
+  },
+};
+
+/** Arvan may return a vendor-prefixed canonical ID (e.g. google/gemini-2.5-pro) for a catalog request ID. */
 export function arvanResponseMatchesRequestedModel(requested: string, returned: string): boolean {
-  return requested === returned || (requested === "Kimi-K2.6" && returned === "moonshotai/kimi-k2.6");
+  if (requested === returned) return true;
+  const entry = ARVAN_VERIFIED_MODELS[requested];
+  return Boolean(entry?.responseIds.includes(returned));
 }
 
-/** Only exact, verified IDs have snapshot prices. Unknown IDs must fail closed. */
+/** Only exact, catalog-verified Arvan IDs have snapshot prices. Unknown IDs must fail closed. */
 export function arvanReferenceRate(model: string) {
-  const name = model === "Gemini-2.5-Pro" ? "Gemini 2.5 Pro" : model === "Kimi-K2.6" ? "Kimi K2.6" : null;
-  const price = snapshot.models.find(entry => entry.name === name);
-  return price ? { inputTomanPerMillion: price.inputTomanPerMillion, outputTomanPerMillion: price.outputTomanPerMillion, updatedAt: `${snapshot.retrievedAt}T00:00:00Z`, source: "public-reference" as const } : null;
+  const entry = ARVAN_VERIFIED_MODELS[model];
+  if (!entry) return null;
+  const price = snapshot.models.find((item) => item.name === entry.priceName);
+  return price
+    ? {
+        inputTomanPerMillion: price.inputTomanPerMillion,
+        outputTomanPerMillion: price.outputTomanPerMillion,
+        updatedAt: `${snapshot.retrievedAt}T00:00:00Z`,
+        source: "public-reference" as const,
+      }
+    : null;
 }
 
 export const arvanRoleRecommendations = [
