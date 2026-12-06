@@ -21,8 +21,14 @@ const requireFromHere = createRequire(import.meta.url);
 let cachedTailwindBaseCss: string | null = null;
 function loadTailwindBaseCss(): string {
   if (cachedTailwindBaseCss !== null) return cachedTailwindBaseCss;
-  const twPkgDir = path.dirname(requireFromHere.resolve("tailwindcss/package.json"));
-  cachedTailwindBaseCss = readFileSync(path.join(twPkgDir, "index.css"), "utf8");
+  let indexPath: string;
+  try {
+    const twPkgDir = path.dirname(requireFromHere.resolve("tailwindcss/package.json"));
+    indexPath = path.join(twPkgDir, "index.css");
+  } catch {
+    indexPath = path.join(process.cwd(), "node_modules", "tailwindcss", "index.css");
+  }
+  cachedTailwindBaseCss = readFileSync(/*turbopackIgnore: true*/ indexPath, "utf8");
   return cachedTailwindBaseCss;
 }
 

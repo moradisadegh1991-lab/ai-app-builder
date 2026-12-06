@@ -7,6 +7,12 @@ const REQUIRED_BUILD_FILES = [
   ".next/standalone/.next/BUILD_ID",
   ".next/server/app/api/health/route.js",
   ".next/standalone/.next/server/app/api/health/route.js",
+  // Runtime dependencies required by in-memory esbuild + Tailwind v4 live preview & 1-click publish bundler
+  ".next/standalone/node_modules/react/jsx-runtime.js",
+  ".next/standalone/node_modules/react-dom/client.js",
+  ".next/standalone/node_modules/scheduler/index.js",
+  ".next/standalone/node_modules/tailwindcss/index.css",
+  ".next/standalone/node_modules/tailwindcss/dist/lib.js",
 ];
 
 async function assertNonEmptyFile(relPath) {

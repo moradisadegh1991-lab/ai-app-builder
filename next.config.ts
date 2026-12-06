@@ -4,6 +4,33 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   output: "standalone",
   serverExternalPackages: ["esbuild", "tailwindcss", "typescript"],
+  // Ensure runtime esbuild/Tailwind v4 preview & 1-click publish bundles have full browser React + Tailwind CSS files in standalone & serverless deployments.
+  outputFileTracingIncludes: {
+    "/api/projects/*/live-preview": [
+      "./node_modules/react/**/*",
+      "./node_modules/react-dom/**/*",
+      "./node_modules/scheduler/**/*",
+      "./node_modules/tailwindcss/**/*",
+    ],
+    "/api/projects/*/publish": [
+      "./node_modules/react/**/*",
+      "./node_modules/react-dom/**/*",
+      "./node_modules/scheduler/**/*",
+      "./node_modules/tailwindcss/**/*",
+    ],
+    "/api/starter-kits/*/preview": [
+      "./node_modules/react/**/*",
+      "./node_modules/react-dom/**/*",
+      "./node_modules/scheduler/**/*",
+      "./node_modules/tailwindcss/**/*",
+    ],
+    "/api/showcase/preview/*": [
+      "./node_modules/react/**/*",
+      "./node_modules/react-dom/**/*",
+      "./node_modules/scheduler/**/*",
+      "./node_modules/tailwindcss/**/*",
+    ],
+  },
   experimental: {
     agentUpgrade: "security",
   },

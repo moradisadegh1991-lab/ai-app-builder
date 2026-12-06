@@ -165,4 +165,5 @@
 | `P3-1` | 2026-12-05 | ✅ تکمیل | `860f5cf` | `typecheck` (۰ خطا) · `npm test` (۳۴۴/۳۴۴) · `next build` + `selfhost` موفق |
 | `P3-2` | 2026-12-05 | ✅ تکمیل | `e4f7804` | `typecheck` (۰ خطا) · `npm test` (۳۴۹/۳۴۹) · `next build` + `selfhost` موفق |
 | `P3-3` | 2026-12-05 | ✅ تکمیل | `6a393cb` | `typecheck` (۰ خطا) · `npm test` (۳۵۲/۳۵۲) · `next build` + `selfhost` موفق |
-| `P3-4` | 2026-12-06 | ✅ تکمیل | `feat(p3-4)` | `typecheck` (۰ خطا) · `npm test` (۳۵۴/۳۵۴) · `next build` + `selfhost` موفق |
+| `P3-4` | 2026-12-06 | ✅ تکمیل | `ace440c` | `typecheck` (۰ خطا) · `npm test` (۳۵۴/۳۵۴) · `next build` + `selfhost` موفق |
+| `E2E-Audit` | 2026-12-06 | ✅ تأیید | `fix(standalone)` | راستی‌آزمایی سرتاسری ۱۷/۱۷ سناریو روی سرور تولیدی Standalone + PostgreSQL 16 + رفع باگ tracing فایل‌های `react`/`react-dom`/`scheduler`/`tailwindcss` در `next.config.ts` و `assemble-standalone.mjs` |
