@@ -1,0 +1,92 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Header } from "@/components/Header";
+import { PublicHeader } from "@/components/PublicHeader";
+import { ShowcaseGallery } from "@/components/ShowcaseGallery";
+import { Icon } from "@/components/ui/Icon";
+import { getCurrentUser } from "@/lib/session";
+import { listPublicShowcaseItems } from "@/lib/showcase";
+
+export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "گالری نمونه‌کارها و ریمیکس ۱-کلیکی · Idea2App AI",
+  description:
+    "وب‌سایت‌ها و اپلیکیشن‌های واقعی ساخته‌شده با Idea2App AI را زنده امتحان کنید و با ۱ کلیک روی «شبیه این بساز» نسخهٔ اختصاصی خودتان را بسازید.",
+};
+
+export default async function ShowcasePage() {
+  const [user, { items, stats }] = await Promise.all([
+    getCurrentUser().catch(() => null),
+    listPublicShowcaseItems({ limit: 48 }),
+  ]);
+
+  return (
+    <div className="min-h-dvh">
+      {user ? <Header user={user} /> : <PublicHeader />}
+
+      <main id="main-content" className="page-container flex flex-col gap-8 pb-16 pt-8">
+        {/* Hero */}
+        <section className="relative overflow-hidden rounded-3xl border border-primary-line bg-surface px-6 py-10 shadow-card sm:px-10 lg:px-12">
+          <div className="pointer-events-none absolute -left-24 -top-24 size-72 rounded-full bg-primary/10 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-28 right-1/4 size-72 rounded-full bg-primary/10 blur-3xl" />
+
+          <div className="relative mx-auto max-w-3xl text-center">
+            <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-primary-line bg-primary-soft px-4 py-1.5 text-xs font-bold text-primary-soft-fg">
+              <Icon name="sparkles" size={14} />
+              گالری عمومی نمونه‌کارها و ریمیکس اجتماعی
+            </div>
+
+            <h1 className="text-2xl font-black leading-tight tracking-tight text-fg sm:text-4xl">
+              محصولات واقعی ساخته‌شده با{" "}
+              <span className="text-primary">Idea2App AI</span>
+            </h1>
+
+            <p className="mx-auto mt-3.5 max-w-2xl text-sm leading-8 text-fg-2 sm:text-base">
+              هر نمونه‌کار را همین‌جا زنده امتحان کنید و با ۱ کلیک روی{" "}
+              <strong className="text-fg">«شبیه این بساز»</strong>، نسخهٔ اختصاصی خودتان را در کمتر از چند ثانیه بسازید و با هوش مصنوعی شخصی‌سازی کنید.
+            </p>
+
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3 text-xs font-semibold">
+              <span className="rounded-full border border-line bg-surface-2 px-3.5 py-1.5 text-fg-2">
+                {stats.totalShowcases.toLocaleString("fa-IR")} نمونه‌کار آمادهٔ ریمیکس
+              </span>
+              {stats.communityCount > 0 && (
+                <span className="rounded-full border border-success-line bg-success-soft px-3.5 py-1.5 text-success-fg">
+                  {stats.communityCount.toLocaleString("fa-IR")} پروژهٔ منتشرشدهٔ کاربران
+                </span>
+              )}
+              {stats.totalRemixes > 0 && (
+                <span className="rounded-full border border-primary-line bg-primary-soft px-3.5 py-1.5 text-primary-soft-fg">
+                  {stats.totalRemixes.toLocaleString("fa-IR")} ریمیکس انجام‌شده
+                </span>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Interactive Showcase Grid */}
+        <ShowcaseGallery initialItems={items} signedIn={Boolean(user)} />
+
+        {/* Organic PLG Bottom CTA */}
+        <section className="flex flex-col items-center justify-between gap-4 rounded-3xl border border-primary-line bg-primary-soft/35 p-6 text-center sm:flex-row sm:p-8 sm:text-right">
+          <div>
+            <h2 className="text-lg font-black text-fg sm:text-xl">
+              می‌خواهید محصول خودتان در گالری نمونه‌کارها نمایش داده شود؟
+            </h2>
+            <p className="mt-1 text-xs leading-7 text-fg-2 sm:text-sm">
+              کافی است پروژهٔ خود را با ۱ کلیک روی ساب‌دامین رایگان منتشر کنید و گزینهٔ «نمایش در گالری عمومی» را روشن نمایید.
+            </p>
+          </div>
+          <Link
+            href={user ? "/dashboard#new-project" : "/#login"}
+            className="btn-primary shrink-0"
+          >
+            <Icon name="rocket" size={16} />
+            {user ? "ساخت پروژه جدید" : "شروع رایگان"}
+          </Link>
+        </section>
+      </main>
+    </div>
+  );
+}

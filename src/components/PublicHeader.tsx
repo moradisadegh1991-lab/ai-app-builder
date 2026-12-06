@@ -26,9 +26,9 @@ export function PublicHeader() {
   }, [open]);
 
   const links = [
+    { href: "/showcase", label: lang === "en" ? "Showcase" : lang === "ar" ? "معرض الأعمال" : "نمونه‌کارها" },
     { href: "/#solutions", label: lang === "en" ? "Blueprints" : lang === "ar" ? "القوالب الجاهزة" : "الگوهای درآمدزا" },
     { href: "/#how", label: lang === "en" ? "How It Works" : lang === "ar" ? "كيف يعمل" : "مراحل ساخت" },
-    { href: "/#team", label: lang === "en" ? "6 AI Agents" : lang === "ar" ? "فريق ٦ وكلاء" : "تیم ۶ ایجنت" },
     { href: "/pricing", label: lang === "en" ? "Pricing" : lang === "ar" ? "الباقات والأسعار" : "طرح‌ها و تعرفه" },
     { href: "/guides", label: lang === "en" ? "Guides" : lang === "ar" ? "الأدلة" : "راهنماها" },
     { href: "/#faq", label: lang === "en" ? "FAQ" : lang === "ar" ? "الأسئلة الشائعة" : "سؤالات متداول" },

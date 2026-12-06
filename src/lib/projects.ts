@@ -349,6 +349,10 @@ export async function projectManagedPublish(projectId: string) {
       status: schema.managedPublishes.status,
       bundledBytes: schema.managedPublishes.bundledBytes,
       viewsCount: schema.managedPublishes.viewsCount,
+      showcaseEnabled: schema.managedPublishes.showcaseEnabled,
+      showcaseCategory: schema.managedPublishes.showcaseCategory,
+      showcaseTagline: schema.managedPublishes.showcaseTagline,
+      remixCount: schema.managedPublishes.remixCount,
       publishedAt: schema.managedPublishes.publishedAt,
       updatedAt: schema.managedPublishes.updatedAt,
     })
@@ -498,6 +502,10 @@ export async function projectView(project: schema.Project) {
           isOutdated: Boolean(project.currentGenerationId && managedPublish.generationId !== project.currentGenerationId),
           bundledBytes: managedPublish.bundledBytes,
           viewsCount: managedPublish.viewsCount,
+          showcaseEnabled: managedPublish.showcaseEnabled,
+          showcaseCategory: managedPublish.showcaseCategory,
+          showcaseTagline: managedPublish.showcaseTagline,
+          remixCount: managedPublish.remixCount,
           publishedAt: managedPublish.publishedAt.toISOString(),
           updatedAt: managedPublish.updatedAt.toISOString(),
         }

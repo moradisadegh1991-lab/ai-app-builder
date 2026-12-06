@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   managedHostingDomain,
   normalizeSubdomain,
   validateSubdomain,
 } from "@/lib/managed-hosting-domain";
+import { SHOWCASE_CATEGORIES, type ShowcaseCategory } from "@/lib/showcase-shared";
 import type { ProjectView } from "@/lib/projects";
 import { Icon } from "../ui/Icon";
 
@@ -19,11 +21,13 @@ export function InstantPublishCard({
   disabled = false,
   onPublish,
   onUnpublish,
+  onToggleShowcase,
 }: {
   project: ProjectView;
   disabled?: boolean;
   onPublish: (subdomain?: string) => Promise<boolean>;
   onUnpublish: () => Promise<boolean>;
+  onToggleShowcase?: (input: { enabled: boolean; category?: ShowcaseCategory; tagline?: string }) => Promise<boolean>;
 }) {
   const publish = project.managedPublish ?? null;
   const domain = publish?.domain ?? managedHostingDomain();
@@ -33,7 +37,8 @@ export function InstantPublishCard({
   const [subdomainInput, setSubdomainInput] = useState(
     publish?.subdomain ?? normalizeSubdomain(project.slug),
   );
-  const [busyAction, setBusyAction] = useState<"publish" | "unpublish" | null>(null);
+  const [taglineInput, setTaglineInput] = useState(publish?.showcaseTagline ?? "");
+  const [busyAction, setBusyAction] = useState<"publish" | "unpublish" | "showcase" | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -236,6 +241,130 @@ export function InstantPublishCard({
               مشاهدهٔ سایت زنده
             </a>
           </div>
+        </div>
+      )}
+
+      {/* Public Showcase Opt-In Toggle (PLG Loop) */}
+      {isLive && onToggleShowcase && (
+        <div className="mt-3 space-y-2.5 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary-soft-fg">
+                <Icon name="sparkles" size={14} />
+              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 font-bold text-fg">
+                  <span>نمایش در گالری عمومی نمونه‌کارها</span>
+                  {publish.showcaseEnabled && (
+                    <span className="badge badge-success !py-0 !text-[10px]">فعال در گالری</span>
+                  )}
+                  {(publish.remixCount ?? 0) > 0 && (
+                    <span className="badge badge-brand !py-0 !text-[10px]">
+                      {(publish.remixCount ?? 0).toLocaleString("fa-IR")} ریمیکس
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-muted">
+                  اجازه دهید سایر کاربران این پروژه را در{" "}
+                  <Link href="/showcase" className="text-primary hover:underline">
+                    گالری عمومی
+                  </Link>{" "}
+                  ببینند و نسخهٔ مشابه آن را ریمیکس کنند.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {publish.showcaseEnabled && (
+                <select
+                  aria-label="دسته‌بندی گالری"
+                  disabled={disabled || busyAction !== null}
+                  value={publish.showcaseCategory ?? "business"}
+                  onChange={async (e) => {
+                    setBusyAction("showcase");
+                    try {
+                      await onToggleShowcase({
+                        enabled: true,
+                        category: e.target.value as ShowcaseCategory,
+                      });
+                    } finally {
+                      setBusyAction(null);
+                    }
+                  }}
+                  className="input !min-h-8 !py-1 text-xs"
+                >
+                  {SHOWCASE_CATEGORIES.filter((c) => c.id !== "all").map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <button
+                type="button"
+                disabled={disabled || busyAction !== null}
+                onClick={async () => {
+                  setBusyAction("showcase");
+                  try {
+                    await onToggleShowcase({
+                      enabled: !publish.showcaseEnabled,
+                      category: (publish.showcaseCategory as ShowcaseCategory) || (project.kind === "app" ? "mobile" : "business"),
+                      tagline: taglineInput.trim() || undefined,
+                    });
+                  } finally {
+                    setBusyAction(null);
+                  }
+                }}
+                className={`btn-sm !min-h-8 text-xs ${
+                  publish.showcaseEnabled ? "btn-secondary" : "btn-primary"
+                }`}
+              >
+                {busyAction === "showcase"
+                  ? "در حال ذخیره…"
+                  : publish.showcaseEnabled
+                    ? "حذف از گالری عمومی"
+                    : "افزودن به گالری عمومی"}
+              </button>
+            </div>
+          </div>
+
+          {publish.showcaseEnabled && (
+            <form
+              className="flex flex-wrap items-center gap-2 border-t border-line pt-2"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setBusyAction("showcase");
+                try {
+                  await onToggleShowcase({
+                    enabled: true,
+                    category: (publish.showcaseCategory as ShowcaseCategory) || (project.kind === "app" ? "mobile" : "business"),
+                    tagline: taglineInput.trim(),
+                  });
+                } finally {
+                  setBusyAction(null);
+                }
+              }}
+            >
+              <input
+                type="text"
+                maxLength={180}
+                value={taglineInput}
+                onChange={(e) => setTaglineInput(e.target.value)}
+                placeholder="توضیح کوتاه برای کارت گالری (اختیاری)…"
+                aria-label="توضیح کوتاه برای کارت گالری"
+                disabled={disabled || busyAction !== null}
+                className="input !min-h-8 flex-1 !py-1 text-xs"
+              />
+              <button
+                type="submit"
+                disabled={disabled || busyAction !== null}
+                className="btn-secondary btn-sm !min-h-8 shrink-0 text-xs"
+              >
+                ذخیره توضیح
+              </button>
+            </form>
+          )}
         </div>
       )}
     </div>

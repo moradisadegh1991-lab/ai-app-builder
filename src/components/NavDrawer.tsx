@@ -19,6 +19,7 @@ interface NavLinkItem {
 
 const WORKSPACE_LINKS: NavLinkItem[] = [
   { href: "/dashboard", labels: { fa: "داشبورد و پروژه‌ها", ar: "لوحة المشاريع", en: "Dashboard & Projects" }, icon: "grid" },
+  { href: "/showcase", labels: { fa: "گالری نمونه‌کارها و ریمیکس", ar: "معرض الأعمال والريمكس", en: "Showcase & Remix" }, icon: "sparkles" },
   { href: "/account", labels: { fa: "پنل کاربری من", ar: "لوحة حسابي", en: "My Account Panel" }, icon: "user" },
   { href: "/developer", labels: { fa: "پنل توسعه‌دهنده", ar: "لوحة المطوّر", en: "Developer Studio" }, icon: "terminal" },
   { href: "/settings", labels: { fa: "اتصال‌ها و کلیدهای API", ar: "الاتصالات ومفاتيح API", en: "Connections & API Keys" }, icon: "settings" },

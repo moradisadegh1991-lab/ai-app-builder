@@ -102,6 +102,13 @@ export async function buildManagedPublishHtml(input: {
     html = `${html.slice(0, closeScriptIdx)}\n${trackerCode}\n${html.slice(closeScriptIdx)}`;
   }
 
+  // Subtle organic PLG badge linking back to the Public Showcase Gallery ("شبیه این بساز").
+  const showcaseHref = `https://${managedHostingDomain()}/showcase`;
+  const plgBadge = `<a href="${escapeHtmlAttr(showcaseHref)}" target="_blank" rel="noopener noreferrer" style="position:fixed;left:12px;bottom:12px;z-index:2147483000;display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;background:rgba(15,23,42,.88);color:#fff;font:600 11px/1.2 Tahoma,system-ui,sans-serif;text-decoration:none;box-shadow:0 6px 18px rgba(15,23,42,.22);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(6px)">ساخته‌شده با Idea2App AI · شبیه این بساز</a>`;
+  if (html.includes("</body>")) {
+    html = html.replace("</body>", `${plgBadge}\n  </body>`);
+  }
+
   return {
     ok: true,
     html,

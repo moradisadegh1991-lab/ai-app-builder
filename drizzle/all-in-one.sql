@@ -755,6 +755,15 @@ CREATE INDEX IF NOT EXISTS "project_analytics_project_created_idx"
 CREATE INDEX IF NOT EXISTS "project_analytics_project_type_idx"
   ON "project_analytics_events" ("project_id", "event_type", "created_at");
 
+ALTER TABLE "managed_publishes" ADD COLUMN IF NOT EXISTS "showcase_enabled" boolean NOT NULL DEFAULT false;
+ALTER TABLE "managed_publishes" ADD COLUMN IF NOT EXISTS "showcase_category" text NOT NULL DEFAULT 'business';
+ALTER TABLE "managed_publishes" ADD COLUMN IF NOT EXISTS "showcase_tagline" text;
+ALTER TABLE "managed_publishes" ADD COLUMN IF NOT EXISTS "remix_count" integer NOT NULL DEFAULT 0;
+ALTER TABLE "managed_publishes" ADD COLUMN IF NOT EXISTS "showcase_published_at" timestamp with time zone;
+CREATE INDEX IF NOT EXISTS "managed_publishes_showcase_idx"
+  ON "managed_publishes" ("showcase_enabled", "status", "remix_count" DESC, "views_count" DESC)
+  WHERE "showcase_enabled" = true AND "status" = 'live';
+
 CREATE SCHEMA IF NOT EXISTS drizzle;
 CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations(id serial primary key,hash text not null,created_at bigint);
 INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('c7aae28b7fc8e386b34f179a913fd0cba517157d8510f99f8a88e9617be17bb3',1793104180235);
@@ -776,5 +785,6 @@ INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('be2ab7e86d1089
 INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('971a7b8bdef33a19e1dd354fc8f3830241382e89540afff85ebccb850d9a1807',1795000000020);
 INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('0a168218341f4a736457a9dfed6898564540133c5fda78195db048610cc13c1f',1795000000030);
 INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('7dfb2fdb8e54b3a07e40bc421663c397382beb114781e539c50ac3f6b55467cd',1795000000040);
+INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('6d5b75e9ad350b0a53d2c557acbd872166d33b46d6bcf727d295fa865a75bf96',1795000000050);
 END
 $setup$;

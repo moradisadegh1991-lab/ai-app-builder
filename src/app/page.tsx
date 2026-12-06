@@ -90,11 +90,11 @@ const FAQS: { q: string; a: string }[] = [
 export default async function LandingPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; detail?: string }>;
+  searchParams: Promise<{ error?: string; detail?: string; remix?: string }>;
 }) {
   const user = await getCurrentUser().catch(() => null);
   if (user) redirect("/dashboard");
-  const { error, detail } = await searchParams;
+  const { error, detail, remix } = await searchParams;
   return (
     <div className="landing-page">
       <PublicHeader />
@@ -115,7 +115,7 @@ export default async function LandingPage({
             از فروشگاه آنلاین و سامانه نوبت‌دهی تا اپلیکیشن اندروید (APK)؛
             <br className="hidden sm:block" /> بدون نیاز به کدنویسی، با تقویم شمسی، واحد پولی تومان و مالکیت کامل سورس‌کد در GitHub.
           </p>
-          <IdeaStarter focusLogin={Boolean(error && ERRORS[error])} />
+          <IdeaStarter focusLogin={Boolean((error && ERRORS[error]) || remix)} />
           <div className="hero-assurances">
             <span>
               <Icon name="check" size={14} />
@@ -133,6 +133,16 @@ export default async function LandingPage({
               <Icon name="credit-card" size={14} />
               پرداخت تومانی یا کلید شخصی (BYOK)
             </span>
+          </div>
+          <div className="mt-5 flex justify-center">
+            <Link
+              href="/showcase"
+              className="btn-secondary btn-sm inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold"
+            >
+              <Icon name="sparkles" size={14} className="text-primary" />
+              مشاهدهٔ گالری نمونه‌کارهای زنده و «شبیه این بساز»
+              <Icon name="arrow-left" size={14} />
+            </Link>
           </div>
         </section>
 
@@ -481,6 +491,14 @@ export default async function LandingPage({
             </div>
           </div>
           <div className="login-form-wrap">
+            {remix && (
+              <div role="status" className="alert alert-info mb-4 text-xs">
+                <Icon name="sparkles" className="mt-0.5 shrink-0" size={16} />
+                <span>
+                  نمونه‌کار انتخاب‌شده آمادهٔ ریمیکس است — وارد شوید تا نسخهٔ اختصاصی خودتان را در چند ثانیه بسازید.
+                </span>
+              </div>
+            )}
             {error && ERRORS[error] && (
               <div role="alert" className="alert alert-danger mb-4">
                 <Icon name="alert-circle" className="mt-1" />
@@ -510,6 +528,7 @@ export default async function LandingPage({
             <Brand />
             <p>استودیوی هوشمند تبدیل ایده به وب‌سایت و اپلیکیشن‌های آمادهٔ بازار.</p>
             <nav aria-label="پاورقی">
+              <Link href="/showcase">گالری نمونه‌کارها</Link>
               <a href="#solutions">الگوهای آماده</a>
               <Link href="/pricing">طرح‌ها و قیمت‌ها</Link>
               <Link href="/guides">راهنما</Link>

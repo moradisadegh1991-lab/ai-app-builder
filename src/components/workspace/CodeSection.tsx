@@ -5,6 +5,7 @@ import { AGENT_LABELS } from "@/lib/agents/contracts";
 import type { BusinessModuleId } from "@/lib/business-modules/catalog";
 import type { PreviewEditTarget } from "@/lib/edit-target";
 import type { ProjectView } from "@/lib/projects";
+import type { ShowcaseCategory } from "@/lib/showcase-shared";
 import { Icon, type IconName } from "../ui/Icon";
 import { BrandAssetsCard } from "./BrandAssetsCard";
 import { BusinessModulesPicker } from "./BusinessModulesPicker";
@@ -111,6 +112,7 @@ export function CodeSection({
   onApplyModules,
   onPublishManaged,
   onUnpublishManaged,
+  onToggleShowcase,
   onStartCloudApk,
   onRestoreGeneration,
   onEditRequirements,
@@ -125,6 +127,7 @@ export function CodeSection({
   onApplyModules?: (modules: BusinessModuleId[], applyWithAi: boolean) => Promise<boolean>;
   onPublishManaged?: (subdomain?: string) => Promise<boolean>;
   onUnpublishManaged?: () => Promise<boolean>;
+  onToggleShowcase?: (input: { enabled: boolean; category?: ShowcaseCategory; tagline?: string }) => Promise<boolean>;
   onStartCloudApk?: () => Promise<boolean>;
   onRestoreGeneration?: (generationId: string) => Promise<boolean>;
   onEditRequirements?: () => void;
@@ -603,6 +606,7 @@ export function CodeSection({
               disabled={disabled}
               onPublish={onPublishManaged}
               onUnpublish={onUnpublishManaged}
+              onToggleShowcase={onToggleShowcase}
             />
           )}
 

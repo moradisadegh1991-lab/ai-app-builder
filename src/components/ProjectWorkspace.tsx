@@ -504,6 +504,7 @@ export function ProjectWorkspace({
                   run("publish", `${base}/publish`, "POST", subdomain ? { subdomain } : {})
                 }
                 onUnpublishManaged={() => run("publish", `${base}/publish`, "DELETE")}
+                onToggleShowcase={(input) => run("publish", `${base}/publish`, "PATCH", input)}
                 onStartCloudApk={() => run("cloudApk", `${base}/cloud-apk`, "POST")}
                 onRestoreGeneration={(generationId) =>
                   run("restore", `${base}/generations/${generationId}/restore`, "POST")
@@ -558,6 +559,7 @@ export function ProjectWorkspace({
                       run("publish", `${base}/publish`, "POST", subdomain ? { subdomain } : {})
                     }
                     onUnpublish={() => run("publish", `${base}/publish`, "DELETE")}
+                    onToggleShowcase={(input) => run("publish", `${base}/publish`, "PATCH", input)}
                   />
                   <CustomDomainCard
                     project={project}

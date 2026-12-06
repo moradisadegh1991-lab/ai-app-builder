@@ -6,10 +6,10 @@
 
 ## ایستگاه فعلی (Current Checkpoint)
 
-- **پیشرفت کل**: `13 / 14` بخش تکمیل و تست‌شده (`93%`)
-- **فاز فعال**: فاز ۳ — مقیاس‌پذیری و درآمد اشتراکی پایدار (Managed SaaS & Growth)
-- **کار بعدی آمادهٔ اجرا**: **`P3-4`** — گالری عمومی نمونه‌کارها و ریمیکس اجتماعی (Showcase & PLG Loop)
-- **آخرین کامیت تأییدشده روی `main`**: `P3-3` (ثبت‌شده در جدول پیشرفت پایین)
+- **پیشرفت کل**: `14 / 14` بخش تکمیل و تست‌شده (`100%` — نقشهٔ راه کلاس جهانی تکمیل شد 🎉)
+- **فاز فعال**: تمامی فازهای ۰ تا ۳ تکمیل شدند
+- **کار بعدی آمادهٔ اجرا**: هیچ مورد ناتمامی باقی نمانده است (آمادهٔ تعریف فاز بعدی یا رلیز تولید)
+- **آخرین کامیت تأییدشده روی `main`**: `P3-4` (ثبت‌شده در جدول پیشرفت پایین)
 
 ---
 
@@ -136,8 +136,15 @@
     - کارت‌های تعاملی `CustomDomainCard.tsx` (با کپی ۱-کلیکی رکوردهای DNS و بررسی زنده) و `ProjectAnalyticsCard.tsx` (۴ کارت KPI، نمودار روند روزانهٔ ۷/۱۴/۳۰ روزه و فید آخرین فرم‌ها و سفارش‌ها) در `ProjectWorkspace.tsx` و `OverviewSection.tsx` + به‌روزرسانی جدول مقایسهٔ `/pricing`.
     - تست‌های کامل واحد، `proxy.ts`، تأیید DNS، رندر دامنهٔ اختصاصی و آنالیتیکس روی PGlite (`tests/custom-domains-and-analytics.test.ts` — ۳ تست جامع، کل مجموعه ۳۵۲/۳۵۲ پاس + `build:selfhost` موفق).
 
-- [ ] **P3-4 — گالری عمومی نمونه‌کارها و ریمیکس اجتماعی (Showcase & PLG Loop)**
+- [x] **P3-4 — گالری عمومی نمونه‌کارها و ریمیکس اجتماعی (Showcase & PLG Loop)**
   - **هدف**: صفحهٔ نمایش نمونه‌کارهای ساخته‌شده با Idea2App AI و دکمهٔ «شبیه این بساز» برای جذب ارگانیک کاربر.
+  - **تحویل‌دادنی‌ها**:
+    - ستون‌های گالری عمومی (`showcase_enabled`، `showcase_category`، `showcase_tagline`، `remix_count`، `showcase_published_at`) روی `managed_publishes` در `src/lib/db/schema.ts` + مایگریشن `drizzle/0019_public_showcase.sql` (و همگام‌سازی `_journal.json` و `all-in-one.sql`) با ایندکس جزئی بهینه.
+    - سرویس گالری عمومی و ریمیکس اجتماعی در `src/lib/showcase.ts` و انواع مشترک `src/lib/showcase-shared.ts`: ترکیب پروژه‌های زنده و اختیاری (opt-in) کاربران با تمپلیت‌های رسمی آماده، بدون افشای ایمیل سازنده، ریمیکس فوری ۱-کلیکی در فضای کاربری (با ۰ توکن و اعمال سهمیهٔ `maxProjects`) و شمارشگر اتمی ریمیکس.
+    - مسیرهای API: `GET /api/showcase` (کاتالوگ عمومی با فیلتر دسته‌بندی/نوع/جست‌وجو)، `GET /api/showcase/preview/[id]` (پیش‌نمایش زندهٔ ایزوله با CSP سخت‌گیرانه `default-src 'none'`)، `POST /api/showcase/remix` (ریمیکس ۱-کلیکی) و `PATCH /api/projects/[id]/publish` (فعال/غیرفعال‌سازی نمایش در گالری، دسته‌بندی و توضیح کوتاه).
+    - صفحهٔ عمومی `/showcase` (`src/app/showcase/page.tsx`) و کامپوننت تعاملی `ShowcaseGallery.tsx` با جست‌وجو، فیلتر دسته‌بندی/وب‌سایت/اپ اندروید، مودال پیش‌نمایش زنده (دسکتاپ/موبایل با بستن با `Escape`)، دکمهٔ «شبیه این بساز» و حفظ جریان ورود کاربران مهمان (`/?remix=...#login`).
+    - حلقهٔ رشد ارگانیک (PLG): نشان ظریف «ساخته‌شده با Idea2App AI · شبیه این بساز» در سایت‌های منتشرشده (`src/lib/managed-hosting.ts`)، کنترل opt-in با دسته‌بندی و توضیح کوتاه در `InstantPublishCard.tsx` و لینک‌های مستقیم در `PublicHeader.tsx`، `HeaderNavigation.tsx`، `NavDrawer.tsx` و صفحهٔ اصلی `src/app/page.tsx`.
+    - تست‌های کامل واحد، حریم خصوصی، سهمیه‌بندی، پیش‌نمایش CSP و ریمیکس روی PGlite (`tests/showcase-and-remix.test.ts` — ۲ تست جامع، کل مجموعه ۳۵۴/۳۵۴ پاس + `build:selfhost` موفق).
 
 ---
 
@@ -157,4 +164,5 @@
 | `P2-4` | 2026-12-05 | ✅ تکمیل | `e806c6c` | `typecheck` (۰ خطا) · `npm test` (۳۴۲/۳۴۲) · `next build` موفق |
 | `P3-1` | 2026-12-05 | ✅ تکمیل | `860f5cf` | `typecheck` (۰ خطا) · `npm test` (۳۴۴/۳۴۴) · `next build` + `selfhost` موفق |
 | `P3-2` | 2026-12-05 | ✅ تکمیل | `e4f7804` | `typecheck` (۰ خطا) · `npm test` (۳۴۹/۳۴۹) · `next build` + `selfhost` موفق |
-| `P3-3` | 2026-12-05 | ✅ تکمیل | `feat(p3-3)` | `typecheck` (۰ خطا) · `npm test` (۳۵۲/۳۵۲) · `next build` + `selfhost` موفق |
+| `P3-3` | 2026-12-05 | ✅ تکمیل | `6a393cb` | `typecheck` (۰ خطا) · `npm test` (۳۵۲/۳۵۲) · `next build` + `selfhost` موفق |
+| `P3-4` | 2026-12-06 | ✅ تکمیل | `feat(p3-4)` | `typecheck` (۰ خطا) · `npm test` (۳۵۴/۳۵۴) · `next build` + `selfhost` موفق |
