@@ -14,6 +14,7 @@ import { resolveRoleModelOverride } from "./agent-models";
 import { arvanDefaultModel, arvanFallbackModel, arvanReferenceRate, arvanResponseMatchesRequestedModel } from "./arvan-reference";
 import { AI_PROVIDERS, AI_PROVIDER_LABELS, type AiProviderId, type CompletionImage } from "./types";
 import { reserveUsage, settleUsage, tokenReservation, releaseUsage } from "../workflows/budgets";
+import { hardRunCapToman } from "../workflows/hard-cap";
 import type { AgentRole } from "../agents/contracts";
 
 export { AI_PROVIDERS, AI_PROVIDER_LABELS, type AiProviderId };
@@ -179,6 +180,14 @@ const MAX_ARVAN_RATE_LIMIT_RETRIES = 2;
 const MAX_RETRY_AFTER_WAIT_MS = 15_000;
 const DEFAULT_ARVAN_RETRY_WAIT_MS = 1_000;
 
+function envFlagEnabled(value: string | undefined): boolean {
+  const normalized = (value ?? "").trim().toLowerCase();
+  return normalized === "1" || normalized === "true";
+}
+
+const autoFallbackDisabled = () => envFlagEnabled(process.env.AI_DISABLE_AUTO_FALLBACK);
+const autoRetryDisabled = () => envFlagEnabled(process.env.AI_DISABLE_AUTO_RETRY);
+
 function waitForRetry(ms: number, signal?: AbortSignal): Promise<void> {
   if (ms <= 0) {
     signal?.throwIfAborted();
@@ -249,8 +258,11 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
     // Include a fixed allowance for protocol overhead; unknown image charges are not estimated.
     const inputTokenBound = Buffer.byteLength(options.system + options.prompt, "utf8") + (options.images?.length ?? 0) * 4096 + 4096;
     const maxCost = key.usedPlatformKey ? estimateToman(maxRateQuote, inputTokenBound, maxOutputTokens) : null;
-    if (key.usedPlatformKey && !isDeveloper && (!maxCost || maxCost < 1))
+    const runHardCap = key.usedPlatformKey ? hardRunCapToman() : null;
+    if (key.usedPlatformKey && (!isDeveloper || runHardCap !== null) && (!maxCost || maxCost < 1))
       throw new HttpError(503, "قیمت معتبر این مدل در دسترس نیست؛ بعداً تلاش کنید یا کلید شخصی وارد کنید.");
+    if (runHardCap !== null && !options.runId)
+      throw new HttpError(409, "سقف هزینهٔ تجمعی فقط برای اجرای دارای شناسهٔ اجرا (runId) قابل اعمال است.");
     const moneyReservation = maxCost
       ? { projectId: options.projectId, amount: maxCost }
       : options.projectId
@@ -304,7 +316,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
             }),
           );
         }
-        if (useArvan && error instanceof AiProviderError && error.status === 424 && !switchedToFallback) {
+        if (useArvan && !autoFallbackDisabled() && error instanceof AiProviderError && error.status === 424 && !switchedToFallback) {
           const candidate = arvanFallbackModel(options.role, key.model);
           const priced = candidate && Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate));
           if (priced && candidate) {
@@ -316,13 +328,14 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
         }
         if (
           useArvan &&
+          !autoRetryDisabled() &&
           error instanceof AiProviderError &&
           error.status === 429 &&
           error.reason === "rate_limit" &&
           arvanRateLimitRetries < MAX_ARVAN_RATE_LIMIT_RETRIES
         ) {
           arvanRateLimitRetries++;
-          const candidate = !switchedToFallback ? arvanFallbackModel(options.role, key.model) : undefined;
+          const candidate = !switchedToFallback && !autoFallbackDisabled() ? arvanFallbackModel(options.role, key.model) : undefined;
           const fallbackQuote =
             candidate && (isDeveloper || Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate)));
           const usableFallback = fallbackQuote ? candidate : undefined;
@@ -377,6 +390,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
     }
 
     if (truncated) {
+      if (autoRetryDisabled()) throw truncated;
       const nextLimit = Math.min(maxOutputTokens * 2, 32768);
       if (truncationRetries >= 1 || nextLimit <= maxOutputTokens) throw truncated;
       truncationRetries++;

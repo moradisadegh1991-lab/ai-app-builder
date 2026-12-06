@@ -228,7 +228,8 @@ async function callGateway(req: CompletionRequest): Promise<CompletionResult> {
   try {
     data = await postJson(url, headers, { ...body, response_format: { type: "json_object" } }, req.signal, req.gatewayKind);
   } catch (error) {
-    if (!(error instanceof Error) || !/ 400:/.test(error.message)) throw error;
+    const retryDisabled = ["1", "true"].includes((process.env.AI_DISABLE_AUTO_RETRY ?? "").trim().toLowerCase());
+    if (retryDisabled || !(error instanceof Error) || !/ 400:/.test(error.message)) throw error;
     data = await postJson(url, headers, body, req.signal, req.gatewayKind);
   }
   const choice = data.choices?.[0];
