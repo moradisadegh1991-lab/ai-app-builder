@@ -8,6 +8,7 @@ import { enqueueWorkflow, resumeWorkflow } from "../src/lib/workflows/queue";
 import { workOne } from "../src/lib/workflows/worker";
 import { PRIMARY_DEVELOPER_EMAIL } from "../src/lib/platform/config";
 import { appSpecSchema } from "../src/lib/spec";
+import { COMMERCIAL_BLUEPRINTS } from "../src/lib/blueprints";
 import { FRONTEND_SCREENS_MAX_OUTPUT_TOKENS } from "../src/lib/agents/orchestrator";
 
 const h = vi.hoisted(() => ({ database: null as unknown }));
@@ -181,7 +182,15 @@ afterEach(() => {
 });
 
 describe("Arvan staging: resumable split frontend + ambiguous timeout protection (fake gateway)", () => {
-  it("replays architecture, backend, and frontend-foundation on Resume, runs only failed frontend, and never sends an automatic second paid call on ambiguous timeout", async () => {
+  it.each(["womens-salon-booking", "mens-barbershop-booking"])("registers %s as a cloud booking website preset", (id) => {
+    const matches = COMMERCIAL_BLUEPRINTS.filter((blueprint) => blueprint.id === id);
+    expect(matches).toHaveLength(1);
+    expect(matches[0]).toMatchObject({ kind: "website", needsCloud: true });
+    expect(matches[0]!.idea).toContain("رزروهای هم‌پوشان");
+    expect(matches[0]!.idea).toContain("پنل مدیر");
+  });
+
+  it.each(["frontend", "backend"] as const)("replays successful checkpoints and runs only failed %s on Resume after an ambiguous timeout", async (failedStep) => {
     const [project] = await database
       .insert(schema.projects)
       .values({
@@ -201,8 +210,10 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
 
     vi.stubEnv("ARVAN_AGENT_FRONTEND_MODEL", "Gemini-2.5-Flash");
 
+    vi.stubEnv("ARVAN_AGENT_BACKEND_MODEL", "Gemini-2.5-Flash");
+
     const callLog: { step: string; model: string; maxTokens: number }[] = [];
-    let frontendShouldTimeout = true;
+    let shouldTimeout = true;
 
     const fetchMock = vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
       const body = JSON.parse(String(init?.body ?? "{}"));
@@ -212,17 +223,17 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
       if (step === "architecture") {
         return arvanJsonResponse("google/gemini-2.5-pro", archOutput, 900, 450);
       }
+      if (step === failedStep && shouldTimeout) {
+        throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      }
       if (step === "backend") {
-        return arvanJsonResponse("moonshotai/kimi-k2.6", backendOutput, 1400, 1200);
+        return arvanJsonResponse(body.model === "Kimi-K2.6" ? "moonshotai/kimi-k2.6" : "google/gemini-2.5-flash", backendOutput, 1400, 1200);
       }
       if (step === "frontend-foundation") {
         return arvanJsonResponse("google/gemini-2.5-flash", foundationOutput, 2100, 1800);
       }
       if (step === "frontend") {
-        if (frontendShouldTimeout) {
-          throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
-        }
-        return arvanJsonResponse("google/gemini-2.5-pro", fullstackScreensOutput, 2500, 2200);
+        return arvanJsonResponse(body.model === "Gemini-2.5-Pro" ? "google/gemini-2.5-pro" : "google/gemini-2.5-flash", fullstackScreensOutput, 2500, 2200);
       }
       throw new Error(`Unexpected fake gateway step: ${step}`);
     });
@@ -236,7 +247,7 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
       expect(await workOne(undefined, { runId })).toBe(true);
 
       // Run 1 assertions: frontend-foundation ran deterministically (0 gateway calls);
-      // architecture & backend succeeded; frontend timed out ambiguously.
+      // The other parallel branch succeeds; the selected branch times out ambiguously.
       expect(callLog).toHaveLength(3);
       expect(callLog.map((c) => c.step).sort()).toEqual([
         "architecture",
@@ -263,9 +274,9 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
       const statusByKey = Object.fromEntries(tasksAfterTimeout.map((t) => [t.key, t.status]));
       expect(statusByKey).toEqual({
         architecture: "succeeded",
-        backend: "succeeded",
+        backend: failedStep === "backend" ? "failed" : "succeeded",
         "frontend-foundation": "succeeded",
-        frontend: "failed",
+        frontend: failedStep === "frontend" ? "failed" : "succeeded",
       });
 
       // Exactly 2 settled reservations + 1 retained 'held' reservation for the ambiguous timeout (0 for deterministic foundation).
@@ -287,9 +298,10 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
       expect(recordsAfterTimeout).toHaveLength(2);
       expect(recordsAfterTimeout.every((r) => (r.estimatedCostToman ?? 0) > 0)).toBe(true);
 
-      // Switch frontend role model before Resume; succeeded checkpoints must still replay untouched.
-      vi.stubEnv("ARVAN_AGENT_FRONTEND_MODEL", "Gemini-2.5-Pro");
-      frontendShouldTimeout = false;
+      // A setting change on the failed role must not regenerate successful stages.
+      const resumedModel = failedStep === "frontend" ? "Gemini-2.5-Pro" : "Kimi-K2.6";
+      vi.stubEnv(failedStep === "frontend" ? "ARVAN_AGENT_FRONTEND_MODEL" : "ARVAN_AGENT_BACKEND_MODEL", resumedModel);
+      shouldTimeout = false;
 
       const [reloadedProject] = await database
         .select()
@@ -299,13 +311,10 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
       expect(resumedRunId).toBe(runId);
       expect(await workOne(undefined, { runId })).toBe(true);
 
-      // Resume executed ONLY the failed frontend step (1 new call, 0 repeats of succeeded steps).
+      // Only the failed step receives a new gateway request.
       expect(callLog).toHaveLength(4);
-      expect(callLog[3]).toEqual({
-        step: "frontend",
-        model: "Gemini-2.5-Pro",
-        maxTokens: FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
-      });
+      expect(callLog[3]).toMatchObject({ step: failedStep, model: resumedModel });
+      if (failedStep === "frontend") expect(callLog[3]!.maxTokens).toBe(FRONTEND_SCREENS_MAX_OUTPUT_TOKENS);
 
       const [succeededRun] = await database
         .select()
