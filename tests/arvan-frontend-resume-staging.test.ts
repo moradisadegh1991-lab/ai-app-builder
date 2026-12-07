@@ -190,6 +190,42 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
     expect(matches[0]!.idea).toContain("پنل مدیر");
   });
 
+  it("chooses a light frontend model and a stronger backend model for the same booking run", async () => {
+    vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
+    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,GPT-5.4");
+    const [project] = await database.insert(schema.projects).values({
+      userId: devUser!.id,
+      name: "نوبت‌دهی آزمایشی",
+      slug: "adaptive-booking",
+      idea: "ثبت نوبت هم‌زمان",
+      aiProvider: "openai",
+      kind: "website",
+      template: "web",
+      needsCloud: true,
+      status: "spec_approved",
+      spec: { ...fullstackRichSpec, features: ["رزرو هم‌زمان"] },
+      specApprovedAt: new Date("2026-12-05T10:00:00Z"),
+    }).returning();
+    const seen: Record<string, string> = {};
+    vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      const step = classifyCall(body);
+      if (seen[step]) throw new Error(`Unexpected repeated step: ${step}`);
+      seen[step] = body.model;
+      const canonical = body.model === "GPT-5.4" ? "openai/gpt-5.4" : "google/gemini-2.5-flash";
+      if (step === "architecture") return arvanJsonResponse(canonical, archOutput, 900, 450);
+      if (step === "backend") return arvanJsonResponse(canonical, backendOutput, 1400, 1200);
+      if (step === "frontend") return arvanJsonResponse(canonical, fullstackScreensOutput, 2500, 2200);
+      throw new Error(`Unexpected gateway step: ${step}`);
+    }));
+
+    const runId = await enqueueWorkflow(devUser!, project!, { kind: "code", provider: "openai" });
+    expect(await workOne(undefined, { runId })).toBe(true);
+    expect(seen).toEqual({ architecture: "GPT-5.4", frontend: "Gemini-2.5-Flash", backend: "GPT-5.4" });
+    const [run] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
+    expect(run?.status).toBe("succeeded");
+  });
+
   it.each(["frontend", "backend"] as const)("replays successful checkpoints and runs only failed %s on Resume after an ambiguous timeout", async (failedStep) => {
     const [project] = await database
       .insert(schema.projects)

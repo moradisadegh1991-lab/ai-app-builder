@@ -225,6 +225,7 @@ function summarizeVerification(result: StaticVerificationResult, notesFromModel:
 export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
   const { project, input, store } = ctx;
   const runOverrides = parseRunOverrides(input.runOverrides);
+  let architectureData: z.infer<typeof architectureSchema> | null = null;
 
   async function call<T>(
     key: string,
@@ -251,6 +252,19 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
         images,
         signal: ctx.signal,
         runOverrides,
+        workload: {
+          step: key,
+          role,
+          promptBytes: Buffer.byteLength(prompt),
+          screens: project.spec?.screens.length ?? 0,
+          features: project.spec?.features ?? [],
+          entities: project.spec?.dataModel?.length ?? 0,
+          modules: project.spec?.businessModules?.length ?? 0,
+          needsBackend: Boolean(project.spec?.needsBackend),
+          writeRoutes: architectureData?.api.filter(({ method }) => method !== "GET").length ?? 0,
+          tables: architectureData?.tables?.length ?? 0,
+          hasImages: Boolean(images?.length),
+        },
       }),
     );
     // Normalize replayed PostgreSQL jsonb outputs back through the Zod schema so
@@ -341,8 +355,6 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
     const normalizedAccepted = filterOwnedFiles(files, role, true);
     aiFiles = mergeOwnedFiles(aiFiles, normalizedAccepted, role);
   }
-
-  let architectureData: z.infer<typeof architectureSchema> | null = null;
 
   if (input.kind === "fix" && aiFiles.length > 0) {
     // Direct surgical repair without re-architecting

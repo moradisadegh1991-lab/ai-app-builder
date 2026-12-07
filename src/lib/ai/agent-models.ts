@@ -1,3 +1,4 @@
+import { selectAdaptiveArvanModel, type ModelWorkload } from "./adaptive-routing";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -84,7 +85,8 @@ export function saveAgentModelOverrides(input: Partial<Record<AgentRole, string 
  * 1) Per-run model override (strictly scoped to one workflow run)
  * 2) Saved Developer/Admin global override
  * 3) Environment variable (ARVAN_AGENT_<ROLE>_... or AGENT_<ROLE>_...)
- * 4) Default Arvan role model (when Arvan gateway is enabled)
+ * 4) Opt-in adaptive Arvan recommendation for the current workload
+ * 5) Default Arvan role model (when Arvan gateway is enabled)
  */
 export function resolveRoleModelOverride(
   role: AgentRole,
@@ -92,6 +94,7 @@ export function resolveRoleModelOverride(
     arvanEnabled: boolean;
     economy: boolean;
     runRoleModels?: Partial<Record<AgentRole, string>>;
+    workload?: ModelWorkload;
   },
 ): string | undefined {
   const perRun = opts.runRoleModels?.[role]?.trim();
@@ -105,7 +108,17 @@ export function resolveRoleModelOverride(
   if (saved) return saved;
   const suffix = opts.economy ? "ECONOMY_MODEL" : "MODEL";
   if (opts.arvanEnabled) {
-    return process.env[`ARVAN_AGENT_${role.toUpperCase()}_${suffix}`] ?? arvanDefaultModels[role];
+    const configured = process.env[`ARVAN_AGENT_${role.toUpperCase()}_${suffix}`];
+    if (configured !== undefined) return configured;
+    if (opts.workload?.role === role && /^(1|true)$/i.test(process.env.AI_ADAPTIVE_MODEL_ROUTING?.trim() ?? "")) {
+      const verifiedModelIds = (process.env.AI_ADAPTIVE_ARVAN_MODELS ?? "").split(",").map((id) => id.trim());
+      const choice = selectAdaptiveArvanModel(opts.workload, { economy: opts.economy, verifiedModelIds });
+      if (choice) {
+        console.info("Adaptive model selected", { step: opts.workload.step, ...choice });
+        return choice.model;
+      }
+    }
+    return arvanDefaultModels[role];
   }
   return process.env[`AGENT_${role.toUpperCase()}_${suffix}`];
 }
