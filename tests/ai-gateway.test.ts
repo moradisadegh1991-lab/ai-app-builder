@@ -177,4 +177,33 @@ describe("OpenAI-compatible gateway", () => {
       completion: { text: "", inputTokens: 50, outputTokens: 4000 },
     });
   });
+
+  it("supports SSE streaming on OpenAI-compatible gateways when AI_GATEWAY_STREAMING=1", async () => {
+    vi.stubEnv("AI_GATEWAY_STREAMING", "1");
+    const sseBody = [
+      'data: {"model":"google/gemini-2.5-flash","choices":[{"delta":{"content":"{\\"files\\":["}}]}',
+      'data: {"model":"google/gemini-2.5-flash","choices":[{"delta":{"content":"]}"},"finish_reason":"stop"}]}',
+      'data: {"model":"google/gemini-2.5-flash","choices":[],"usage":{"prompt_tokens":120,"completion_tokens":45}}',
+      "data: [DONE]",
+      "",
+    ].join("\n\n");
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(sseBody, { status: 200, headers: { "content-type": "text/event-stream" } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const result = await callProvider("gemini", { ...request, gatewayKind: "arvan", model: "Gemini-2.5-Flash" });
+      const sent = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
+      expect(sent.stream).toBe(true);
+      expect(sent.stream_options).toEqual({ include_usage: true });
+      expect(result).toEqual({
+        text: '{"files":[]}',
+        model: "google/gemini-2.5-flash",
+        inputTokens: 120,
+        outputTokens: 45,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

@@ -3,12 +3,18 @@ import type { AgentRole } from "../agents/contracts";
 
 /** Display names from the public price list are not API model identifiers. */
 export const arvanReference = snapshot;
-// IDs verified by the account owner in the Arvan gateway. Availability and
-// output quality must still be checked in the target environment.
+// Catalog-verified ArvanCloud AIaaS request IDs (confirmed against GET /v1/models
+// and arvancloud.ir/fa/pricing/aiaas).
+// Fast, low-cost Gemini-2.5-Flash handles high-output frontend/backend synthesis without
+// hitting 28k reasoning ceilings or 280s timeouts; Gemini-2.5-Pro handles architecture,
+// design, review, and surgical compiler-driven debugging.
 export const arvanDefaultModels: Record<AgentRole, string> = {
-  architect: "Gemini-2.5-Pro", designer: "Gemini-2.5-Pro",
-  frontend: "Kimi-K2.6", backend: "Kimi-K2.6",
-  reviewer: "Gemini-2.5-Pro", debugger: "Kimi-K2.6",
+  architect: "Gemini-2.5-Pro",
+  designer: "Gemini-2.5-Pro",
+  frontend: "Gemini-2.5-Flash",
+  backend: "Gemini-2.5-Flash",
+  reviewer: "Gemini-2.5-Pro",
+  debugger: "Gemini-2.5-Pro",
 };
 export const arvanDefaultModel = "Gemini-2.5-Pro";
 
@@ -16,7 +22,7 @@ export const arvanDefaultModel = "Gemini-2.5-Pro";
 export function arvanFallbackModel(role: AgentRole | undefined, currentModel: string): string | undefined {
   const envRole = role ? process.env[`ARVAN_AGENT_${role.toUpperCase()}_FALLBACK_MODEL`]?.trim() : undefined;
   const envGlobal = process.env.ARVAN_FALLBACK_MODEL?.trim();
-  const defaultAlt = currentModel === "Gemini-2.5-Pro" ? "Kimi-K2.6" : "Gemini-2.5-Pro";
+  const defaultAlt = currentModel === "Gemini-2.5-Pro" ? "Gemini-2.5-Flash" : "Gemini-2.5-Pro";
   for (const candidate of [envRole, envGlobal, defaultAlt]) {
     if (candidate && candidate !== currentModel) return candidate;
   }
@@ -84,10 +90,10 @@ export function arvanReferenceRate(model: string) {
 export const arvanRoleRecommendations = [
   { role: "معمار محصول", model: "Gemini 2.5 Pro" },
   { role: "طراح UI/UX", model: "Gemini 2.5 Pro" },
-  { role: "توسعه‌دهنده رابط کاربری", model: "Kimi K2.6" },
-  { role: "توسعه‌دهنده سرور", model: "Kimi K2.6" },
+  { role: "توسعه‌دهنده رابط کاربری", model: "Gemini 2.5 Flash" },
+  { role: "توسعه‌دهنده سرور", model: "Gemini 2.5 Flash" },
   { role: "ارزیاب کیفیت", model: "Gemini 2.5 Pro" },
-  { role: "متخصص رفع خطا", model: "Kimi K2.6" },
+  { role: "متخصص رفع خطا", model: "Gemini 2.5 Pro" },
 ] as const;
 
 /** Public-list example only: no rounding per token and no external API call. */

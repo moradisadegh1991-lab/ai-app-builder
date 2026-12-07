@@ -279,4 +279,31 @@ app.get("/orders", (c) => c.json([]));`,
     expect(unsafe.verification.checks.find((c) => c.name === "security-scan")?.status).toBe("failed");
     expect(unsafe.issues.filter((i) => i.category === "security").length).toBeGreaterThanOrEqual(3);
   });
+
+  it("auto-heals .ts/.tsx relative import extensions and missing React namespace import without invoking debugger", () => {
+    const locked = new Set(templateLockedPaths("web", "heal-demo", offlineSpec, []));
+    const result = healAndVerifyProject({
+      template: "web",
+      slug: "heal-demo",
+      spec: offlineSpec,
+      aiFiles: [
+        {
+          path: "src/types.ts",
+          content: `export interface Note { id: string; title: string; }`,
+        },
+        {
+          path: "src/App.tsx",
+          content: `import type { Note } from "./types.ts";\nexport default function App() {\n  const onSubmit = (e: React.FormEvent) => { e.preventDefault(); };\n  const item: Note = { id: "1", title: "تست" };\n  return <form onSubmit={onSubmit}><h1>{item.title}</h1></form>;\n}`,
+        },
+      ],
+      libraries: [],
+      lockedPaths: locked,
+    });
+
+    expect(result.verification.status).toBe("passed");
+    const healedApp = result.aiFiles.find((f) => f.path === "src/App.tsx")?.content ?? "";
+    expect(healedApp).toContain(`from "./types"`);
+    expect(healedApp).not.toContain(`from "./types.ts"`);
+    expect(healedApp).toContain(`import React from "react";`);
+  });
 });

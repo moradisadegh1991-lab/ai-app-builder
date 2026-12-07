@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Button, SearchField, SegmentedControl } from "glisse";
 import { Icon } from "./ui/Icon";
+import { SpotlightCard } from "./ui/StudioEffects";
 import { TONE_BADGE, projectStatus } from "./ui/status";
 
 export type ProjectItem = {
@@ -121,68 +122,70 @@ export function ProjectList({ projects }: { projects: ProjectItem[] }) {
           </Button>
         </div>
       ) : (
-        <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <ul className="stagger-grid grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filtered.map((project) => {
             const status = projectStatus(project.status);
             return (
               <li key={project.id}>
-                <Link
-                  href={`/projects/${project.id}`}
-                  className="card card-interactive group flex h-full flex-col overflow-hidden !p-0"
-                >
-                  <div className="project-art" aria-hidden="true">
-                    <span className="project-art-label">
-                      <Icon name={project.kind === "website" ? "globe" : "smartphone"} size={12} />
-                      {project.kind === "website" ? "وب‌سایت" : "اپلیکیشن"}
-                    </span>
-                    {project.kind === "website" ? (
-                      <div className="project-art-window">
-                        <div />
-                        <span />
-                        <span />
-                        <i />
-                      </div>
-                    ) : (
-                      <div className="project-art-phone">
-                        <div />
-                        <span />
-                        <span />
-                        <span />
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex flex-1 flex-col gap-3 p-5">
-                    <div className="flex items-start gap-3">
-                      <span
-                        className={`grid size-10 shrink-0 place-items-center rounded-lg ${
-                          project.kind === "website"
-                            ? "bg-info-soft text-info-fg"
-                            : "bg-primary-soft text-primary-soft-fg"
-                        }`}
-                      >
-                        <Icon name={project.kind === "website" ? "globe" : "smartphone"} size={19} />
+                <SpotlightCard className="h-full overflow-hidden">
+                  <Link
+                    href={`/projects/${project.id}`}
+                    className="group flex h-full flex-col overflow-hidden"
+                  >
+                    <div className="project-art" aria-hidden="true">
+                      <span className="project-art-label">
+                        <Icon name={project.kind === "website" ? "globe" : "smartphone"} size={12} />
+                        {project.kind === "website" ? "وب‌سایت" : "اپلیکیشن"}
                       </span>
-                      <div className="min-w-0 flex-1">
-                        <h3 className="truncate font-semibold text-fg group-hover:text-primary">{project.name}</h3>
-                        <p className="mt-0.5 text-xs text-muted">
-                          {project.kind === "website" ? "وب‌سایت" : "اپ Android"} · {HOSTING_LABEL[project.hosting]}
-                        </p>
-                      </div>
-                      <span className={`${TONE_BADGE[status.tone]} badge-dot`}>{status.label}</span>
+                      {project.kind === "website" ? (
+                        <div className="project-art-window transition duration-300 group-hover:-translate-y-1 group-hover:scale-[1.03]">
+                          <div />
+                          <span />
+                          <span />
+                          <i />
+                        </div>
+                      ) : (
+                        <div className="project-art-phone transition duration-300 group-hover:-translate-y-1 group-hover:scale-[1.03]">
+                          <div />
+                          <span />
+                          <span />
+                          <span />
+                        </div>
+                      )}
                     </div>
-                    <p className="line-clamp-2 flex-1 text-sm leading-7 text-fg-2">{project.idea}</p>
-                    <div className="flex items-center justify-between border-t border-line pt-3 text-xs text-muted">
-                      <span className="flex items-center gap-1.5">
-                        <Icon name="clock" size={13} />
-                        {formatDate(project.updatedAt)}
-                      </span>
-                      <span className="flex items-center gap-1 font-medium text-primary">
-                        ادامهٔ ساخت
-                        <Icon name="arrow-left" size={14} />
-                      </span>
+                    <div className="flex flex-1 flex-col gap-3 p-5">
+                      <div className="flex items-start gap-3">
+                        <span
+                          className={`grid size-10 shrink-0 place-items-center rounded-xl transition duration-200 group-hover:scale-105 ${
+                            project.kind === "website"
+                              ? "bg-info-soft text-info-fg"
+                              : "bg-primary-soft text-primary-soft-fg"
+                          }`}
+                        >
+                          <Icon name={project.kind === "website" ? "globe" : "smartphone"} size={19} />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <h3 className="truncate font-bold text-fg transition group-hover:text-primary">{project.name}</h3>
+                          <p className="mt-0.5 text-xs text-muted">
+                            {project.kind === "website" ? "وب‌سایت" : "اپ Android"} · {HOSTING_LABEL[project.hosting]}
+                          </p>
+                        </div>
+                        <span className={`${TONE_BADGE[status.tone]} badge-dot`}>{status.label}</span>
+                      </div>
+                      <p className="line-clamp-2 flex-1 text-sm leading-7 text-fg-2">{project.idea}</p>
+                      <div className="flex items-center justify-between border-t border-line pt-3 text-xs text-muted">
+                        <span className="flex items-center gap-1.5">
+                          <Icon name="clock" size={13} />
+                          {formatDate(project.updatedAt)}
+                        </span>
+                        <span className="flex items-center gap-1 font-bold text-primary transition group-hover:-translate-x-0.5">
+                          ورود به استودیو
+                          <Icon name="arrow-left" size={14} />
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                </Link>
+                  </Link>
+                </SpotlightCard>
               </li>
             );
           })}

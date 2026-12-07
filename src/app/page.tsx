@@ -100,10 +100,10 @@ export default async function LandingPage({
       <PublicHeader />
       <main id="main-content">
         {/* Hero */}
-        <section className="landing-hero page-container">
+        <section className="landing-hero landing-hero-ambient page-container">
           <div className="hero-announcement">
             <span className="status-dot" />
-            <span>استودیوی فارسی ساخت وب‌سایت و اپلیکیشن با ۶ ایجنت هوش مصنوعی</span>
+            <span>استودیوی هوشمند فارسی ساخت وب‌سایت و اپ اندروید · سریع، کم‌هزینه و آماده انتشار</span>
             <Icon name="sparkles" size={14} />
           </div>
           <h1>

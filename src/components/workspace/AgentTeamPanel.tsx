@@ -78,6 +78,20 @@ function plannedRolesFor(kind: string, needsBackend: boolean): string[] {
   return needsBackend ? ["architect", "frontend", "backend"] : ["frontend"];
 }
 
+function taskStageTitle(task: { key?: string; role: string }): string {
+  if (task.key === "frontend-foundation") return "اسکلت پایه رابط کاربری (خودکار و رایگان)";
+  if (task.key === "frontend") return "ساخت صفحات و تعاملات برنامه";
+  if (task.key?.startsWith("repair-")) return "ترمیم خودکار خطای کامپایلر";
+  return AGENT_LABELS[task.role as keyof typeof AGENT_LABELS] ?? task.role;
+}
+
+function taskStageDescription(task: { key?: string; role: string }): string | undefined {
+  if (task.key === "frontend-foundation") {
+    return "تولید آنی ساختار پایه، انواع داده و ناوبری از روی نقشه بدون مصرف توکن";
+  }
+  return ROLE_DESCRIPTIONS[task.role];
+}
+
 export function AgentTeamPanel({
   workflow,
   base,
@@ -93,6 +107,7 @@ export function AgentTeamPanel({
 }) {
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState("");
+  const [expandedDone, setExpandedDone] = useState(false);
   if (!workflow) return null;
 
   const report = workflow.evaluation?.report as
@@ -154,9 +169,53 @@ export function AgentTeamPanel({
 
   const passedChecks = report?.verification?.checks.filter((c) => c.status === "passed").length ?? 0;
   const totalChecks = report?.verification?.checks.filter((c) => c.status !== "skipped").length ?? 0;
+  const canCompact =
+    workflow.status === "succeeded" &&
+    !settlementPending &&
+    !verificationPending &&
+    workflow.screenshots.length === 0;
+  const pct = displayTasks.length > 0 ? Math.round((completed / displayTasks.length) * 100) : 0;
+
+  if (canCompact && !expandedDone) {
+    return (
+      <section
+        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-success-line/70 bg-success-soft/40 px-4 py-3 text-xs"
+        aria-label="خلاصه تیم هوشمند"
+      >
+        <div className="flex items-center gap-2.5">
+          <span className="grid size-7 shrink-0 place-items-center rounded-full bg-success text-white">
+            <Icon name="check" size={14} />
+          </span>
+          <div>
+            <strong className="font-bold text-fg">
+              {WORKFLOW_KIND_LABELS[workflow.kind] ?? "ساخت هوشمند"} با موفقیت تکمیل شد
+            </strong>
+            <span className="ms-2 text-muted">
+              ({completed.toLocaleString("fa-IR")} مرحله
+              {totalChecks > 0
+                ? ` · ${passedChecks.toLocaleString("fa-IR")} از ${totalChecks.toLocaleString("fa-IR")} بررسی فنی تأیید شد`
+                : ""}
+              )
+            </span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setExpandedDone(true)}
+          className="btn-ghost btn-sm text-xs font-semibold text-fg-2"
+        >
+          <span>مشاهده جزئیات مراحل</span>
+          <Icon name="chevron-down" size={14} />
+        </button>
+      </section>
+    );
+  }
 
   return (
-    <section className="panel p-4 sm:p-5 shadow-xs" aria-label="تیم تخصصی هوش مصنوعی">
+    <section
+      className={`panel p-4 sm:p-5 shadow-xs ${active ? "beam-surface beam-active" : ""}`}
+      aria-label="تیم تخصصی هوش مصنوعی"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="agent-panel-heading">
           <span className="agent-panel-avatar">
@@ -169,9 +228,20 @@ export function AgentTeamPanel({
             </p>
           </div>
         </div>
-        <span role="status" className={`badge ${badge}`}>
-          {statusLabel}
-        </span>
+        <div className="flex items-center gap-2">
+          <span role="status" className={`badge ${badge}`}>
+            {statusLabel}
+          </span>
+          {canCompact && (
+            <button
+              type="button"
+              onClick={() => setExpandedDone(false)}
+              className="btn-ghost btn-sm text-xs text-muted"
+            >
+              بستن
+            </button>
+          )}
+        </div>
       </div>
 
       {active && (
@@ -182,8 +252,8 @@ export function AgentTeamPanel({
             </span>
           ) : runningTask ? (
             <span>
-              هم‌اکنون <strong>{AGENT_LABELS[runningTask.role as keyof typeof AGENT_LABELS] ?? runningTask.role}</strong> مشغول کار است:{" "}
-              {ROLE_DESCRIPTIONS[runningTask.role] ?? "در حال پیشبرد مرحلهٔ فعلی"}. می‌توانید با خیال راحت صفحه را ببندید و بعداً برگردید.
+              هم‌اکنون <strong>{taskStageTitle(runningTask)}</strong> مشغول کار است:{" "}
+              {taskStageDescription(runningTask) ?? "در حال پیشبرد مرحلهٔ فعلی"}. می‌توانید با خیال راحت صفحه را ببندید و بعداً برگردید.
             </span>
           ) : (
             <span>تیم در حال آماده‌سازی مرحلهٔ بعدی است…</span>
@@ -199,11 +269,17 @@ export function AgentTeamPanel({
               {completed.toLocaleString("fa-IR")} از {displayTasks.length.toLocaleString("fa-IR")} مرحله انجام شده
             </span>
           </div>
-          <Progress
-            value={completed}
-            max={displayTasks.length}
-            aria-label="پیشرفت مراحل کار تیم"
-          />
+          {active ? (
+            <div className="pipeline-energy-bar mt-1.5" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="پیشرفت مراحل کار تیم">
+              <div className="pipeline-energy-fill" style={{ width: `${Math.max(12, pct)}%` }} />
+            </div>
+          ) : (
+            <Progress
+              value={completed}
+              max={displayTasks.length}
+              aria-label="پیشرفت مراحل کار تیم"
+            />
+          )}
         </div>
       )}
 
@@ -236,7 +312,7 @@ export function AgentTeamPanel({
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="min-w-0 flex-1 font-semibold leading-6 text-fg">
-                  {AGENT_LABELS[task.role as keyof typeof AGENT_LABELS] ?? task.role}
+                  {taskStageTitle(task)}
                 </span>
                 <span
                   className={`shrink-0 text-[10px] font-medium ${
@@ -252,8 +328,8 @@ export function AgentTeamPanel({
                   {STATUS[task.status] ?? task.status}
                 </span>
               </div>
-              {ROLE_DESCRIPTIONS[task.role] && (
-                <p className="mt-0.5 text-[11px] leading-5 text-muted">{ROLE_DESCRIPTIONS[task.role]}</p>
+              {taskStageDescription(task) && (
+                <p className="mt-0.5 text-[11px] leading-5 text-muted">{taskStageDescription(task)}</p>
               )}
               <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[10px]">
                 {task.status === "succeeded" ? (

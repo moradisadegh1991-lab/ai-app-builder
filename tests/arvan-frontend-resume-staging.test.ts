@@ -213,7 +213,7 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
         return arvanJsonResponse("google/gemini-2.5-pro", archOutput, 900, 450);
       }
       if (step === "backend") {
-        return arvanJsonResponse("moonshotai/kimi-k2.6", backendOutput, 1400, 1200);
+        return arvanJsonResponse("google/gemini-2.5-flash", backendOutput, 1400, 1200);
       }
       if (step === "frontend-foundation") {
         return arvanJsonResponse("google/gemini-2.5-flash", foundationOutput, 2100, 1800);

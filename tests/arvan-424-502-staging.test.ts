@@ -91,12 +91,12 @@ describe("Arvan 424 -> 502 staging workflow simulation (VPS-like PostgreSQL)", (
       errSpy.mockRestore();
     }
 
-    // Exactly two gateway calls: Gemini-2.5-Pro (424) -> Kimi-K2.6 (502). No third call or retry.
+    // Exactly two gateway calls: Gemini-2.5-Pro (424) -> Gemini-2.5-Flash (502). No third call or retry.
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const req1Body = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
     const req2Body = JSON.parse(String(fetchMock.mock.calls[1]![1]?.body));
     expect(req1Body.model).toBe("Gemini-2.5-Pro");
-    expect(req2Body.model).toBe("Kimi-K2.6");
+    expect(req2Body.model).toBe("Gemini-2.5-Flash");
     expect(req2Body.max_tokens).toBe(8000);
     expect(req2Body.response_format).toEqual({ type: "json_object" });
 

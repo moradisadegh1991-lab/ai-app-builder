@@ -73,7 +73,7 @@ export function IdeaStarter({ focusLogin = false }: { focusLogin?: boolean }) {
 
   return (
     <div className="idea-starter">
-      <form onSubmit={start} className="idea-composer">
+      <form onSubmit={start} className="idea-composer beam-surface">
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
           <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-surface-2 p-1" role="group" aria-label="نوع خروجی">
             <button
@@ -153,7 +153,7 @@ export function IdeaStarter({ focusLogin = false }: { focusLogin?: boolean }) {
           <span id="starting-idea-hint" className="composer-hint">
             <Icon name="sparkles" size={15} className="text-primary" /> تیم ۶ ایجنت، معماری تا کد را می‌سازد
           </span>
-          <button type="submit" className="btn-primary">
+          <button type="submit" className="btn-primary btn-magic">
             <span>ساخت نسخهٔ اول</span>
             <Icon name="arrow-left" size={17} />
           </button>

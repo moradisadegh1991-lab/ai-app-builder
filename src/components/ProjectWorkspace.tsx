@@ -8,6 +8,7 @@ import { api, type ProviderInfo, type ProvidersResponse } from "./api";
 import { friendlyError } from "./friendly-error";
 import { StatusBadge } from "./StatusBadge";
 import { Icon } from "./ui/Icon";
+import { SpotlightCard, StepJourneyStrip, type JourneyStepItem } from "./ui/StudioEffects";
 import { TONE_BADGE } from "./ui/status";
 import { ActivityPanel } from "./workspace/ActivityPanel";
 import { AgentModelPreferences } from "./workspace/AgentModelPreferences";
@@ -79,6 +80,7 @@ export function ProjectWorkspace({
   const [errorState, setErrorState] = useState<WorkspaceError>(() => initialWorkspaceError(initialProject));
   const [section, setSection] = useState<SectionId>(() => currentSection(initialProject));
   const [estimate, setEstimate] = useState<{ kind: "spec" | "code"; feedback?: string } | null>(null);
+  const [showAdvancedEngine, setShowAdvancedEngine] = useState(false);
   const error = errorState?.message ?? null;
 
   const setRequestError = useCallback((message: string | null) => {
@@ -242,10 +244,27 @@ export function ProjectWorkspace({
     document.getElementById("workspace-content")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [primary.actionKind, primary.targetSection, handleResumeWorkflow, go]);
 
+  const journeySteps = useMemo<JourneyStepItem[]>(() => {
+    const mapState = (id: SectionId): JourneyStepItem["state"] => {
+      const s = sections.find((item) => item.id === id);
+      if (!s) return "upcoming";
+      if (s.state === "done") return "done";
+      if (s.state === "error") return "error";
+      if (s.state === "running" || s.state === "current" || s.id === activeSection) return "active";
+      return "upcoming";
+    };
+    return [
+      { id: "requirements", label: "۱. نقشهٔ محصول", icon: "file", state: mapState("requirements") },
+      { id: "code", label: "۲. ساخت هوشمند", icon: "sparkles", state: mapState("code"), disabled: !facts.specApproved },
+      { id: "build", label: "۳. خروجی و APK", icon: "hammer", state: mapState("build"), disabled: !facts.hasCode },
+      { id: "deploy", label: "۴. انتشار آنلاین", icon: "globe", state: mapState("deploy"), disabled: !facts.hasCode },
+    ];
+  }, [sections, activeSection, facts.specApproved, facts.hasCode]);
+
   return (
     <div className="flex flex-col gap-5" data-glisse-refraction="off">
-      {/* Project bar */}
-      <div className="workspace-project-bar flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+      {/* Clean Project Header — technical model/provider controls tucked into collapsible Advanced pill */}
+      <div className="workspace-project-bar flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <nav aria-label="مسیر صفحه" className="mb-1.5 flex items-center gap-1.5 text-xs text-muted">
             <Link href="/dashboard" className="touch-target inline-flex items-center hover:text-fg">
@@ -266,32 +285,74 @@ export function ProjectWorkspace({
           </div>
         </div>
 
-        <div className="flex w-full flex-col gap-1 xl:w-80">
-          <label htmlFor="workspace-ai-provider" className="text-xs font-semibold text-muted">
-            ارائه‌دهندهٔ پیش‌فرض تیم
-          </label>
-          <Select
-            id="workspace-ai-provider"
-            size="lg"
-            items={providerItems}
-            value={provider}
-            onValueChange={(value) => {
-              if (isAiProviderId(value)) setProvider(value);
-            }}
-            className="w-full"
-          />
-          {activeProvider && !activeProvider.available && (
-            <span className="text-xs text-warning-fg">
-              این مدل در دسترس نیست؛ در صفحهٔ اتصال‌ها کلید آن را وارد کنید.
-            </span>
-          )}
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+          <button
+            type="button"
+            aria-expanded={showAdvancedEngine}
+            onClick={() => setShowAdvancedEngine((prev) => !prev)}
+            className={`inline-flex min-h-10 items-center gap-2 rounded-full border px-3.5 text-xs font-bold transition ${
+              showAdvancedEngine
+                ? "border-primary bg-primary-soft text-primary-soft-fg"
+                : "border-line bg-surface-2 text-fg-2 hover:border-primary-line hover:text-fg"
+            }`}
+          >
+            <span className="ai-pulse-ring size-2 rounded-full bg-success" aria-hidden="true" />
+            <span>موتور هوشمند · خودکار</span>
+            <Icon name="chevron-down" size={14} className={`transition-transform ${showAdvancedEngine ? "rotate-180" : ""}`} />
+          </button>
         </div>
       </div>
 
-      {/* Current state, single primary next action, progress, and compact cost summary — shown before secondary tabs */}
-      <section aria-label="وضعیت فعلی و اقدام بعدی" className="panel overflow-hidden shadow-xs">
+      {/* Collapsible Advanced Engine & Model Drawer (zero clutter by default) */}
+      {showAdvancedEngine && (
+        <section
+          aria-label="تنظیمات پیشرفته موتور هوش مصنوعی"
+          className="flex flex-col gap-4 rounded-2xl border border-primary-line/70 bg-surface p-4 shadow-xs sm:p-5"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-fg">
+                <Icon name="sparkles" size={14} className="text-primary" />
+                <span>تنظیمات پیشرفتهٔ موتور هوش مصنوعی</span>
+              </div>
+              <p className="text-xs leading-6 text-muted">
+                در حالت پیش‌فرض، سریع‌ترین و به‌صرفه‌ترین مدل برای هر مرحله به‌صورت خودکار انتخاب می‌شود (اسکلت پایه بدون مصرف توکن ساخته می‌شود).
+              </p>
+            </div>
+            <div className="flex w-full flex-col gap-1 sm:w-72">
+              <label htmlFor="workspace-ai-provider" className="text-[11px] font-semibold text-muted">
+                ارائه‌دهندهٔ ترجیحی
+              </label>
+              <Select
+                id="workspace-ai-provider"
+                size="md"
+                items={providerItems}
+                value={provider}
+                onValueChange={(value) => {
+                  if (isAiProviderId(value)) setProvider(value);
+                }}
+                className="w-full"
+              />
+              {activeProvider && !activeProvider.available && (
+                <span className="text-xs text-warning-fg">
+                  این مدل در دسترس نیست؛ در صفحهٔ اتصال‌ها کلید آن را وارد کنید.
+                </span>
+              )}
+            </div>
+          </div>
+          <AgentModelPreferences needsBackend={project.spec?.needsBackend ?? project.needsCloud ?? false} />
+        </section>
+      )}
+
+      {/* Current state, visual 4-step journey, single primary next action, and compact cost summary */}
+      <SpotlightCard
+        as="section"
+        ariaLabel="وضعیت فعلی و اقدام بعدی"
+        beam={primary.running}
+        className="overflow-hidden shadow-xs"
+      >
         <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-          <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="eyebrow">{primary.eyebrow}</span>
               <span className={`${TONE_BADGE[primary.tone]} badge-dot`} role="status">
@@ -309,6 +370,14 @@ export function ProjectWorkspace({
             </div>
             <h2 className="text-base font-extrabold text-fg sm:text-lg">{primary.title}</h2>
             <p className="text-xs leading-6 text-muted sm:text-sm">{primary.description}</p>
+            <div className="pt-1">
+              <StepJourneyStrip
+                steps={journeySteps}
+                onSelect={(id) => {
+                  if (SECTION_IDS.includes(id as SectionId)) go(id as SectionId);
+                }}
+              />
+            </div>
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -326,7 +395,7 @@ export function ProjectWorkspace({
                   <Icon name="arrow-left" size={16} />
                 )
               }
-              className="min-h-11 w-full justify-center text-sm font-bold sm:w-auto"
+              className="btn-magic min-h-11 w-full justify-center text-sm font-bold sm:w-auto"
             >
               {primary.actionLabel}
             </Button>
@@ -389,7 +458,7 @@ export function ProjectWorkspace({
             )}
           </div>
         </div>
-      </section>
+      </SpotlightCard>
 
       <WorkspaceNav variant="tabs" sections={sections} active={activeSection} onSelect={go} />
 
@@ -445,8 +514,6 @@ export function ProjectWorkspace({
               </button>
             </div>
           )}
-
-          <AgentModelPreferences needsBackend={project.spec?.needsBackend ?? project.needsCloud ?? false} />
 
           <AgentTeamPanel
             workflow={project.workflow}

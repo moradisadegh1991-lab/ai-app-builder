@@ -225,12 +225,13 @@ export async function workflowView(projectId: string) {
   if (!run) return null;
   const tasks = await queryRows<{
     id: string;
+    key: string;
     role: string;
     status: string;
     error: string | null;
     output: { model?: string; verification?: string; screenshots?: { name: string }[] } | null;
   }>(sql`
-    select id,role,status,error,jsonb_build_object('model',output->'model','verification',output->'status','screenshots',
+    select id,key,role,status,error,jsonb_build_object('model',output->'model','verification',output->'status','screenshots',
       coalesce((select jsonb_agg(jsonb_build_object('name',s->>'name')) from jsonb_array_elements(output->'screenshots') s),'[]'::jsonb)) as output
       from agent_tasks where run_id=${run.id} order by created_at,key`);
   const evaluations = await queryRows<{ status: string; report: unknown }>(sql`
@@ -243,6 +244,7 @@ export async function workflowView(projectId: string) {
     createdAt: new Date(run.created_at).toISOString(),
     tasks: tasks.filter((t) => t.role !== "verifier").map((t) => ({
       id: t.id,
+      key: t.key,
       role: t.role,
       status: t.role === "verifier" && t.status === "succeeded" && ["failed", "blocked"].includes(t.output?.verification ?? "") ? "failed" : t.status,
       error: t.error,

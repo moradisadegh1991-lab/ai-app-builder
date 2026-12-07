@@ -18,7 +18,10 @@ describe("Arvan public reference prices", () => {
   });
   it("maps only catalog-verified Arvan IDs to reference rates, matches canonical response IDs, and respects expiry", async () => {
     const { estimateToman } = await import("../src/lib/ai/cost-estimate");
-    expect(arvanDefaultModels.frontend).toBe("Kimi-K2.6");
+    expect(arvanDefaultModels.frontend).toBe("Gemini-2.5-Flash");
+    expect(arvanDefaultModels.backend).toBe("Gemini-2.5-Flash");
+    expect(arvanDefaultModels.architect).toBe("Gemini-2.5-Pro");
+    expect(arvanDefaultModels.debugger).toBe("Gemini-2.5-Pro");
     expect(arvanReferenceRate("Gemini-2.5-Pro")).toMatchObject({ inputTomanPerMillion: 400000, outputTomanPerMillion: 3200000 });
     expect(arvanReferenceRate("Gemini-2.5-Flash")).toMatchObject({ inputTomanPerMillion: 96000, outputTomanPerMillion: 800000 });
     expect(arvanReferenceRate("Claude-Sonnet-4.6")).toMatchObject({ inputTomanPerMillion: 960000, outputTomanPerMillion: 4800000 });

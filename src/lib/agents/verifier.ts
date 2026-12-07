@@ -266,6 +266,24 @@ export function autoHealGeneratedCode(input: {
         autoFixes.push(`ایمپورت‌های @/ در ${filePath} به مسیر نسبی استاندارد تبدیل شدند.`);
       }
 
+      // 2a-2. Strip explicit .ts / .tsx extensions on relative imports (fails tsc --noEmit without allowImportingTsExtensions)
+      const tsExtImportRe = /((?:from|import)\s*\(?\s*)(["'])(\.\.?\/[^"']+?)\.tsx?\2/g;
+      if (tsExtImportRe.test(content)) {
+        content = content.replace(tsExtImportRe, "$1$2$3$2");
+        autoFixes.push(`پسوند اضافی .ts/.tsx در ایمپورت‌های نسبی ${filePath} پاک‌سازی شد.`);
+      }
+
+      // 2a-3. Inject missing `import React from "react"` when code references `React.<Member>` (e.g. React.FormEvent / React.FC)
+      if (
+        /\bReact\.[A-Z]/.test(content) &&
+        !/\bimport\s+React\b/.test(content) &&
+        !/\bimport\s+\*\s+as\s+React\b/.test(content) &&
+        !/\bimport\s+type\s+React\b/.test(content)
+      ) {
+        content = `import React from "react";\n${content}`;
+        autoFixes.push(`ایمپورت React در ${filePath} به‌صورت خودکار اضافه شد.`);
+      }
+
       // 2b. Replace BrowserRouter with HashRouter in Capacitor & Web apps (prevents broken deep-links in APK/static preview)
       if (template !== "expo" && content.includes("BrowserRouter") && content.includes("react-router-dom")) {
         content = content

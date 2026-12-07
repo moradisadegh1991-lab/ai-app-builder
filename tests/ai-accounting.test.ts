@@ -63,14 +63,14 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 describe("AI accounting around provider failures", () => {
-  it("chooses the owner-confirmed Arvan default for each code role", async () => {
+  it("chooses the catalog-verified fast Arvan default for each code role", async () => {
     vi.stubEnv("AI_GATEWAY_KIND", "arvan");
     vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
-    vi.stubEnv("ARVAN_MODEL_PRICING_JSON", JSON.stringify({ "Kimi-K2.6": { inputTomanPerMillion: 304000, outputTomanPerMillion: 1280000, updatedAt: new Date().toISOString() } }));
-    h.call.mockResolvedValue({ text: '{"ok":true}', model: "Kimi-K2.6", inputTokens: 100, outputTokens: 20 });
+    vi.stubEnv("ARVAN_MODEL_PRICING_JSON", JSON.stringify({ "Gemini-2.5-Flash": { inputTomanPerMillion: 96000, outputTomanPerMillion: 800000, updatedAt: new Date().toISOString() } }));
+    h.call.mockResolvedValue({ text: '{"ok":true}', model: "Gemini-2.5-Flash", inputTokens: 100, outputTokens: 20 });
     await generateStructured({ ...options, role: "frontend" });
-    expect(h.call).toHaveBeenCalledWith("openai", expect.objectContaining({ model: "Kimi-K2.6", gatewayKind: "arvan" }));
-    expect(h.settle).toHaveBeenCalledWith("reservation", expect.objectContaining({ provider: "arvan", model: "Kimi-K2.6" }));
+    expect(h.call).toHaveBeenCalledWith("openai", expect.objectContaining({ model: "Gemini-2.5-Flash", gatewayKind: "arvan" }));
+    expect(h.settle).toHaveBeenCalledWith("reservation", expect.objectContaining({ provider: "arvan", model: "Gemini-2.5-Flash" }));
   });
   it("keeps a user's own provider key outside the Arvan gateway", async () => {
     vi.stubEnv("AI_GATEWAY_KIND", "arvan");
@@ -233,7 +233,7 @@ describe("AI accounting around provider failures", () => {
 
     const out = await generateStructured({ ...options, role: "frontend" });
     expect(out).toEqual({ data: { ok: true }, model: "Gemini-2.5-Pro" });
-    expect(h.call.mock.calls.map(([, req]) => req.model)).toEqual(["Kimi-K2.6", "Kimi-K2.6", "Gemini-2.5-Pro"]);
+    expect(h.call.mock.calls.map(([, req]) => req.model)).toEqual(["Gemini-2.5-Flash", "Gemini-2.5-Flash", "Gemini-2.5-Pro"]);
     expect(h.release).toHaveBeenCalledWith("res-1");
     expect(h.release).toHaveBeenCalledWith("res-2");
     expect(h.reserve).toHaveBeenCalledTimes(3);
@@ -261,7 +261,7 @@ describe("AI accounting around provider failures", () => {
       gatewayKind: "arvan",
       reason: "rate_limit",
     });
-    expect(h.call.mock.calls.map(([, req]) => req.model)).toEqual(["Gemini-2.5-Pro", "Kimi-K2.6", "Kimi-K2.6"]);
+    expect(h.call.mock.calls.map(([, req]) => req.model)).toEqual(["Gemini-2.5-Pro", "Gemini-2.5-Flash", "Gemini-2.5-Flash"]);
     expect(h.call).toHaveBeenCalledTimes(3);
     expect(h.release).toHaveBeenCalledTimes(3);
   });
@@ -269,6 +269,7 @@ describe("AI accounting around provider failures", () => {
   it("falls back once on Arvan 424, retains its uncertain hold, and prices Kimi's canonical model ID", async () => {
     vi.stubEnv("AI_GATEWAY_KIND", "arvan");
     vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
+    vi.stubEnv("ARVAN_FALLBACK_MODEL", "Kimi-K2.6");
     vi.stubEnv("ARVAN_MODEL_PRICING_JSON", JSON.stringify({
       "Gemini-2.5-Pro": { inputTomanPerMillion: 100000, outputTomanPerMillion: 200000, updatedAt: new Date().toISOString() },
       "Kimi-K2.6": { inputTomanPerMillion: 100000, outputTomanPerMillion: 200000, updatedAt: new Date().toISOString() },
@@ -296,7 +297,7 @@ describe("AI accounting around provider failures", () => {
     h.activePlan.mockResolvedValue({ plan: { id: "max", modelTier: "standard" }, currentPeriodEnd: null, isDeveloper: true });
     h.call.mockRejectedValue(new AiProviderError(424, "آروان ۴۲۴", { gatewayKind: "arvan" }));
     await expect(generateStructured({ ...options, role: "architect" })).rejects.toMatchObject({ status: 424 });
-    expect(h.call.mock.calls.map(([, req]) => req.model)).toEqual(["Gemini-2.5-Pro", "Kimi-K2.6"]);
+    expect(h.call.mock.calls.map(([, req]) => req.model)).toEqual(["Gemini-2.5-Pro", "Gemini-2.5-Flash"]);
     expect(h.release).not.toHaveBeenCalled();
   });
 
@@ -329,7 +330,7 @@ describe("AI accounting around provider failures", () => {
         requestId: "req-502",
       });
 
-      expect(h.call.mock.calls.map(([, req]) => req.model)).toEqual(["Gemini-2.5-Pro", "Kimi-K2.6"]);
+      expect(h.call.mock.calls.map(([, req]) => req.model)).toEqual(["Gemini-2.5-Pro", "Gemini-2.5-Flash"]);
       expect(h.call).toHaveBeenCalledTimes(2);
       expect(h.reserve).toHaveBeenCalledTimes(2);
       expect(h.release).not.toHaveBeenCalled();
@@ -353,7 +354,7 @@ describe("AI accounting around provider failures", () => {
         runId: "run-1",
         projectId: "proj-1",
         role: "architect",
-        model: "Kimi-K2.6",
+        model: "Gemini-2.5-Flash",
         status: 502,
         requestId: "req-502",
         fallbackAttempt: true,

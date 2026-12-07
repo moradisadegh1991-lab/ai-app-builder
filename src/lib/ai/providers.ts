@@ -215,28 +215,117 @@ async function callGemini(req: CompletionRequest): Promise<CompletionResult> {
   );
 }
 
-// OpenAI-compatible gateways (Liara AI, OpenRouter, ...) expose Claude, Gemini and OpenAI models
-// behind /chat/completions. They vary in what they accept, so use the most widely supported
-// parameters and retry once without JSON mode if the gateway rejects it (the JSON is parsed
-// out of plain text anyway).
+function parseGatewaySse(rawSse: string, fallbackModel: string) {
+  let text = "";
+  let model = fallbackModel;
+  let finishReason: string | null = null;
+  let usage: any = null;
+  for (const rawLine of rawSse.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line.startsWith("data:")) continue;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === "[DONE]") continue;
+    try {
+      const chunk = JSON.parse(payload);
+      if (typeof chunk?.model === "string" && chunk.model) model = chunk.model;
+      const choice = chunk?.choices?.[0];
+      const delta = choice?.delta?.content;
+      if (typeof delta === "string") text += delta;
+      if (typeof choice?.finish_reason === "string" && choice.finish_reason) {
+        finishReason = choice.finish_reason;
+      }
+      if (chunk?.usage) usage = chunk.usage;
+    } catch {
+      // Ignore non-JSON keepalive/comment frames in SSE streams.
+    }
+  }
+  return {
+    model,
+    choices: [{ message: { content: text }, finish_reason: finishReason }],
+    usage,
+  };
+}
+
+async function postGateway(
+  url: string,
+  headers: Record<string, string>,
+  body: Record<string, unknown>,
+  fallbackModel: string,
+  signal?: AbortSignal,
+  gatewayKind?: string,
+): Promise<any> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+      : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
+    const rawRequestId = response.headers.get("x-request-id");
+    const requestId = rawRequestId && /^[A-Za-z0-9._-]{1,128}$/.test(rawRequestId) ? rawRequestId : undefined;
+    if (response.status === 402 || (response.status === 429 && CREDIT_EXHAUSTED_RE.test(text))) {
+      const message =
+        gatewayKind === "arvan"
+          ? "اعتبار درگاه هوش مصنوعی آروان کافی نیست. موجودی حساب آروان را بررسی کنید یا در بخش تنظیمات کلید API شخصی وارد کنید."
+          : "اعتبار سرویس هوش مصنوعی برای مدل انتخاب‌شده کافی نیست. موجودی سرویس را بررسی کنید یا از بخش اتصالات یک کلید شخصی و مدل در دسترس انتخاب کنید؛ سپس دوباره تلاش کنید.";
+      throw new AiProviderError(402, message, { gatewayKind, retryAfterMs, reason: "credit" });
+    }
+    if (response.status === 429) {
+      const message =
+        gatewayKind === "arvan"
+          ? "محدودیت نرخ درخواست درگاه هوش مصنوعی آروان فعال شده است. چند لحظه صبر کنید و دوباره تلاش کنید."
+          : "محدودیت نرخ درخواست سرویس هوش مصنوعی بالادست فعال شده است. چند لحظه دیگر دوباره تلاش کنید.";
+      throw new AiProviderError(429, message, { gatewayKind, retryAfterMs, reason: "rate_limit" });
+    }
+    if (gatewayKind === "arvan" && response.status === 424) {
+      const message = `مدل انتخاب‌شده در درگاه آروان موقتاً در دسترس نیست.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
+      throw new AiProviderError(424, message, { gatewayKind, requestId });
+    }
+    if (gatewayKind === "arvan" && (response.status === 502 || response.status === 503 || response.status === 504)) {
+      const message = `درگاه هوش مصنوعی آروان با خطای موقت HTTP ${response.status} پاسخ داد.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
+      throw new AiProviderError(response.status, message, {
+        gatewayKind,
+        requestId,
+        retryAfterMs,
+        reason: "gateway_error",
+      });
+    }
+    throw new Error(`AI provider error ${response.status}: ${text.slice(0, 500)}`);
+  }
+  const contentType = response.headers.get("content-type") ?? "";
+  if (contentType.includes("text/event-stream") || text.trimStart().startsWith("data:")) {
+    return parseGatewaySse(text, fallbackModel);
+  }
+  return JSON.parse(text);
+}
+
+// OpenAI-compatible gateways (Arvan, Liara AI, OpenRouter, ...) expose Claude, Gemini and OpenAI models
+// behind /chat/completions. Supports optional SSE streaming (AI_GATEWAY_STREAMING=1) to prevent
+// intermediate proxy idle timeouts on large code outputs while remaining 100% JSON compatible.
 async function callGateway(req: CompletionRequest): Promise<CompletionResult> {
   const url = `${req.gatewayBaseUrl}/chat/completions`;
-  const body = {
+  const streamingEnabled = ["1", "true"].includes((process.env.AI_GATEWAY_STREAMING ?? "").trim().toLowerCase());
+  const body: Record<string, unknown> = {
     model: req.model,
     messages: [
       { role: "system", content: req.system },
       { role: "user", content: openAiUserContent(req) },
     ],
     max_tokens: req.maxOutputTokens,
+    ...(streamingEnabled ? { stream: true, stream_options: { include_usage: true } } : {}),
   };
   const headers = { authorization: req.gatewayKind === "arvan" ? `apikey ${req.apiKey.replace(/^apikey\s+/i, "")}` : `Bearer ${req.apiKey}` };
   let data: any;
   try {
-    data = await postJson(url, headers, { ...body, response_format: { type: "json_object" } }, req.signal, req.gatewayKind);
+    data = await postGateway(url, headers, { ...body, response_format: { type: "json_object" } }, req.model, req.signal, req.gatewayKind);
   } catch (error) {
     const retryDisabled = ["1", "true"].includes((process.env.AI_DISABLE_AUTO_RETRY ?? "").trim().toLowerCase());
     if (retryDisabled || !(error instanceof Error) || !/ 400:/.test(error.message)) throw error;
-    data = await postJson(url, headers, body, req.signal, req.gatewayKind);
+    data = await postGateway(url, headers, body, req.model, req.signal, req.gatewayKind);
   }
   const choice = data.choices?.[0];
   return completed(
