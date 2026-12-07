@@ -22,7 +22,7 @@ export function SolutionsGrid() {
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex rounded-xl border border-line bg-surface p-1 shadow-xs" role="group" aria-label="فیلتر نوع محصول">
           {[
-            { key: "all" as const, label: "همهٔ راهکارها (۶)" },
+            { key: "all" as const, label: `همهٔ راهکارها (${COMMERCIAL_BLUEPRINTS.length.toLocaleString("fa-IR")})` },
             { key: "website" as const, label: "وب‌سایت‌های درآمدزا" },
             { key: "app" as const, label: "اپلیکیشن‌های اندروید" },
           ].map((tab) => (
