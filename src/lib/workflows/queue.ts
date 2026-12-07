@@ -179,9 +179,10 @@ export function taskStore(run: ClaimedRun, signal: AbortSignal, slice = false): 
         output: T;
       }>(sql`select status,input_hash,output from agent_tasks where run_id=${run.id} and key=${key}`);
       if (existing[0]?.status === "succeeded" && existing[0].input_hash === hash) return existing[0].output;
-      // Keep frontend/backend parallel, but move each subsequent phase to a new
-      // invocation. Completed checkpoints replay without another provider call.
-      const group = key === "frontend" || key === "backend" ? "implementation" : key;
+      // Keep deterministic frontend-foundation + frontend/backend parallel, moving each
+      // subsequent phase to a new invocation when slicing is enabled.
+      const group =
+        key === "frontend-foundation" || key === "frontend" || key === "backend" ? "implementation" : key;
       if (slice && phase && phase !== group) throw new WorkflowYield();
       phase = group;
       const rows = await queryRows(sql`insert into agent_tasks (run_id,key,role,input_hash)

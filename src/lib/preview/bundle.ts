@@ -40,6 +40,7 @@ const ALLOWED_HOST_PACKAGES = new Set([
   "react/jsx-runtime",
   "react/jsx-dev-runtime",
   "scheduler",
+  "zod",
 ]);
 
 const LUCIDE_ICON_PATHS: Record<string, string> = {
@@ -372,6 +373,15 @@ export const CartesianGrid = () => null;
 export const Legend = () => null;
 `,
 
+  "@capacitor/core": `
+export const Capacitor = {
+  isNativePlatform: () => false,
+  getPlatform: () => "web",
+  isPluginAvailable: () => false,
+  convertFileSrc: (filePath) => String(filePath ?? ""),
+};
+export function registerPlugin(_name, opts) { return opts?.web ? opts.web() : {}; }
+`,
   "@capacitor/preferences": `
 const mem = new Map();
 export const Preferences = {
@@ -384,7 +394,7 @@ export const Preferences = {
 `,
   "@capacitor/haptics": `export const Haptics = { impact: async () => {}, notification: async () => {}, vibrate: async () => {} }; export const ImpactStyle = { Heavy: "HEAVY", Medium: "MEDIUM", Light: "LIGHT" }; export const NotificationType = { Success: "SUCCESS", Warning: "WARNING", Error: "ERROR" };`,
   "@capacitor/share": `export const Share = { share: async () => ({}), canShare: async () => ({ value: true }) };`,
-  "@capacitor/camera": `export const Camera = { getPhoto: async () => ({ dataUrl: "" }) }; export const CameraResultType = { DataUrl: "dataUrl", Uri: "uri", Base64: "base64" };`,
+  "@capacitor/camera": `export const Camera = { getPhoto: async () => ({ dataUrl: "" }) }; export const CameraResultType = { DataUrl: "dataUrl", Uri: "uri", Base64: "base64" }; export const CameraSource = { Prompt: "PROMPT", Camera: "CAMERA", Photos: "PHOTOS" }; export const CameraDirection = { Rear: "REAR", Front: "FRONT" };`,
   "@capacitor/local-notifications": `export const LocalNotifications = { schedule: async () => ({ notifications: [] }), requestPermissions: async () => ({ display: "granted" }) };`,
   "@fontsource-variable/vazirmatn": `export {};`,
 };

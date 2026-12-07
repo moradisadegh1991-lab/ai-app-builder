@@ -187,7 +187,11 @@ export function loadJSON<T>(key: string, fallback: T): T {
 }
 
 export function saveJSON<T>(key: string, value: T): void {
-  localStorage.setItem(key, JSON.stringify(value));
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore quota or restricted-storage errors in private browsing / sandboxed views.
+  }
 }
 `,
     },
@@ -203,12 +207,15 @@ export const API_AVAILABLE = ${extra.apiRequired ? "API_URL !== \"\"" : "true"};
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!API_AVAILABLE) throw new Error("Backend is not configured for this build");
+  const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
   const response = await fetch(\`\${API_URL}\${path}\`, {
     ...init,
-    headers: { "content-type": "application/json", ...(init.headers ?? {}) },
+    headers: { ...(isFormData ? {} : { "content-type": "application/json" }), ...(init.headers ?? {}) },
   });
   if (!response.ok) throw new Error(\`Request failed: \${response.status}\`);
-  return (await response.json()) as T;
+  if (response.status === 204) return undefined as T;
+  const text = await response.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }
 `,
     },

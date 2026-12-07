@@ -439,6 +439,35 @@ export function Layout({
 
           {headerActions && <div className="flex shrink-0 items-center gap-2">{headerActions}</div>}
         </div>
+        ${
+          !isApp
+            ? `{onSelectScreen && primaryNav.length > 1 && (
+          <nav
+            aria-label=${JSON.stringify(rtl ? "ناوبری موبایل" : "Mobile navigation")}
+            className="mx-auto flex max-w-5xl items-center gap-1.5 overflow-x-auto border-t border-border/60 px-4 py-2 md:hidden"
+          >
+            {primaryNav.map((item) => {
+              const active = item.id === activeScreen;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onSelectScreen(item.id)}
+                  aria-current={active ? "page" : undefined}
+                  className={\`min-h-9 shrink-0 rounded-xl px-3 py-1.5 text-xs font-bold transition \${
+                    active
+                      ? "bg-primary text-white shadow-sm"
+                      : "bg-surface-muted/70 text-ink-muted hover:text-ink"
+                  }\`}
+                >
+                  {item.name}
+                </button>
+              );
+            })}
+          </nav>
+        )}`
+            : ""
+        }
       </header>
 
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-5 ${isApp ? "pb-24 md:pb-8" : "pb-10"}">
