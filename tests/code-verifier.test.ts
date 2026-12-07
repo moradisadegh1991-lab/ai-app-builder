@@ -279,4 +279,119 @@ app.get("/orders", (c) => c.json([]));`,
     expect(unsafe.verification.checks.find((c) => c.name === "security-scan")?.status).toBe("failed");
     expect(unsafe.issues.filter((i) => i.category === "security").length).toBeGreaterThanOrEqual(3);
   });
+
+  it("blocks frontend-backend response-body contract mismatches (!data.success, data.message vs error, missing error code) and passes once aligned", () => {
+    const locked = new Set(templateLockedPaths("web", "class-reg", fullstackSpec, []));
+    const serverWithoutCode = `import { createApi } from "./base";
+export const app = createApi();
+app.post("/registrations", async (c) => {
+  const full = false;
+  if (full) return c.json({ error: "ظرفیت کارگاه تکمیل شده است." }, 409);
+  return c.json({ registration: { id: "1" }, remainingCapacity: 0 }, 201);
+});`;
+
+    // Case 1: Real mismatch observed in run bc8c9c09 (!data.success and data.message)
+    const mismatched = healAndVerifyProject({
+      template: "web",
+      slug: "class-reg",
+      spec: fullstackSpec,
+      aiFiles: [
+        {
+          path: "src/App.tsx",
+          content: `export default function App() {
+  async function submit() {
+    const response = await fetch("/api/registrations", { method: "POST", body: JSON.stringify({ fullName: "A", phone: "09000000001" }) });
+    const data = await response.json();
+    if (!response.ok || !data.success) {
+      throw new Error(data.message || "خطا");
+    }
+    return data.registration;
+  }
+  return <button onClick={() => void submit()}>ثبت‌نام</button>;
+}`,
+        },
+        { path: "server/app.ts", content: serverWithoutCode },
+        { path: "db/schema.sql", content: "CREATE TABLE IF NOT EXISTS registrations (id serial primary key);" },
+      ],
+      libraries: [],
+      lockedPaths: locked,
+    });
+
+    expect(mismatched.verification.status).toBe("failed");
+    expect(mismatched.verification.checks.find((c) => c.name === "api-alignment")?.status).toBe("failed");
+    expect(mismatched.issues.some((i) => i.message.includes("success"))).toBe(true);
+    expect(mismatched.issues.some((i) => i.message.includes("message"))).toBe(true);
+
+    // Case 2: Frontend expects data.code === "CLASS_FULL" on 409, but server only returns { error }
+    const missingErrorCode = healAndVerifyProject({
+      template: "web",
+      slug: "class-reg",
+      spec: fullstackSpec,
+      aiFiles: [
+        {
+          path: "src/App.tsx",
+          content: `export default function App() {
+  async function submit() {
+    const response = await fetch("/api/registrations", { method: "POST", body: JSON.stringify({ fullName: "A", phone: "09000000001" }) });
+    const data = await response.json();
+    if (!response.ok) {
+      if (response.status === 409 && data.code === "CLASS_FULL") throw new Error("ظرفیت تکمیل شد");
+      throw new Error(data.error || "خطا");
+    }
+    return data.registration;
+  }
+  return <button onClick={() => void submit()}>ثبت‌نام</button>;
+}`,
+        },
+        { path: "server/app.ts", content: serverWithoutCode },
+        { path: "db/schema.sql", content: "CREATE TABLE IF NOT EXISTS registrations (id serial primary key);" },
+      ],
+      libraries: [],
+      lockedPaths: locked,
+    });
+
+    expect(missingErrorCode.verification.status).toBe("failed");
+    expect(missingErrorCode.verification.checks.find((c) => c.name === "api-alignment")?.status).toBe("failed");
+    expect(missingErrorCode.issues.some((i) => i.message.includes("code"))).toBe(true);
+
+    // Case 3: Aligned server & frontend contract passes api-alignment cleanly
+    const aligned = healAndVerifyProject({
+      template: "web",
+      slug: "class-reg",
+      spec: fullstackSpec,
+      aiFiles: [
+        {
+          path: "src/App.tsx",
+          content: `export default function App() {
+  async function submit() {
+    const response = await fetch("/api/registrations", { method: "POST", body: JSON.stringify({ fullName: "A", phone: "09000000001" }) });
+    const data = await response.json();
+    if (!response.ok) {
+      if (response.status === 409 && data.code === "CLASS_FULL") throw new Error("ظرفیت کارگاه تکمیل شده است.");
+      throw new Error(data.error || "خطا");
+    }
+    return data.registration;
+  }
+  return <button onClick={() => void submit()}>ثبت‌نام</button>;
+}`,
+        },
+        {
+          path: "server/app.ts",
+          content: `import { createApi } from "./base";
+export const app = createApi();
+app.post("/registrations", async (c) => {
+  const full = false;
+  if (full) return c.json({ code: "CLASS_FULL", error: "ظرفیت کارگاه تکمیل شده است." }, 409);
+  return c.json({ registration: { id: "1" }, remainingCapacity: 0 }, 201);
+});`,
+        },
+        { path: "db/schema.sql", content: "CREATE TABLE IF NOT EXISTS registrations (id serial primary key);" },
+      ],
+      libraries: [],
+      lockedPaths: locked,
+    });
+
+    expect(aligned.verification.status).toBe("passed");
+    expect(aligned.verification.checks.find((c) => c.name === "api-alignment")?.status).toBe("passed");
+  });
 });

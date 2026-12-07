@@ -456,7 +456,7 @@ function hasNamedExport(filePath: string, content: string, exportName: string): 
 
 function extractFrontendApiPaths(files: GeneratedFile[]): string[] {
   const paths = new Set<string>();
-  const re = /apiFetch\s*(?:<[^>]*>)?\s*\(\s*[`"'](\/api\/[A-Za-z0-9_/:$-]+)/g;
+  const re = /\b(?:apiFetch|fetch)\s*(?:<[^>]*>)?\s*\(\s*[`"'](\/api\/[A-Za-z0-9_/:$-]+)/g;
   for (const file of files) {
     if (!file.path.startsWith("src/") && file.path !== "App.tsx") continue;
     for (const match of file.content.matchAll(re)) {
@@ -468,6 +468,512 @@ function extractFrontendApiPaths(files: GeneratedFile[]): string[] {
     }
   }
   return [...paths];
+}
+
+interface BackendRouteContract {
+  method: string;
+  path: string;
+  successKeys: Set<string>;
+  errorKeys: Set<string>;
+  successDynamic: boolean;
+  errorDynamic: boolean;
+}
+
+const IGNORED_JSON_PROPS = new Set([
+  "map",
+  "filter",
+  "length",
+  "forEach",
+  "find",
+  "some",
+  "every",
+  "reduce",
+  "slice",
+  "includes",
+  "join",
+  "keys",
+  "values",
+  "entries",
+  "toString",
+  "valueOf",
+  "hasOwnProperty",
+  "then",
+  "catch",
+  "finally",
+  "sort",
+  "concat",
+  "push",
+  "pop",
+  "flatMap",
+  "indexOf",
+  "trim",
+]);
+
+function normalizeApiPathLiteral(raw: string): string {
+  return raw.split("?")[0]!.replace(/\/\$\{[^}]+\}/g, "/:param");
+}
+
+function unwrapExpression(ts: typeof tsTypes, expr: tsTypes.Expression): tsTypes.Expression {
+  let cur = expr;
+  for (;;) {
+    if (ts.isParenthesizedExpression(cur)) cur = cur.expression;
+    else if (ts.isAsExpression(cur)) cur = cur.expression;
+    else if (ts.isSatisfiesExpression(cur)) cur = cur.expression;
+    else if (ts.isNonNullExpression(cur)) cur = cur.expression;
+    else return cur;
+  }
+}
+
+function extractApiUrlFromNode(ts: typeof tsTypes, node: tsTypes.Expression): string | null {
+  const expr = unwrapExpression(ts, node);
+  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
+    return expr.text.startsWith("/api/") ? normalizeApiPathLiteral(expr.text) : null;
+  }
+  if (ts.isTemplateExpression(expr)) {
+    if (!expr.head.text.startsWith("/api/")) return null;
+    let built = expr.head.text;
+    for (const span of expr.templateSpans) {
+      built += ":param" + span.literal.text;
+    }
+    return normalizeApiPathLiteral(built);
+  }
+  return null;
+}
+
+function extractHttpMethodFromInit(ts: typeof tsTypes, initNode: tsTypes.Expression | undefined): string {
+  if (!initNode) return "GET";
+  const expr = unwrapExpression(ts, initNode);
+  if (!ts.isObjectLiteralExpression(expr)) return "GET";
+  for (const prop of expr.properties) {
+    if (!ts.isPropertyAssignment(prop)) continue;
+    const name = ts.isIdentifier(prop.name)
+      ? prop.name.text
+      : ts.isStringLiteral(prop.name)
+        ? prop.name.text
+        : null;
+    if (name !== "method") continue;
+    const val = unwrapExpression(ts, prop.initializer);
+    if (ts.isStringLiteral(val) || ts.isNoSubstitutionTemplateLiteral(val)) {
+      return val.text.trim().toUpperCase();
+    }
+  }
+  return "GET";
+}
+
+function extractBackendRouteContracts(ts: typeof tsTypes, files: GeneratedFile[]): BackendRouteContract[] {
+  const map = new Map<string, BackendRouteContract>();
+  const methods = new Set(["get", "post", "put", "patch", "delete"]);
+
+  for (const file of files) {
+    if (!file.path.startsWith("server/") || !CODE_FILE_RE.test(file.path)) continue;
+    const sf = ts.createSourceFile(file.path, file.content, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const visit = (node: tsTypes.Node) => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        methods.has(node.expression.name.text.toLowerCase()) &&
+        node.arguments.length >= 2 &&
+        (ts.isStringLiteral(node.arguments[0]!) || ts.isNoSubstitutionTemplateLiteral(node.arguments[0]!))
+      ) {
+        const method = node.expression.name.text.toUpperCase();
+        const rawPath = node.arguments[0]!.text;
+        const normalizedPath = rawPath.startsWith("/api/") ? rawPath : `/api${rawPath === "/" ? "" : rawPath}`;
+        const key = `${method} ${normalizedPath}`;
+        let contract = map.get(key);
+        if (!contract) {
+          contract = {
+            method,
+            path: normalizedPath,
+            successKeys: new Set<string>(),
+            errorKeys: new Set<string>(),
+            successDynamic: false,
+            errorDynamic: false,
+          };
+          map.set(key, contract);
+        }
+
+        const inspectHandler = (inner: tsTypes.Node) => {
+          if (
+            ts.isCallExpression(inner) &&
+            ts.isPropertyAccessExpression(inner.expression) &&
+            inner.expression.name.text === "json" &&
+            inner.arguments.length >= 1
+          ) {
+            const payload = unwrapExpression(ts, inner.arguments[0]!);
+            const statusArg = inner.arguments[1] ? unwrapExpression(ts, inner.arguments[1]!) : undefined;
+            let statusBucket: "success" | "error" | "unknown" = "success";
+            if (statusArg) {
+              if (ts.isNumericLiteral(statusArg)) {
+                statusBucket = Number(statusArg.text) >= 400 ? "error" : "success";
+              } else {
+                statusBucket = "unknown";
+              }
+            }
+
+            const markDynamic = () => {
+              if (statusBucket === "success" || statusBucket === "unknown") contract!.successDynamic = true;
+              if (statusBucket === "error" || statusBucket === "unknown") contract!.errorDynamic = true;
+            };
+
+            if (statusBucket === "unknown") {
+              markDynamic();
+            } else if (ts.isObjectLiteralExpression(payload)) {
+              let hasSpread = false;
+              const target = statusBucket === "error" ? contract!.errorKeys : contract!.successKeys;
+              for (const prop of payload.properties) {
+                if (ts.isSpreadAssignment(prop)) {
+                  hasSpread = true;
+                } else if (ts.isShorthandPropertyAssignment(prop)) {
+                  target.add(prop.name.text);
+                } else if (ts.isPropertyAssignment(prop)) {
+                  if (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)) {
+                    target.add(prop.name.text);
+                  } else {
+                    hasSpread = true;
+                  }
+                }
+              }
+              if (hasSpread) markDynamic();
+            } else {
+              markDynamic();
+            }
+          }
+          ts.forEachChild(inner, inspectHandler);
+        };
+
+        for (let i = 1; i < node.arguments.length; i++) {
+          inspectHandler(node.arguments[i]!);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+  return [...map.values()];
+}
+
+function exactRouteMatches(clientPath: string, serverPath: string): boolean {
+  const cParts = clientPath.split("/").filter(Boolean);
+  const sParts = serverPath.split("/").filter(Boolean);
+  if (cParts.length !== sParts.length) return false;
+  for (let i = 0; i < cParts.length; i++) {
+    if (sParts[i]!.startsWith(":") || cParts[i]!.startsWith(":")) continue;
+    if (sParts[i] !== cParts[i]) return false;
+  }
+  return true;
+}
+
+function conditionChecksHttpFailure(ts: typeof tsTypes, expr: tsTypes.Expression, respVar: string): boolean {
+  let found = false;
+  const walk = (node: tsTypes.Node) => {
+    if (found) return;
+    if (
+      ts.isPrefixUnaryExpression(node) &&
+      node.operator === ts.SyntaxKind.ExclamationToken &&
+      ts.isPropertyAccessExpression(unwrapExpression(ts, node.operand))
+    ) {
+      const pa = unwrapExpression(ts, node.operand) as tsTypes.PropertyAccessExpression;
+      if (ts.isIdentifier(pa.expression) && pa.expression.text === respVar && pa.name.text === "ok") {
+        found = true;
+        return;
+      }
+    }
+    if (ts.isBinaryExpression(node)) {
+      const left = unwrapExpression(ts, node.left);
+      const right = unwrapExpression(ts, node.right);
+      if (
+        ts.isPropertyAccessExpression(left) &&
+        ts.isIdentifier(left.expression) &&
+        left.expression.text === respVar &&
+        left.name.text === "status" &&
+        ts.isNumericLiteral(right) &&
+        Number(right.text) >= 400
+      ) {
+        found = true;
+        return;
+      }
+      if (
+        ts.isPropertyAccessExpression(left) &&
+        ts.isIdentifier(left.expression) &&
+        left.expression.text === respVar &&
+        left.name.text === "ok" &&
+        right.kind === ts.SyntaxKind.FalseKeyword
+      ) {
+        found = true;
+        return;
+      }
+    }
+    ts.forEachChild(node, walk);
+  };
+  walk(expr);
+  return found;
+}
+
+function collectFallbackPropertyGroup(
+  ts: typeof tsTypes,
+  node: tsTypes.PropertyAccessExpression,
+  dataVar: string,
+): { groupNode: tsTypes.Node; props: string[] } {
+  let top: tsTypes.Node = node;
+  while (
+    top.parent &&
+    ts.isBinaryExpression(top.parent) &&
+    (top.parent.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
+      top.parent.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)
+  ) {
+    top = top.parent;
+  }
+  const props = new Set<string>();
+  const walk = (cur: tsTypes.Node) => {
+    if (
+      ts.isPropertyAccessExpression(cur) &&
+      ts.isIdentifier(cur.expression) &&
+      cur.expression.text === dataVar &&
+      !IGNORED_JSON_PROPS.has(cur.name.text)
+    ) {
+      props.add(cur.name.text);
+      return;
+    }
+    ts.forEachChild(cur, walk);
+  };
+  walk(top);
+  return { groupNode: top, props: [...props] };
+}
+
+function checkApiResponseBodyAlignment(files: GeneratedFile[]): VerificationIssue[] {
+  const ts = loadTypeScript();
+  if (!ts) return [];
+
+  const backendContracts = extractBackendRouteContracts(ts, files);
+  if (!backendContracts.length) return [];
+
+  const issues: VerificationIssue[] = [];
+  const reported = new Set<string>();
+
+  const emitIssue = (file: string, line: number, message: string, fix: string) => {
+    const dedup = `${file}:${message}`;
+    if (reported.has(dedup)) return;
+    reported.add(dedup);
+    issues.push({
+      severity: "blocking",
+      category: "backend",
+      file,
+      line,
+      message,
+      fix,
+    });
+  };
+
+  for (const file of files) {
+    if ((!file.path.startsWith("src/") && file.path !== "App.tsx") || !CODE_FILE_RE.test(file.path)) continue;
+    const scriptKind = file.path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+    const sf = ts.createSourceFile(file.path, file.content, ts.ScriptTarget.Latest, true, scriptKind);
+
+    const inspectScope = (scopeNode: tsTypes.Node) => {
+      // Track fetch response vars and parsed JSON data vars declared inside this function/block scope.
+      const fetchVars = new Map<string, { method: string; path: string }>();
+      const jsonVars = new Map<string, { method: string; path: string; respVar: string | null }>();
+
+      const findDeclarations = (node: tsTypes.Node) => {
+        if (node !== scopeNode && ts.isFunctionLike(node)) return;
+        if (ts.isVariableDeclaration(node) && node.initializer) {
+          const init = unwrapExpression(ts, node.initializer);
+          const awaited = ts.isAwaitExpression(init) ? unwrapExpression(ts, init.expression) : init;
+          if (ts.isCallExpression(awaited)) {
+            const callee = unwrapExpression(ts, awaited.expression);
+            if (ts.isIdentifier(callee) && (callee.text === "fetch" || callee.text === "apiFetch")) {
+              const apiPath = awaited.arguments[0] ? extractApiUrlFromNode(ts, awaited.arguments[0]!) : null;
+              if (apiPath) {
+                const method = extractHttpMethodFromInit(ts, awaited.arguments[1]);
+                if (callee.text === "fetch" && ts.isIdentifier(node.name)) {
+                  fetchVars.set(node.name.text, { method, path: apiPath });
+                } else if (callee.text === "apiFetch") {
+                  if (ts.isIdentifier(node.name)) {
+                    jsonVars.set(node.name.text, { method, path: apiPath, respVar: null });
+                  } else if (ts.isObjectBindingPattern(node.name)) {
+                    const matched = backendContracts.find(
+                      (c) => c.method === method && exactRouteMatches(apiPath, c.path),
+                    );
+                    if (matched && !matched.successDynamic && matched.successKeys.size > 0) {
+                      for (const el of node.name.elements) {
+                        const propName = el.propertyName
+                          ? ts.isIdentifier(el.propertyName) || ts.isStringLiteral(el.propertyName)
+                            ? el.propertyName.text
+                            : null
+                          : ts.isIdentifier(el.name)
+                            ? el.name.text
+                            : null;
+                        if (propName && !IGNORED_JSON_PROPS.has(propName) && !matched.successKeys.has(propName)) {
+                          const line = sf.getLineAndCharacterOfPosition(el.getStart(sf)).line + 1;
+                          emitIssue(
+                            file.path,
+                            line,
+                            `فیلد «${propName}» در پاسخ موفق ${method} ${apiPath} وجود ندارد (کلیدهای سرور: ${[...matched.successKeys].join(", ")}).`,
+                            `Align the success JSON keys between ${file.path} and server/app.ts for ${method} ${apiPath}.`,
+                          );
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            } else if (
+              ts.isPropertyAccessExpression(callee) &&
+              callee.name.text === "json" &&
+              ts.isIdentifier(callee.expression) &&
+              fetchVars.has(callee.expression.text)
+            ) {
+              const meta = fetchVars.get(callee.expression.text)!;
+              if (ts.isIdentifier(node.name)) {
+                jsonVars.set(node.name.text, { ...meta, respVar: callee.expression.text });
+              }
+            }
+          }
+        }
+        ts.forEachChild(node, findDeclarations);
+      };
+      findDeclarations(scopeNode);
+
+      if (jsonVars.size === 0) return;
+
+      const visitedGroups = new Set<tsTypes.Node>();
+      const scanUsages = (node: tsTypes.Node, errorBranchRespVars: Set<string>) => {
+        if (node !== scopeNode && ts.isFunctionLike(node)) return;
+
+        if (ts.isIfStatement(node)) {
+          // Check condition itself (for guard clauses like `if (!response.ok || !data.success)`)
+          const condFailureRespVars = new Set<string>();
+          for (const [, meta] of jsonVars) {
+            if (meta.respVar && conditionChecksHttpFailure(ts, node.expression, meta.respVar)) {
+              condFailureRespVars.add(meta.respVar);
+            }
+          }
+
+          const scanGuardCondition = (cNode: tsTypes.Node) => {
+            if (
+              ts.isPropertyAccessExpression(cNode) &&
+              ts.isIdentifier(cNode.expression) &&
+              jsonVars.has(cNode.expression.text)
+            ) {
+              const dataVar = cNode.expression.text;
+              const meta = jsonVars.get(dataVar)!;
+              const prop = cNode.name.text;
+              if (!IGNORED_JSON_PROPS.has(prop)) {
+                const matched = backendContracts.find(
+                  (c) => c.method === meta.method && exactRouteMatches(meta.path, c.path),
+                );
+                if (matched) {
+                  // A guard like `if (!response.ok || !data.success)` requires `data.success` on 2xx responses!
+                  const negated =
+                    cNode.parent &&
+                    ts.isPrefixUnaryExpression(cNode.parent) &&
+                    cNode.parent.operator === ts.SyntaxKind.ExclamationToken;
+                  const isErrorCondition =
+                    meta.respVar !== null &&
+                    (errorBranchRespVars.has(meta.respVar) || condFailureRespVars.has(meta.respVar));
+                  if (negated && !errorBranchRespVars.has(meta.respVar ?? "")) {
+                    if (!matched.successDynamic && matched.successKeys.size > 0 && !matched.successKeys.has(prop)) {
+                      const line = sf.getLineAndCharacterOfPosition(cNode.getStart(sf)).line + 1;
+                      emitIssue(
+                        file.path,
+                        line,
+                        `فرانت‌اند در شرط بررسی پاسخ ${meta.method} ${meta.path} فیلد «${prop}» را الزامی کرده، اما سرور آن را در پاسخ موفق برنمی‌گرداند (کلیدهای سرور: ${[...matched.successKeys].join(", ")}).`,
+                        `Remove the non-existent "${prop}" check in ${file.path} or return "${prop}" in ${meta.method} ${meta.path} in server/app.ts.`,
+                      );
+                    }
+                  } else if (
+                    !negated &&
+                    isErrorCondition &&
+                    !matched.errorDynamic &&
+                    matched.errorKeys.size > 0 &&
+                    !matched.errorKeys.has(prop)
+                  ) {
+                    const line = sf.getLineAndCharacterOfPosition(cNode.getStart(sf)).line + 1;
+                    emitIssue(
+                      file.path,
+                      line,
+                      `فرانت‌اند در شاخهٔ خطای ${meta.method} ${meta.path} فیلد «${prop}» را بررسی می‌کند، اما پاسخ خطای سرور آن را ندارد (کلیدهای خطای سرور: ${[...matched.errorKeys].join(", ")}).`,
+                      `Align error JSON fields between ${file.path} and server/app.ts for ${meta.method} ${meta.path}.`,
+                    );
+                  }
+                }
+              }
+            }
+            ts.forEachChild(cNode, scanGuardCondition);
+          };
+          scanGuardCondition(node.expression);
+
+          const nextErrVars = new Set([...errorBranchRespVars, ...condFailureRespVars]);
+          scanUsages(node.thenStatement, nextErrVars);
+          if (node.elseStatement) scanUsages(node.elseStatement, errorBranchRespVars);
+          return;
+        }
+
+        if (
+          ts.isPropertyAccessExpression(node) &&
+          ts.isIdentifier(node.expression) &&
+          jsonVars.has(node.expression.text)
+        ) {
+          const dataVar = node.expression.text;
+          const meta = jsonVars.get(dataVar)!;
+          const { groupNode, props } = collectFallbackPropertyGroup(ts, node, dataVar);
+          if (props.length > 0 && !visitedGroups.has(groupNode)) {
+            visitedGroups.add(groupNode);
+            const matched = backendContracts.find(
+              (c) => c.method === meta.method && exactRouteMatches(meta.path, c.path),
+            );
+            if (matched) {
+              const inErrorBranch = meta.respVar !== null && errorBranchRespVars.has(meta.respVar);
+              if (inErrorBranch) {
+                if (!matched.errorDynamic && matched.errorKeys.size > 0) {
+                  const anyMatch = props.some((p) => matched.errorKeys.has(p));
+                  if (!anyMatch) {
+                    const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+                    emitIssue(
+                      file.path,
+                      line,
+                      `فرانت‌اند در مدیریت خطای ${meta.method} ${meta.path} فیلد «${props.join(" / ")}» را می‌خواند، اما سرور در پاسخ خطا فقط کلیدهای (${[...matched.errorKeys].join(", ")}) را برمی‌گرداند.`,
+                      `Read the actual error fields (${[...matched.errorKeys].join(", ")}) in ${file.path} or align server/app.ts error responses for ${meta.method} ${meta.path}.`,
+                    );
+                  }
+                }
+              } else if (!matched.successDynamic && matched.successKeys.size > 0) {
+                const anyMatch = props.some((p) => matched.successKeys.has(p));
+                if (!anyMatch) {
+                  const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+                  emitIssue(
+                    file.path,
+                    line,
+                    `فرانت‌اند در پاسخ موفق ${meta.method} ${meta.path} فیلد «${props.join(" / ")}» را می‌خواند، اما سرور فقط کلیدهای (${[...matched.successKeys].join(", ")}) را برمی‌گرداند.`,
+                    `Align the success JSON keys between ${file.path} and server/app.ts for ${meta.method} ${meta.path}.`,
+                  );
+                }
+              }
+            }
+          }
+        }
+
+        ts.forEachChild(node, (child) => scanUsages(child, errorBranchRespVars));
+      };
+      scanUsages(scopeNode, new Set());
+    };
+
+    const walkFunctions = (node: tsTypes.Node) => {
+      if (
+        (ts.isFunctionDeclaration(node) ||
+          ts.isFunctionExpression(node) ||
+          ts.isArrowFunction(node) ||
+          ts.isMethodDeclaration(node)) &&
+        node.body
+      ) {
+        inspectScope(node.body);
+      }
+      ts.forEachChild(node, walkFunctions);
+    };
+    walkFunctions(sf);
+  }
+
+  return issues;
 }
 
 function extractBackendRoutePrefixes(files: GeneratedFile[]): string[] {
@@ -810,7 +1316,7 @@ export function healAndVerifyProject(input: {
     }
   }
 
-  // Check 6: Frontend <-> Backend API route alignment (non-blocking warning unless completely missing)
+  // Check 6: Frontend <-> Backend API route & JSON response-body alignment
   const apiWarnings: string[] = [];
   if (input.spec.needsBackend) {
     const clientPaths = extractFrontendApiPaths(aiFiles);
@@ -828,6 +1334,10 @@ export function healAndVerifyProject(input: {
           fix: `Align frontend apiFetch("${cp}") with the matching route in server/app.ts (remember createApi() already mounts under /api).`,
         });
       }
+    }
+    for (const bodyIssue of checkApiResponseBodyAlignment(aiFiles)) {
+      apiWarnings.push(`${bodyIssue.file}${bodyIssue.line ? `:${bodyIssue.line}` : ""} — ${bodyIssue.message}`);
+      issues.push(bodyIssue);
     }
   }
 

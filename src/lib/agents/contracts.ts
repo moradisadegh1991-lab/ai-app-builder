@@ -54,6 +54,32 @@ const optionalClampedText = (max = 2000, fallback = "") =>
     (v) => (typeof v === "string" ? v.trim().slice(0, max) : v === undefined || v === null ? fallback : String(v).slice(0, max)),
     z.string().max(max),
   );
+const MAX_API_CONTRACT_JSON_CHARS = 16_000;
+const apiContractText = (fallback = "", maxPlain = 2000, maxJson = MAX_API_CONTRACT_JSON_CHARS) =>
+  z.preprocess((v) => {
+    if (v === undefined || v === null) return fallback;
+    if (typeof v === "string") {
+      const trimmed = v.trim();
+      if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+        try {
+          JSON.parse(trimmed);
+          // Preserve complete, valid JSON strings without ever slicing mid-JSON.
+          return trimmed;
+        } catch {
+          // Fall through to plain-text clamping for non-JSON strings.
+        }
+      }
+      return trimmed.slice(0, maxPlain);
+    }
+    if (typeof v === "object") {
+      // Preserve structured JSON contracts instead of coercing to "[object Object]" or slicing mid-JSON.
+      return JSON.stringify(v);
+    }
+    if (typeof v === "number" || typeof v === "boolean") {
+      return JSON.stringify(v);
+    }
+    return String(v).slice(0, maxPlain);
+  }, z.string().max(maxJson));
 const text = clampedText(2000);
 
 export const journeySchema = z.object({
@@ -109,8 +135,8 @@ export const architectureSchema = z.object({
         method: apiMethodSchema,
         path: apiPathSchema,
         // A bodyless GET/DELETE legitimately has an empty request description.
-        request: optionalClampedText(2000, ""),
-        response: optionalClampedText(2000, "JSON"),
+        request: apiContractText("", 2000),
+        response: apiContractText("JSON", 2000),
       }),
     )
     .max(30)
