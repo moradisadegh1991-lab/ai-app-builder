@@ -20,11 +20,18 @@ export type ModelRouteReason = "small-step" | "sensitive-server-logic" | "large-
 const sensitiveLogic =
   /رزرو|هم[‌ -]?زمان|موجودی|محاسب|پرداخت|سطح دسترسی|تراکنش|\b(?:bookings?|reservations?|concurren\w*|inventory|calculat\w*|payments?|permissions?|transactions?)\b/i;
 
+function hasCapacityConstraint(features: readonly string[]): boolean {
+  const text = features.join(" ");
+  const enrolls = /ثبت[‌\s-]*نام|پذیرش|\b(?:enrol\w*|registration|sign[ -]?up|admission)\b/i.test(text);
+  const limits = /ظرفیت|سهمیه|تعداد جا|صندلی|\b(?:capacity|seats?|spots?|quota)\b/i.test(text);
+  return enrolls && limits;
+}
+
 export function assessModelWorkload(w: ModelWorkload): { tier: ModelRouteClass; reason: ModelRouteReason } {
   if (
     w.needsBackend &&
     (w.role === "backend" || (w.role === "architect" && w.step === "architecture")) &&
-    w.features.some((feature) => sensitiveLogic.test(feature))
+    (w.features.some((feature) => sensitiveLogic.test(feature)) || hasCapacityConstraint(w.features))
   ) return { tier: "complex", reason: "sensitive-server-logic" };
 
   if (

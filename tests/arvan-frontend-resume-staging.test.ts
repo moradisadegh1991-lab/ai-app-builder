@@ -190,20 +190,23 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
     expect(matches[0]!.idea).toContain("پنل مدیر");
   });
 
-  it("chooses a light frontend model and a stronger backend model for the same booking run", async () => {
+  it.each([
+    { domain: "salon", name: "نوبت‌دهی آزمایشی", features: ["رزرو هم‌زمان"] },
+    { domain: "education", name: "ثبت‌نام کلاس", features: ["ثبت‌نام دوره", "ظرفیت محدود کلاس"] },
+  ])("chooses models per step for $domain rather than per project", async ({ domain, name, features }) => {
     vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
     vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,GPT-5.4");
     const [project] = await database.insert(schema.projects).values({
       userId: devUser!.id,
-      name: "نوبت‌دهی آزمایشی",
-      slug: "adaptive-booking",
-      idea: "ثبت نوبت هم‌زمان",
+      name,
+      slug: `adaptive-${domain}`,
+      idea: features.join("، "),
       aiProvider: "openai",
       kind: "website",
       template: "web",
       needsCloud: true,
       status: "spec_approved",
-      spec: { ...fullstackRichSpec, features: ["رزرو هم‌زمان"] },
+      spec: { ...fullstackRichSpec, features },
       specApprovedAt: new Date("2026-12-05T10:00:00Z"),
     }).returning();
     const seen: Record<string, string> = {};

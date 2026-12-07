@@ -20,6 +20,12 @@ describe("opt-in adaptive Arvan stage routing", () => {
     expect(assessModelWorkload({ ...booking, features: ["Basic CRUD"], writeRoutes: 5 }).tier).toBe("complex");
     expect(assessModelWorkload({ ...booking, features: ["Basic CRUD"] }).tier).toBe("light");
   });
+  it("promotes capacity-limited education without promoting a read-only capacity display", () => {
+    const policy = { economy: false, verifiedModelIds };
+    expect(selectAdaptiveArvanModel({ ...booking, features: ["ثبت‌نام دوره", "ظرفیت محدود کلاس"] }, policy)?.model).toBe("GPT-5.4");
+    expect(selectAdaptiveArvanModel({ ...booking, features: ["class enrollment with limited seats"] }, policy)?.model).toBe("GPT-5.4");
+    expect(selectAdaptiveArvanModel({ ...booking, features: ["معرفی کلاس و نمایش ظرفیت سالن"] }, policy)?.model).toBe("Gemini-2.5-Flash");
+  });
   it("does not promote economy plans, unverified model IDs, or vision calls", () => {
     expect(selectAdaptiveArvanModel(booking, { economy: true, verifiedModelIds })?.model).toBe("Gemini-2.5-Flash");
     expect(selectAdaptiveArvanModel(booking, { economy: false, verifiedModelIds: ["Gemini-2.5-Flash"] })).toBeUndefined();
