@@ -11,4 +11,4 @@ if [[ ! -x node_modules/.bin/vitest ]]; then
 fi
 npm install --prefix "$RUN_DIR" --no-audit --no-fund --save-exact hono@4.13.14 --loglevel=error
 cp scripts/class-private-preview.mts "$RUN_DIR/preview.mts"
-node "$RUN_DIR/preview.mts" "$@"
+node --import tsx "$RUN_DIR/preview.mts" "$@"
