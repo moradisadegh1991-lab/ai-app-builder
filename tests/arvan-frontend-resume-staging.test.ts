@@ -3,6 +3,9 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { eq } from "drizzle-orm";
 import { readdirSync, readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import { CLASS_API, CLASS_BACKEND, CLASS_SCHEMA, CLASS_UI } from "./fixtures/class-capacity-demo";
+import { buildLivePreviewHtml } from "../src/lib/preview/bundle";
 import * as schema from "../src/lib/db/schema";
 import { enqueueWorkflow, resumeWorkflow } from "../src/lib/workflows/queue";
 import { workOne } from "../src/lib/workflows/worker";
@@ -150,6 +153,7 @@ function classifyCall(body: { model: string; max_tokens: number; messages: { rol
   if (sys.includes("Lead Backend Engineer")) return "backend";
   if (sys.includes("PHASE 1 OF 2 (FOUNDATION ONLY)")) return "frontend-foundation";
   if (sys.includes("PHASE 2 OF 2 (SCREENS & ENTRY)")) return "frontend";
+  if (sys.includes("Lead Frontend Engineer")) return "frontend";
   return "other";
 }
 
@@ -227,6 +231,113 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
     expect(seen).toEqual({ architecture: "GPT-5.4", frontend: "Gemini-2.5-Flash", backend: "GPT-5.4" });
     const [run] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
     expect(run?.status).toBe("succeeded");
+  });
+
+  it("builds the class sample and its generated SQL admits only one claimant for the last seat", async () => {
+    vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
+    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,GPT-5.4");
+    const classSpec = appSpecSchema.parse({
+      appName: "کلاس نمونه",
+      summary: "معرفی مدرس و ثبت‌نام کارگاه",
+      language: "fa",
+      features: ["ثبت‌نام دوره", "ظرفیت محدود کلاس"],
+      screens: [{ name: "ثبت‌نام کلاس", purpose: "معرفی کارگاه و ثبت‌نام", elements: ["نام مدرس", "فرم ثبت‌نام"] }],
+      needsBackend: true,
+    });
+    const [project] = await database.insert(schema.projects).values({
+      userId: devUser!.id,
+      name: classSpec.appName,
+      slug: "class-capacity-e2e",
+      idea: "ثبت‌نام کلاس با ظرفیت محدود",
+      aiProvider: "openai",
+      kind: "website",
+      template: "web",
+      needsCloud: true,
+      status: "spec_approved",
+      spec: classSpec,
+      specApprovedAt: new Date("2026-12-05T10:00:00Z"),
+    }).returning();
+    const seen: Record<string, string> = {};
+    vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      const step = classifyCall(body);
+      if (seen[step]) throw new Error(`Unexpected repeated step: ${step}`);
+      seen[step] = body.model;
+      const canonical = body.model === "GPT-5.4" ? "openai/gpt-5.4" : "google/gemini-2.5-flash";
+      if (step === "architecture") return arvanJsonResponse(canonical, {
+        summary: "Class registration with capacity",
+        modules: [{ name: "enrollment", responsibility: "Atomically claim available seats" }],
+        api: [
+          { method: "GET", path: "/api/classes", request: "", response: "Class[]" },
+          { method: "POST", path: "/api/classes/:id/enroll", request: "name and contact", response: "201 or 409" },
+        ],
+        tables: [{ name: "classes", columns: ["id integer primary key", "capacity integer", "enrolled integer"] },
+          { name: "registrations", columns: ["id bigint primary key", "class_id integer"] }],
+        acceptance: ["Exactly one last-seat claim succeeds"],
+        journeys: [],
+      }, 900, 450);
+      if (step === "backend") return arvanJsonResponse(canonical, {
+        files: [{ path: "server/app.ts", content: CLASS_API }, { path: "server/enrollment.ts", content: CLASS_BACKEND },
+          { path: "db/schema.sql", content: CLASS_SCHEMA }], libraries: [], notes: "ثبت‌نام آماده شد",
+      }, 1400, 1200);
+      if (step === "frontend") return arvanJsonResponse(canonical, {
+        files: [{ path: "src/App.tsx", content: CLASS_UI }], libraries: [], notes: "صفحهٔ کلاس آماده شد",
+      }, 2500, 2200);
+      throw new Error(`Unexpected gateway step: ${step}`);
+    }));
+
+    const runId = await enqueueWorkflow(devUser!, project!, { kind: "code", provider: "openai" });
+    expect(await workOne(undefined, { runId })).toBe(true);
+    const [run] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
+    expect(run?.error).toBeNull();
+    expect(run?.status).toBe("succeeded");
+    expect(seen).toEqual({ architecture: "GPT-5.4", frontend: "Gemini-2.5-Flash", backend: "GPT-5.4" });
+    const [job] = await database.select().from(schema.generationJobs).where(eq(schema.generationJobs.id, runId));
+    const files = Object.fromEntries((job?.aiFiles ?? []).map((file) => [file.path, file.content]));
+    expect(files["src/App.tsx"]).toContain("ثبت‌نام");
+    expect(files["server/app.ts"]).toContain("/classes/:id/enroll");
+    const preview = await buildLivePreviewHtml({
+      files: job?.aiFiles ?? [], spec: classSpec, template: "web", slug: "class-capacity-e2e",
+    });
+    expect(preview).toMatchObject({ ok: true });
+    expect(preview.html).toBeTruthy();
+    if (preview.ok && preview.html) {
+      const decoded = preview.html.replace(/\\u([a-f0-9]{4})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+      expect(decoded.includes("پیش‌نمایش ظاهری است")).toBe(true);
+      expect(preview.html).not.toContain("INSERT INTO registrations");
+    }
+    const moduleUrl = "data:text/javascript;base64," +
+      Buffer.from(stripTypeScriptTypes(files["server/enrollment.ts"]!, { mode: "strip" })).toString("base64");
+    const { createEnrollment } = await import(/* @vite-ignore */ moduleUrl);
+    const sampleDb = new PGlite();
+    try {
+      await sampleDb.exec(files["db/schema.sql"]!);
+      const claim = files["server/app.ts"]!.match(/sql<\{ id: string \}\[\]>\`(WITH seat AS[\s\S]*?)\`/)?.[1];
+      expect(claim).toBeDefined();
+      const names = [...claim!.matchAll(/\$\{(\w+)\}/g)].map((match) => match[1]);
+      expect(names).toEqual(["id", "name", "contact"]);
+      let parameter = 0;
+      const statement = claim!.replace(/\$\{\w+\}/g, () => "$" + ++parameter);
+      const enroll = createEnrollment(async (id: number, name: string, contact: string) =>
+        (await sampleDb.query(statement, [id, name, contact])).rows);
+      const results = await Promise.all([
+        enroll(1, "کاربر آزمایشی یک", "09000000001"),
+        enroll(1, "کاربر آزمایشی دو", "09000000002"),
+      ]);
+      expect(results.map((result: { status: number }) => result.status).sort()).toEqual([201, 409]);
+      expect(results).toContainEqual({ status: 409, body: { code: "CLASS_FULL" } });
+      expect((await sampleDb.query("SELECT enrolled FROM classes WHERE id = 1")).rows).toEqual([{ enrolled: 1 }]);
+      expect((await sampleDb.query("SELECT count(*)::int AS count FROM registrations")).rows).toEqual([{ count: 1 }]);
+      expect(await enroll(1, "", "09000000003")).toMatchObject({ status: 400 });
+      const [winner] = (await sampleDb.query<{ contact: string }>("SELECT contact FROM registrations")).rows;
+      await sampleDb.exec("UPDATE classes SET capacity = 2 WHERE id = 1");
+      expect(await enroll(1, "تلاش تکراری", winner!.contact)).toMatchObject({ status: 409, body: { code: "ALREADY_ENROLLED" } });
+      // The uniqueness rejection must roll back the seat claim in the same SQL statement.
+      expect((await sampleDb.query("SELECT enrolled FROM classes WHERE id = 1")).rows).toEqual([{ enrolled: 1 }]);
+      expect(await enroll(1, "ثبت‌نام بعدی", "09000000003")).toMatchObject({ status: 201 });
+    } finally {
+      await sampleDb.close();
+    }
   });
 
   it.each(["frontend", "backend"] as const)("replays successful checkpoints and runs only failed %s on Resume after an ambiguous timeout", async (failedStep) => {
