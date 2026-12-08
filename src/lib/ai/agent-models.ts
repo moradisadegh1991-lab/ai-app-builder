@@ -4,6 +4,7 @@ import {
   selectAdaptiveArvanModel,
   type ModelWorkload,
 } from "./adaptive-routing";
+import { resolveQualityProfileModel, type BuildQualityProfileId } from "./build-advisor";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -99,6 +100,7 @@ export function resolveRoleModelOverride(
     arvanEnabled: boolean;
     economy: boolean;
     runRoleModels?: Partial<Record<AgentRole, string>>;
+    qualityProfile?: BuildQualityProfileId;
     workload?: ModelWorkload;
   },
 ): string | undefined {
@@ -116,8 +118,19 @@ export function resolveRoleModelOverride(
     const adaptive = isAdaptiveModelRoutingEnabled();
     const configured =
       process.env[`ARVAN_AGENT_${role.toUpperCase()}_${suffix}`] ??
-      (adaptive ? process.env[`ARVAN_AGENT_${role.toUpperCase()}_MODEL`] : undefined);
+      (adaptive || opts.qualityProfile ? process.env[`ARVAN_AGENT_${role.toUpperCase()}_MODEL`] : undefined);
     if (configured !== undefined) return configured;
+    if (opts.qualityProfile) {
+      const allowGptFlagship = /^(1|true)$/i.test(process.env.AI_ADVISOR_ALLOW_GPT_FLAGSHIP?.trim() ?? "");
+      const model = resolveQualityProfileModel(opts.qualityProfile, role, opts.workload?.step, { allowGptFlagship });
+      console.info("Build quality profile model selected", {
+        step: opts.workload?.step ?? role,
+        role,
+        qualityProfile: opts.qualityProfile,
+        model,
+      });
+      return model;
+    }
     if (opts.workload?.role === role && adaptive) {
       const verifiedModelIds = parseAdaptiveModelAllowlist();
       const choice = selectAdaptiveArvanModel(opts.workload, { verifiedModelIds });

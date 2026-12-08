@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AI_PROVIDERS } from "@/lib/ai";
+import { buildQualityProfileSchema } from "@/lib/agents/contracts";
 import { readJson } from "@/lib/http";
 import { approveSpec } from "@/lib/pipeline";
 import { enqueueWorkflow } from "@/lib/workflows/queue";
@@ -11,6 +12,7 @@ export const maxDuration = 300;
 const generateSchema = z.object({
   feedback: z.string().trim().max(3000).optional(),
   provider: z.enum(AI_PROVIDERS).optional(),
+  qualityProfile: buildQualityProfileSchema.optional(),
 });
 
 const approveSchema = z.object({ spec: appSpecSchema.optional() });
@@ -25,6 +27,7 @@ export async function POST(request: Request, ctx: ProjectRouteContext) {
         kind: "spec",
         provider: body.provider ?? (project.aiProvider as "openai" | "anthropic" | "gemini"),
         feedback: body.feedback || undefined,
+        ...(body.qualityProfile ? { qualityProfile: body.qualityProfile } : {}),
       });
     },
     { mutation: true, status: 202 },

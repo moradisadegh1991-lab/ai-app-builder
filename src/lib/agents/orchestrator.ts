@@ -299,6 +299,7 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
         maxOutputTokens,
         images,
         signal: ctx.signal,
+        qualityProfile: input.qualityProfile,
         runOverrides,
         workload: {
           step: key,

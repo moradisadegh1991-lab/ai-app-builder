@@ -5,7 +5,13 @@ import { db, schema } from "../db";
 import { HttpError } from "../http";
 import { enforce } from "../rate-limit";
 import { queryRows } from "./sql";
-import { parseRunOverrides, type AgentTaskInput, type RunOverrides } from "../agents/contracts";
+import {
+  buildQualityProfileSchema,
+  parseRunOverrides,
+  type AgentTaskInput,
+  type RunOverrides,
+} from "../agents/contracts";
+import type { BuildQualityProfileId } from "../ai/build-advisor";
 import type { AiProviderId } from "../ai/types";
 import { WorkflowYield } from "./yield";
 
@@ -49,13 +55,17 @@ export async function enqueueWorkflow(user: schema.User, project: schema.Project
     throw new HttpError(400, "کد قبلی پیدا نشد.");
   const isDev = isDeveloperEmail(user.email);
   let normalizedInput: AgentTaskInput = input;
+  if (input.qualityProfile !== undefined) {
+    const parsedProfile = buildQualityProfileSchema.parse(input.qualityProfile);
+    normalizedInput = { ...normalizedInput, qualityProfile: parsedProfile };
+  }
   if (input.runOverrides !== undefined) {
     if (!isDev) {
       throw new HttpError(403, "تنظیمات اختصاصی مدل و سقف هزینهٔ اجرا فقط برای حساب توسعه‌دهنده مجاز است.");
     }
     const parsedOverrides = parseRunOverrides(input.runOverrides);
     normalizedInput = {
-      ...input,
+      ...normalizedInput,
       ...(parsedOverrides ? { runOverrides: parsedOverrides } : {}),
     };
   }
@@ -89,11 +99,12 @@ export async function enqueueWorkflow(user: schema.User, project: schema.Project
 export async function enqueueFreshCodeRun(
   user: schema.User,
   project: schema.Project,
-  options: { provider?: AiProviderId; runOverrides?: RunOverrides } = {},
+  options: { provider?: AiProviderId; qualityProfile?: BuildQualityProfileId; runOverrides?: RunOverrides } = {},
 ) {
   return enqueueWorkflow(user, project, {
     kind: "code",
     provider: options.provider ?? (project.aiProvider as AiProviderId),
+    ...(options.qualityProfile ? { qualityProfile: options.qualityProfile } : {}),
     ...(options.runOverrides ? { runOverrides: options.runOverrides } : {}),
   });
 }

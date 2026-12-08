@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BUILD_QUALITY_PROFILES, type BuildQualityProfileId } from "../ai/build-advisor";
 import type { AiProviderId } from "../ai/types";
 import type { PreviewEditTarget } from "../edit-target";
 import type { GeneratedFile } from "../templates/types";
@@ -215,6 +216,8 @@ export interface Verification {
   log: string;
   screenshots: { name: string; mime: string; data: string }[];
 }
+export const buildQualityProfileSchema = z.enum(BUILD_QUALITY_PROFILES);
+
 export interface AgentTaskInput {
   kind: "spec" | "code" | "edit" | "fix";
   provider: AiProviderId;
@@ -222,6 +225,8 @@ export interface AgentTaskInput {
   instruction?: string;
   editTarget?: PreviewEditTarget;
   auto?: boolean;
+  /** User-chosen budget/quality profile resolved authoritatively on the server. */
+  qualityProfile?: BuildQualityProfileId;
   /** Optional overrides scoped exclusively to this single workflow run. */
   runOverrides?: RunOverrides;
 }

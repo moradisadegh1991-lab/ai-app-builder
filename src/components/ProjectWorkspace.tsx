@@ -456,11 +456,36 @@ export function ProjectWorkspace({
             onResume={handleResumeWorkflow}
           />
 
-          {estimate && <CostEstimate key={`${estimate.kind}-${provider}`} kind={estimate.kind} textLength={project.idea.length} screens={project.spec?.screens.length ?? 1} needsBackend={project.spec?.needsBackend ?? project.needsCloud ?? false} attachments={project.attachments.length} provider={activeProvider?.label ?? provider} model={activeProvider?.model} disabled={disabled} onCancel={() => setEstimate(null)} onConfirm={() => {
-            const selected = estimate;
-            setEstimate(null);
-            void run(selected.kind, `${base}/${selected.kind === "spec" ? "spec" : "generate"}`, "POST", selected.kind === "spec" ? { feedback: selected.feedback, provider } : { provider });
-          }} />}
+          {estimate && (
+            <CostEstimate
+              key={`${estimate.kind}-${provider}`}
+              kind={estimate.kind}
+              base={base}
+              idea={project.idea}
+              spec={project.spec}
+              textLength={project.idea.length}
+              screens={project.spec?.screens.length ?? 1}
+              needsBackend={project.spec?.needsBackend ?? project.needsCloud ?? false}
+              attachments={project.attachments.length}
+              template={project.template}
+              provider={activeProvider?.label ?? provider}
+              model={activeProvider?.model}
+              disabled={disabled}
+              onCancel={() => setEstimate(null)}
+              onConfirm={(qualityProfile) => {
+                const selected = estimate;
+                setEstimate(null);
+                void run(
+                  selected.kind,
+                  `${base}/${selected.kind === "spec" ? "spec" : "generate"}`,
+                  "POST",
+                  selected.kind === "spec"
+                    ? { feedback: selected.feedback, provider, qualityProfile }
+                    : { provider, qualityProfile },
+                );
+              }}
+            />
+          )}
 
           <div hidden={activeSection !== "overview"}>
             <OverviewSection project={project} sections={sections} next={next} onNavigate={go} />
@@ -485,7 +510,12 @@ export function ProjectWorkspace({
                 base={base}
                 disabled={disabled}
                 providerLabel={activeProvider?.label ?? provider}
-                onGenerate={() => void run("code", `${base}/generate`, "POST", { provider })}
+                onGenerate={(qualityProfile) =>
+                  void run("code", `${base}/generate`, "POST", {
+                    provider,
+                    ...(qualityProfile ? { qualityProfile } : {}),
+                  })
+                }
                 onEdit={(instruction, target) =>
                   run("edit", `${base}/edit`, "POST", {
                     instruction,

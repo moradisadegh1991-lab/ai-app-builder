@@ -17,6 +17,7 @@ import {
   selectAdaptiveArvanFallback,
   type ModelWorkload,
 } from "./adaptive-routing";
+import type { BuildQualityProfileId } from "./build-advisor";
 import { arvanDefaultModel, arvanFallbackModel, arvanReferenceRate, arvanResponseMatchesRequestedModel } from "./arvan-reference";
 import { AI_PROVIDERS, AI_PROVIDER_LABELS, type AiProviderId, type CompletionImage } from "./types";
 import { reserveUsage, settleUsage, tokenReservation, releaseUsage } from "../workflows/budgets";
@@ -181,6 +182,8 @@ export interface StructuredCallOptions<T> {
   role?: AgentRole;
   workload?: ModelWorkload;
   signal?: AbortSignal;
+  /** Optional user-selected budget/quality profile resolved authoritatively on the server. */
+  qualityProfile?: BuildQualityProfileId;
   /** Optional overrides scoped strictly to this single workflow run. */
   runOverrides?: RunOverrides;
 }
@@ -252,6 +255,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
       arvanEnabled: useArvan,
       economy,
       runRoleModels: runOverrides?.roleModels,
+      qualityProfile: options.qualityProfile,
       workload: options.workload,
     });
     if (useArvan && !model)
