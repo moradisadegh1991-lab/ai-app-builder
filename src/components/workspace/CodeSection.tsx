@@ -68,12 +68,13 @@ function isEditableSourcePath(path: string): boolean {
 
 function friendlyCheckLabel(name: string): string {
   const map: Record<string, string> = {
-    typecheck: "ساختار TypeScript و JSX",
+    typecheck: "ساختار و تایپ TypeScript",
     "entry-exports": "فایل‌های ورودی اصلی",
-    "relative-imports": "ایمپورت‌های داخلی فایل‌ها",
+    "relative-imports": "ایمپورت‌ها و خروجی‌های داخلی",
     "source-contract": "پکیج‌ها و استاندارد قالب",
     "security-scan": "بررسی امنیتی کد",
-    "api-alignment": "هماهنگی API فرانت‌اند و سرور",
+    "api-alignment": "هماهنگی API و دیتابیس",
+    "bundle-check": "بسته‌بندی زنده (esbuild + Tailwind)",
     render: "آماده‌سازی فایل‌ها",
   };
   return map[name] ?? name;
@@ -620,12 +621,21 @@ export function CodeSection({
             />
           )}
 
-          {/* Interactive Prototype Preview with Click-to-Edit */}
+          {/* Interactive Prototype Preview with Click-to-Edit & 1-Click Runtime Error Auto-Fix */}
           <InteractiveProductPreview
             project={project}
             onContinue={onContinue}
             selectedTarget={selectedTarget}
             editDisabled={disabled || !onEdit}
+            onAutoFixRuntimeError={
+              onEdit
+                ? (detail) =>
+                    onEdit(
+                      `خطای زمان اجرای زیر در پیش‌نمایش زنده رخ داده است. علت اصلی را پیدا و با حداقل تغییر جراحی برطرف کن تا برنامه بدون خطا اجرا شود:\n${detail}`,
+                      null,
+                    )
+                : undefined
+            }
             onSelectTarget={
               onEdit
                 ? (target) => {

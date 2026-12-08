@@ -5,15 +5,36 @@ import type { AppSpec } from "../spec";
 import { LIBRARY_DESCRIPTIONS } from "../templates/libraries";
 import type { GeneratedFile } from "../templates/types";
 
+/** Unwraps accidental markdown code fences if a model wrapped a file's source inside a JSON string. */
+function stripAccidentalFileFence(content: string): string {
+  const trimmed = content.trim();
+  const open = trimmed.match(/^```(?:tsx?|jsx?|typescript|javascript|css|sql|json|html|svg)?\s*\r?\n/i);
+  if (!open) return content;
+  const closeIdx = trimmed.lastIndexOf("\n```");
+  if (closeIdx <= open[0].length) return content;
+  const trailing = trimmed.slice(closeIdx + 4).trim();
+  if (trailing.length > 0) return content;
+  return trimmed.slice(open[0].length, closeIdx);
+}
+
 const generatedFileSchema = z.preprocess((raw) => {
   if (!raw || typeof raw !== "object") return raw;
   const obj = raw as Record<string, unknown>;
-  const content = typeof obj.content === "string" ? obj.content : typeof obj.code === "string" ? obj.code : undefined;
-  const path = typeof obj.path === "string" ? obj.path.trim().slice(0, 200) : obj.path;
+  const rawContent =
+    typeof obj.content === "string"
+      ? obj.content
+      : typeof obj.code === "string"
+        ? obj.code
+        : typeof obj.source === "string"
+          ? obj.source
+          : undefined;
+  const rawPath = obj.path ?? obj.filePath ?? obj.file_path ?? obj.filename ?? obj.name;
+  const path = typeof rawPath === "string" ? rawPath.trim().slice(0, 200) : rawPath;
+  const content = typeof rawContent === "string" ? stripAccidentalFileFence(rawContent) : rawContent;
   return { path, content };
 }, z.object({ path: z.string().min(1).max(200), content: z.string() }));
 
-export const codeOutputSchema = z.object({
+const normalizedCodeEnvelopeSchema = z.object({
   files: z.array(generatedFileSchema).min(1).max(60),
   libraries: z
     .preprocess(
@@ -31,6 +52,29 @@ export const codeOutputSchema = z.object({
     .preprocess((v) => (typeof v === "string" ? v.trim().slice(0, 2000) : ""), z.string().max(2000))
     .default(""),
 });
+
+export const codeOutputSchema = z.preprocess((raw) => {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  let obj = raw as Record<string, unknown>;
+  // Unwrap accidental envelope keys like { result: { files: ... } } or { output: { files: ... } }
+  if (!("files" in obj)) {
+    for (const key of ["result", "output", "response", "data"]) {
+      const nested = obj[key];
+      if (nested && typeof nested === "object" && !Array.isArray(nested) && "files" in (nested as Record<string, unknown>)) {
+        obj = nested as Record<string, unknown>;
+        break;
+      }
+    }
+  }
+  // Normalize object-map `files: { "src/App.tsx": "..." }` into standard array `[{ path, content }]`
+  if (obj.files && typeof obj.files === "object" && !Array.isArray(obj.files)) {
+    const entries = Object.entries(obj.files as Record<string, unknown>)
+      .filter(([, value]) => typeof value === "string")
+      .map(([filePath, content]) => ({ path: filePath, content: content as string }));
+    return { ...obj, files: entries };
+  }
+  return obj;
+}, normalizedCodeEnvelopeSchema);
 export type CodeOutput = z.infer<typeof codeOutputSchema>;
 
 // ---------------------------------------------------------------- spec

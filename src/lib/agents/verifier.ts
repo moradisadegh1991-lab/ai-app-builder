@@ -2,11 +2,13 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import type tsTypes from "typescript";
 import type { AppTemplate } from "../db/schema";
+import { buildLivePreviewHtml } from "../preview/bundle";
 import type { AppSpec } from "../spec";
 import { renderProject, type RenderResult } from "../templates";
 import { ALLOWED_LIBRARIES } from "../templates/libraries";
 import type { GeneratedFile } from "../templates/types";
 import type { Verification } from "./contracts";
+import { runVirtualSemanticTypecheck } from "./typecheck";
 
 let cachedTs: typeof tsTypes | null | undefined;
 
@@ -72,11 +74,393 @@ const IMPORT_FROM_RE =
 
 export interface VerificationIssue {
   severity: "blocking" | "warning";
-  category: "syntax" | "imports" | "packages" | "entry" | "backend" | "template" | "security";
+  category: "syntax" | "imports" | "packages" | "entry" | "backend" | "template" | "security" | "bundle";
   file: string;
   line?: number;
   message: string;
   fix: string;
+}
+
+const FA_HELPER_ALIASES: Record<string, string> = {
+  formatPrice: "formatToman",
+  formatCurrency: "formatToman",
+  formatMoney: "formatToman",
+  formatRial: "formatToman",
+  formatIRR: "formatToman",
+  formatDate: "formatJalali",
+  formatPersianDate: "formatJalali",
+  formatShamsi: "formatJalali",
+  toJalali: "formatJalali",
+  toJalaliDate: "formatJalali",
+  toPersianDigits: "toFaDigits",
+  persianDigits: "toFaDigits",
+  toPersianNumber: "toFaDigits",
+  faDigits: "toFaDigits",
+  toEnglishDigits: "toEnDigits",
+  englishDigits: "toEnDigits",
+  enDigits: "toEnDigits",
+  formatNum: "formatNumber",
+  formatPersianNumber: "formatNumber",
+};
+
+const STORAGE_HELPER_ALIASES: Record<string, string> = {
+  getJSON: "loadJSON",
+  loadData: "loadJSON",
+  readJSON: "loadJSON",
+  readStorage: "loadJSON",
+  getItem: "loadJSON",
+  setJSON: "saveJSON",
+  saveData: "saveJSON",
+  writeJSON: "saveJSON",
+  writeStorage: "saveJSON",
+  setItem: "saveJSON",
+};
+
+const REACT_AUTO_HOOKS = new Set([
+  "useState",
+  "useEffect",
+  "useMemo",
+  "useCallback",
+  "useRef",
+  "useReducer",
+  "useContext",
+  "useLayoutEffect",
+  "useId",
+]);
+
+const TRUNCATION_MARKER_RE =
+  /\/\/\s*\.\.\.\s*(?:rest of|existing|remaining|unchanged|other|more|previous|code omitted)|\/\*\s*\.\.\.\s*(?:rest of|existing|remaining|unchanged|code omitted)/i;
+
+const KNOWN_TEMPLATE_CODE_PATHS = [
+  "src/lib/fa.ts",
+  "src/lib/storage.ts",
+  "src/lib/api.ts",
+  "src/theme.ts",
+  "src/index.css",
+  "server/base.ts",
+  "server/db.ts",
+];
+
+function stripOuterCodeFence(content: string): { content: string; stripped: boolean } {
+  const trimmed = content.trim();
+  const open = trimmed.match(/^```(?:tsx?|jsx?|typescript|javascript|css|sql|json|html|svg)?\s*\r?\n/i);
+  if (!open) return { content, stripped: false };
+  const closeIdx = trimmed.lastIndexOf("\n```");
+  if (closeIdx <= open[0].length) return { content, stripped: false };
+  if (trimmed.slice(closeIdx + 4).trim().length > 0) return { content, stripped: false };
+  return { content: trimmed.slice(open[0].length, closeIdx), stripped: true };
+}
+
+export interface FileExportInfo {
+  hasDefault: boolean;
+  named: Set<string>;
+  reExportAllFrom: string[];
+}
+
+function createTsSourceFile(filePath: string, content: string): tsTypes.SourceFile | null {
+  const ts = loadTypeScript();
+  if (!ts) return null;
+  const scriptKind = filePath.endsWith(".tsx")
+    ? ts.ScriptKind.TSX
+    : filePath.endsWith(".jsx")
+      ? ts.ScriptKind.JSX
+      : filePath.endsWith(".js")
+        ? ts.ScriptKind.JS
+        : ts.ScriptKind.TS;
+  return ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true, scriptKind);
+}
+
+/**
+ * Extracts default and named exports (values, functions, classes, interfaces, type aliases, enums)
+ * from a TypeScript/JavaScript source file using the TypeScript AST.
+ */
+export function extractFileExports(filePath: string, content: string): FileExportInfo {
+  const info: FileExportInfo = { hasDefault: false, named: new Set<string>(), reExportAllFrom: [] };
+  const ts = loadTypeScript();
+  const sf = createTsSourceFile(filePath, content);
+  if (!ts || !sf) {
+    if (/\bexport\s+default\b/.test(content)) info.hasDefault = true;
+    for (const m of content.matchAll(
+      /\bexport\s+(?:async\s+)?(?:const|let|var|function|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/g,
+    )) {
+      if (m[1]) info.named.add(m[1]);
+    }
+    return info;
+  }
+
+  for (const stmt of sf.statements) {
+    if (ts.isExportAssignment(stmt) && !stmt.isExportEquals) {
+      info.hasDefault = true;
+      continue;
+    }
+    if (ts.isExportDeclaration(stmt)) {
+      if (!stmt.exportClause && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
+        info.reExportAllFrom.push(stmt.moduleSpecifier.text);
+      } else if (stmt.exportClause && ts.isNamedExports(stmt.exportClause)) {
+        for (const el of stmt.exportClause.elements) {
+          const exported = el.name.text;
+          if (exported === "default") info.hasDefault = true;
+          else info.named.add(exported);
+        }
+      } else if (stmt.exportClause && ts.isNamespaceExport(stmt.exportClause)) {
+        info.named.add(stmt.exportClause.name.text);
+      }
+      continue;
+    }
+    if (!ts.canHaveModifiers(stmt)) continue;
+    const mods = ts.getModifiers(stmt);
+    if (!mods?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
+    const isDefault = mods.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword);
+    if (isDefault) {
+      info.hasDefault = true;
+      continue;
+    }
+    if (ts.isVariableStatement(stmt)) {
+      for (const decl of stmt.declarationList.declarations) {
+        if (ts.isIdentifier(decl.name)) info.named.add(decl.name.text);
+        else if (ts.isObjectBindingPattern(decl.name) || ts.isArrayBindingPattern(decl.name)) {
+          for (const el of decl.name.elements) {
+            if (ts.isBindingElement(el) && ts.isIdentifier(el.name)) info.named.add(el.name.text);
+          }
+        }
+      }
+    } else if (
+      (ts.isFunctionDeclaration(stmt) ||
+        ts.isClassDeclaration(stmt) ||
+        ts.isInterfaceDeclaration(stmt) ||
+        ts.isTypeAliasDeclaration(stmt) ||
+        ts.isEnumDeclaration(stmt)) &&
+      stmt.name
+    ) {
+      info.named.add(stmt.name.text);
+    }
+  }
+  return info;
+}
+
+/**
+ * Builds a compact symbol manifest `{ [filePath]: string[] }` of exported symbols across
+ * template/foundation/existing files so LLM prompts never hallucinate local import names.
+ */
+export function buildProjectSymbolManifest(files: GeneratedFile[]): Record<string, string[]> {
+  const manifest: Record<string, string[]> = {};
+  for (const file of files) {
+    if (!CODE_FILE_RE.test(file.path)) continue;
+    if (file.path === "vite.config.ts" || file.path === "src/main.tsx" || file.path === "src/vite-env.d.ts") continue;
+    const exp = extractFileExports(file.path, file.content);
+    const list: string[] = [];
+    if (exp.hasDefault) list.push("default");
+    for (const name of [...exp.named].sort()) {
+      list.push(name);
+    }
+    if (list.length > 0) {
+      manifest[file.path] = list.slice(0, 30);
+    }
+  }
+  return manifest;
+}
+
+/**
+ * Extracts ±5 lines of numbered source context around every blocking error so the
+ * surgical debugger sees the exact broken lines immediately.
+ */
+export function extractErrorSnippets(
+  files: GeneratedFile[],
+  issues: VerificationIssue[],
+  maxSnippets = 8,
+): { file: string; line: number; message: string; snippet: string }[] {
+  const byPath = new Map(files.map((f) => [f.path, f.content]));
+  const snippets: { file: string; line: number; message: string; snippet: string }[] = [];
+  const seen = new Set<string>();
+
+  for (const issue of issues) {
+    if (issue.severity !== "blocking") continue;
+    const content = byPath.get(issue.file);
+    if (!content) continue;
+    const line = Math.max(1, issue.line ?? 1);
+    const key = `${issue.file}:${line}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const lines = content.split("\n");
+    const start = Math.max(0, line - 6);
+    const end = Math.min(lines.length, line + 5);
+    const snippet = lines
+      .slice(start, end)
+      .map((text, idx) => {
+        const num = start + idx + 1;
+        const marker = num === line ? ">" : " ";
+        return `${marker} ${String(num).padStart(4, " ")} | ${text}`;
+      })
+      .join("\n");
+    snippets.push({ file: issue.file, line, message: issue.message, snippet });
+    if (snippets.length >= maxSnippets) break;
+  }
+
+  return snippets;
+}
+
+/** Finds missing React hooks called directly without an import or local declaration. */
+function findMissingReactHooks(filePath: string, content: string): string[] {
+  const ts = loadTypeScript();
+  const sf = createTsSourceFile(filePath, content);
+  if (!ts || !sf) return [];
+
+  const declared = new Set<string>();
+  const usedHooks = new Set<string>();
+
+  for (const stmt of sf.statements) {
+    if (ts.isImportDeclaration(stmt) && stmt.importClause) {
+      if (stmt.importClause.name) declared.add(stmt.importClause.name.text);
+      const nb = stmt.importClause.namedBindings;
+      if (nb && ts.isNamespaceImport(nb)) declared.add(nb.name.text);
+      if (nb && ts.isNamedImports(nb)) {
+        for (const el of nb.elements) declared.add(el.name.text);
+      }
+    } else if (ts.isFunctionDeclaration(stmt) && stmt.name) {
+      declared.add(stmt.name.text);
+    } else if (ts.isVariableStatement(stmt)) {
+      for (const decl of stmt.declarationList.declarations) {
+        if (ts.isIdentifier(decl.name)) declared.add(decl.name.text);
+      }
+    }
+  }
+
+  const visit = (node: tsTypes.Node) => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      const name = node.expression.text;
+      if (REACT_AUTO_HOOKS.has(name) && !declared.has(name)) {
+        usedHooks.add(name);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+
+  return [...usedHooks].sort();
+}
+
+function injectReactHookImports(content: string, hooks: string[]): string {
+  if (hooks.length === 0) return content;
+  const hookList = hooks.join(", ");
+
+  // Merge into existing non-type `import { ... } from "react"`
+  const namedReactRe = /^import\s+(?!type\b)(?:([A-Za-z_$][\w$]*)\s*,\s*)?\{([^}]*)\}\s*from\s*(["'])react\3\s*;?/m;
+  if (namedReactRe.test(content)) {
+    return content.replace(namedReactRe, (_full, defName: string | undefined, inner: string, quote: string) => {
+      const trimmedInner = inner.trim().replace(/,\s*$/, "");
+      const merged = trimmedInner ? `${trimmedInner}, ${hookList}` : hookList;
+      return `import ${defName ? `${defName}, ` : ""}{ ${merged} } from ${quote}react${quote};`;
+    });
+  }
+
+  // Merge into existing `import React from "react"`
+  const defaultReactRe = /^import\s+(?!type\b)([A-Za-z_$][\w$]*)\s+from\s*(["'])react\2\s*;?/m;
+  if (defaultReactRe.test(content)) {
+    return content.replace(
+      defaultReactRe,
+      (_full, defName: string, quote: string) => `import ${defName}, { ${hookList} } from ${quote}react${quote};`,
+    );
+  }
+
+  return `import { ${hookList} } from "react";\n${content}`;
+}
+
+function healTemplateHelperImports(
+  filePath: string,
+  content: string,
+  autoFixes: string[],
+): string {
+  const re = /import\s+(?!type\b)\{([^}]+)\}\s+from\s+(["'])(\.\.?\/[^"']+)\2/g;
+  return content.replace(re, (full, rawSpecifiers: string, quote: string, specPath: string) => {
+    const clean = specPath.split(/[?#]/)[0] ?? specPath;
+    const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(filePath), clean)).replace(/\.(tsx?|jsx?)$/, "");
+    const aliasMap =
+      resolved === "src/lib/fa"
+        ? FA_HELPER_ALIASES
+        : resolved === "src/lib/storage"
+          ? STORAGE_HELPER_ALIASES
+          : null;
+    if (!aliasMap) return full;
+
+    let changed = false;
+    const nextSpecifiers = rawSpecifiers
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .map((part) => {
+        if (part.startsWith("type ")) return part;
+        const [imported, alias] = part.split(/\s+as\s+/).map((s) => s.trim());
+        if (!imported) return part;
+        const canonical = aliasMap[imported];
+        if (!canonical) return part;
+        changed = true;
+        const localName = alias || imported;
+        autoFixes.push(`ایمپورت ${imported} از ${specPath} در ${filePath} به ${canonical} اصلاح شد.`);
+        return canonical === localName ? canonical : `${canonical} as ${localName}`;
+      })
+      .join(", ");
+
+    return changed ? `import { ${nextSpecifiers} } from ${quote}${specPath}${quote}` : full;
+  });
+}
+
+function resolveRelativeTargetPath(fromFile: string, specifier: string, fileSet: Set<string>): string | null {
+  const clean = specifier.split(/[?#]/)[0] ?? specifier;
+  const base = path.posix.normalize(path.posix.join(path.posix.dirname(fromFile), clean));
+  const candidates = [
+    base,
+    `${base}.ts`,
+    `${base}.tsx`,
+    `${base}.js`,
+    `${base}.jsx`,
+    `${base}.json`,
+    `${base}.css`,
+    `${base}.svg`,
+    `${base}/index.ts`,
+    `${base}/index.tsx`,
+    `${base}/index.js`,
+    `${base}/index.jsx`,
+  ];
+  if (base.endsWith(".js")) {
+    const stem = base.slice(0, -3);
+    candidates.push(`${stem}.ts`, `${stem}.tsx`);
+  }
+  for (const candidate of candidates) {
+    if (fileSet.has(candidate)) return candidate;
+  }
+  return null;
+}
+
+function resolveCaseInsensitiveRelativePath(
+  fromFile: string,
+  specifier: string,
+  allPaths: Set<string>,
+): string | null {
+  if (resolveRelativeTargetPath(fromFile, specifier, allPaths)) return null;
+  const lowerMap = new Map<string, string>();
+  for (const p of allPaths) lowerMap.set(p.toLowerCase(), p);
+  const clean = specifier.split(/[?#]/)[0] ?? specifier;
+  const base = path.posix.normalize(path.posix.join(path.posix.dirname(fromFile), clean)).toLowerCase();
+  const candidates = [
+    base,
+    `${base}.ts`,
+    `${base}.tsx`,
+    `${base}.js`,
+    `${base}.jsx`,
+    `${base}.json`,
+    `${base}.css`,
+    `${base}/index.ts`,
+    `${base}/index.tsx`,
+  ];
+  for (const c of candidates) {
+    const match = lowerMap.get(c);
+    if (match) {
+      const stripped = match.replace(/\/index\.(tsx?|jsx?)$/, "").replace(/\.(tsx?|jsx?)$/, "");
+      return relativeImportPath(fromFile, stripped);
+    }
+  }
+  return null;
 }
 
 export interface AutoHealResult {
@@ -222,7 +606,7 @@ export function autoHealGeneratedCode(input: {
   const allowedLibs = ALLOWED_LIBRARIES[template];
   const libSet = new Set(input.libraries.filter((name) => Object.hasOwn(allowedLibs, name)));
 
-  // 1. Normalize paths and rescue misplaced entry files
+  // 1. Normalize paths, strip accidental markdown fences, and rescue misplaced entry files
   const byPath = new Map<string, GeneratedFile>();
   for (const rawFile of input.aiFiles) {
     let filePath = normalizeSlash(rawFile.path);
@@ -238,7 +622,11 @@ export function autoHealGeneratedCode(input: {
       autoFixes.push("فایل App.tsx به مسیر استاندارد src/App.tsx منتقل شد.");
     }
     if (lockedPaths.has(filePath)) continue;
-    byPath.set(filePath, { path: filePath, content: rawFile.content });
+    const unfenced = stripOuterCodeFence(rawFile.content);
+    if (unfenced.stripped) {
+      autoFixes.push(`بلاک اضافی Markdown در ابتدای فایل ${filePath} پاک‌سازی شد.`);
+    }
+    byPath.set(filePath, { path: filePath, content: unfenced.content });
   }
 
   // If Expo model wrote src/App.tsx without root App.tsx, add a clean root re-export
@@ -250,7 +638,9 @@ export function autoHealGeneratedCode(input: {
     autoFixes.push("فایل ورودی App.tsx برای اتصال به src/App.tsx ساخته شد.");
   }
 
-  // 2. Transform code files deterministically
+  const knownPaths = new Set<string>([...byPath.keys(), ...KNOWN_TEMPLATE_CODE_PATHS]);
+
+  // 2. Transform code files deterministically (pass 1: syntax-safe import & API normalizations)
   for (const [filePath, file] of byPath.entries()) {
     let content = file.content;
 
@@ -266,12 +656,44 @@ export function autoHealGeneratedCode(input: {
         autoFixes.push(`ایمپورت‌های @/ در ${filePath} به مسیر نسبی استاندارد تبدیل شدند.`);
       }
 
+      // 2a-1. Rewrite bare repo-root "src/..." imports inside src/ files to exact relative paths
+      const bareSrcRe = /((?:from|import)\s*\(?\s*)(["'])src\/([^"']+)\2/g;
+      if (bareSrcRe.test(content)) {
+        content = content.replace(bareSrcRe, (_full, prefix: string, quote: string, subPath: string) => {
+          const rel = relativeImportPath(filePath, `src/${subPath}`);
+          return `${prefix}${quote}${rel}${quote}`;
+        });
+        autoFixes.push(`ایمپورت‌های مطلق src/ در ${filePath} به مسیر نسبی تبدیل شدند.`);
+      }
+
       // 2a-2. Strip explicit .ts / .tsx extensions on relative imports (fails tsc --noEmit without allowImportingTsExtensions)
       const tsExtImportRe = /((?:from|import)\s*\(?\s*)(["'])(\.\.?\/[^"']+?)\.tsx?\2/g;
       if (tsExtImportRe.test(content)) {
         content = content.replace(tsExtImportRe, "$1$2$3$2");
         autoFixes.push(`پسوند اضافی .ts/.tsx در ایمپورت‌های نسبی ${filePath} پاک‌سازی شد.`);
       }
+
+      // 2a-2b. Strip phantom side-effect CSS imports (e.g. `import "./App.css"`) when that CSS file does not exist
+      if (template !== "expo") {
+        const phantomCssRe = /^import\s+(["'])(\.\.?\/[^"']+\.css)\1\s*;?\s*\r?\n?/gm;
+        content = content.replace(phantomCssRe, (full, _quote: string, cssSpec: string) => {
+          if (resolveRelativeTargetPath(filePath, cssSpec, knownPaths)) return full;
+          autoFixes.push(`ایمپورت CSS ناموجود «${cssSpec}» از ${filePath} حذف شد (Tailwind از src/index.css فعال است).`);
+          return "";
+        });
+      }
+
+      // 2a-2c. Heal case-mismatch relative imports (e.g. ./components/layout -> ./components/Layout)
+      const relSpecRe = /((?:from|import)\s*\(?\s*)(["'])(\.\.?\/[^"']+)\2/g;
+      content = content.replace(relSpecRe, (full, prefix: string, quote: string, specPath: string) => {
+        const fixedCase = resolveCaseInsensitiveRelativePath(filePath, specPath, knownPaths);
+        if (!fixedCase || fixedCase === specPath) return full;
+        autoFixes.push(`تطابق حروف بزرگ/کوچک مسیر «${specPath}» در ${filePath} به «${fixedCase}» اصلاح شد.`);
+        return `${prefix}${quote}${fixedCase}${quote}`;
+      });
+
+      // 2a-2d. Heal common misnamed template helper imports (src/lib/fa.ts & src/lib/storage.ts)
+      content = healTemplateHelperImports(filePath, content, autoFixes);
 
       // 2a-3. Inject missing `import React from "react"` when code references `React.<Member>` (e.g. React.FormEvent / React.FC)
       if (
@@ -282,6 +704,15 @@ export function autoHealGeneratedCode(input: {
       ) {
         content = `import React from "react";\n${content}`;
         autoFixes.push(`ایمپورت React در ${filePath} به‌صورت خودکار اضافه شد.`);
+      }
+
+      // 2a-4. Auto-inject missing React hook imports (useState, useEffect, useMemo, etc.) when called undeclared
+      if (!filePath.startsWith("server/")) {
+        const missingHooks = findMissingReactHooks(filePath, content);
+        if (missingHooks.length > 0) {
+          content = injectReactHookImports(content, missingHooks);
+          autoFixes.push(`هوک‌های React (${missingHooks.join(", ")}) به‌صورت خودکار به ${filePath} اضافه شدند.`);
+        }
       }
 
       // 2b. Replace BrowserRouter with HashRouter in Capacitor & Web apps (prevents broken deep-links in APK/static preview)
@@ -337,6 +768,58 @@ export function autoHealGeneratedCode(input: {
     byPath.set(filePath, { path: filePath, content });
   }
 
+  // 2.5 Pass 2: Auto-heal local default <-> named import mismatches across AI files
+  const aiPathSet = new Set(byPath.keys());
+  const exportIndex = new Map<string, FileExportInfo>();
+  for (const [p, f] of byPath.entries()) {
+    if (CODE_FILE_RE.test(p)) {
+      exportIndex.set(p, extractFileExports(p, f.content));
+    }
+  }
+
+  for (const [filePath, file] of byPath.entries()) {
+    if (!CODE_FILE_RE.test(filePath)) continue;
+    let content = file.content;
+
+    // 2.5a. Default import `import Foo from "./bar"` when target only exports named `Foo` (or single matching named export)
+    const defaultImportRe = /^import\s+(?!type\b)([A-Za-z_$][\w$]*)\s+from\s+(["'])(\.\.?\/[^"']+)\2\s*;?/gm;
+    content = content.replace(defaultImportRe, (full, localName: string, quote: string, specPath: string) => {
+      const targetPath = resolveRelativeTargetPath(filePath, specPath, aiPathSet);
+      if (!targetPath) return full;
+      const exp = exportIndex.get(targetPath);
+      if (!exp || exp.hasDefault) return full;
+      if (exp.named.has(localName)) {
+        autoFixes.push(`ایمپورت پیش‌فرض ${localName} از ${specPath} در ${filePath} به ایمپورت نام‌دار تبدیل شد.`);
+        return `import { ${localName} } from ${quote}${specPath}${quote};`;
+      }
+      const lowerMatch = [...exp.named].find((n) => n.toLowerCase() === localName.toLowerCase());
+      if (lowerMatch) {
+        autoFixes.push(`ایمپورت پیش‌فرض ${localName} از ${specPath} در ${filePath} به { ${lowerMatch} as ${localName} } تبدیل شد.`);
+        return `import { ${lowerMatch} as ${localName} } from ${quote}${specPath}${quote};`;
+      }
+      return full;
+    });
+
+    // 2.5b. Single named import `import { Foo } from "./bar"` when target only has default export (and no named Foo)
+    const singleNamedRe = /^import\s+(?!type\b)\{\s*([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?\s*\}\s+from\s+(["'])(\.\.?\/[^"']+)\3\s*;?/gm;
+    content = content.replace(
+      singleNamedRe,
+      (full, importedName: string, aliasName: string | undefined, quote: string, specPath: string) => {
+        const targetPath = resolveRelativeTargetPath(filePath, specPath, aiPathSet);
+        if (!targetPath) return full;
+        const exp = exportIndex.get(targetPath);
+        if (!exp || !exp.hasDefault || exp.named.has(importedName) || exp.reExportAllFrom.length > 0) return full;
+        const localName = aliasName || importedName;
+        autoFixes.push(`ایمپورت نام‌دار { ${importedName} } از ${specPath} در ${filePath} به ایمپورت پیش‌فرض تبدیل شد.`);
+        return `import ${localName} from ${quote}${specPath}${quote};`;
+      },
+    );
+
+    if (content !== file.content) {
+      byPath.set(filePath, { path: filePath, content });
+    }
+  }
+
   // 3. Ensure db/schema.sql exists if backend is required and server/app.ts exists
   if (spec.needsBackend && byPath.has("server/app.ts") && !byPath.has("db/schema.sql")) {
     byPath.set("db/schema.sql", {
@@ -354,29 +837,7 @@ export function autoHealGeneratedCode(input: {
 }
 
 function resolveRelativeTarget(fromFile: string, specifier: string, fileSet: Set<string>): boolean {
-  // Strip query/hash (e.g., ?raw, ?url)
-  const clean = specifier.split(/[?#]/)[0] ?? specifier;
-  const base = path.posix.normalize(path.posix.join(path.posix.dirname(fromFile), clean));
-  const candidates = [
-    base,
-    `${base}.ts`,
-    `${base}.tsx`,
-    `${base}.js`,
-    `${base}.jsx`,
-    `${base}.json`,
-    `${base}.css`,
-    `${base}.svg`,
-    `${base}/index.ts`,
-    `${base}/index.tsx`,
-    `${base}/index.js`,
-    `${base}/index.jsx`,
-  ];
-  // Also handle TypeScript ESM style ".js" import pointing to ".ts"/".tsx"
-  if (base.endsWith(".js")) {
-    const stem = base.slice(0, -3);
-    candidates.push(`${stem}.ts`, `${stem}.tsx`);
-  }
-  return candidates.some((candidate) => fileSet.has(candidate));
+  return resolveRelativeTargetPath(fromFile, specifier, fileSet) !== null;
 }
 
 function checkTypeScriptSyntax(filePath: string, content: string): VerificationIssue[] {
@@ -826,9 +1287,148 @@ export function healAndVerifyProject(input: {
         });
       }
     }
+
+    // Check for lazy truncation markers (`// ... rest of file`, `/* ... existing code */`)
+    const truncMatch = TRUNCATION_MARKER_RE.exec(file.content);
+    if (truncMatch) {
+      const line = file.content.slice(0, truncMatch.index).split("\n").length;
+      const msg = `فایل ${file.path} (خط ${line}) شامل متن ناقص یا خلاصه‌شده («${truncMatch[0].trim()}») است.`;
+      syntaxErrors.push(`${file.path}:${line} — ${msg}`);
+      issues.push({
+        severity: "blocking",
+        category: "syntax",
+        file: file.path,
+        line,
+        message: msg,
+        fix: `Replace the truncated placeholder comment "${truncMatch[0].trim()}" in ${file.path} (line ${line}) with the complete, working implementation.`,
+      });
+    }
   }
 
-  // Check 6: Frontend <-> Backend API route alignment (non-blocking warning unless completely missing)
+  // Check 5.5: Local AST cross-file export/import binding verification across ALL project & template files
+  const allExportsMap = new Map<string, FileExportInfo>();
+  for (const file of allFiles) {
+    if (CODE_FILE_RE.test(file.path)) {
+      allExportsMap.set(file.path, extractFileExports(file.path, file.content));
+    }
+  }
+
+  function resolveExportsRecursive(targetPath: string, visited = new Set<string>()): { hasDefault: boolean; named: Set<string> } {
+    if (visited.has(targetPath)) return { hasDefault: false, named: new Set() };
+    visited.add(targetPath);
+    const own = allExportsMap.get(targetPath);
+    if (!own) return { hasDefault: false, named: new Set() };
+    const named = new Set<string>(own.named);
+    for (const reSpec of own.reExportAllFrom) {
+      if (!isRelativeImport(reSpec)) continue;
+      const subTarget = resolveRelativeTargetPath(targetPath, reSpec, allFileSet);
+      if (subTarget) {
+        const sub = resolveExportsRecursive(subTarget, visited);
+        for (const n of sub.named) named.add(n);
+      }
+    }
+    return { hasDefault: own.hasDefault, named };
+  }
+
+  const tsMod = loadTypeScript();
+  if (tsMod) {
+    for (const file of aiFiles) {
+      if (!CODE_FILE_RE.test(file.path)) continue;
+      const sf = createTsSourceFile(file.path, file.content);
+      if (!sf) continue;
+      for (const stmt of sf.statements) {
+        if (!tsMod.isImportDeclaration(stmt) || !stmt.importClause || !tsMod.isStringLiteral(stmt.moduleSpecifier)) continue;
+        const specPath = stmt.moduleSpecifier.text;
+        if (!isRelativeImport(specPath)) continue;
+        const targetPath = resolveRelativeTargetPath(file.path, specPath, allFileSet);
+        if (!targetPath || !CODE_FILE_RE.test(targetPath)) continue;
+
+        const targetExports = resolveExportsRecursive(targetPath);
+        const line = sf.getLineAndCharacterOfPosition(stmt.moduleSpecifier.getStart(sf)).line + 1;
+        const availableList = [
+          ...(targetExports.hasDefault ? ["default"] : []),
+          ...[...targetExports.named].sort(),
+        ].join(", ");
+
+        // Check default import binding
+        if (stmt.importClause.name && !targetExports.hasDefault) {
+          const defName = stmt.importClause.name.text;
+          const msg = `فایل «${targetPath}» فاقد export default است، اما در ${file.path} (خط ${line}) به‌صورت پیش‌فرض (${defName}) ایمپورت شده است.`;
+          relativeImportErrors.push(msg);
+          issues.push({
+            severity: "blocking",
+            category: "imports",
+            file: file.path,
+            line,
+            message: msg,
+            fix: `Fix default import "${defName}" from "${specPath}" in ${file.path}:${line}. Available exports in ${targetPath}: [${availableList || "none"}].`,
+          });
+        }
+
+        // Check named import bindings
+        const nb = stmt.importClause.namedBindings;
+        if (nb && tsMod.isNamedImports(nb)) {
+          for (const el of nb.elements) {
+            const importedName = (el.propertyName ?? el.name).text;
+            if (importedName === "default") {
+              if (!targetExports.hasDefault) {
+                const msg = `فایل «${targetPath}» فاقد export default است (${file.path} خط ${line}).`;
+                relativeImportErrors.push(msg);
+                issues.push({
+                  severity: "blocking",
+                  category: "imports",
+                  file: file.path,
+                  line,
+                  message: msg,
+                  fix: `Remove default import from "${specPath}" in ${file.path}:${line}. Available exports in ${targetPath}: [${availableList || "none"}].`,
+                });
+              }
+              continue;
+            }
+            if (!targetExports.named.has(importedName)) {
+              const msg = `نماد «${importedName}» در فایل «${targetPath}» اکسپورت نشده است (${file.path} خط ${line}).`;
+              relativeImportErrors.push(msg);
+              issues.push({
+                severity: "blocking",
+                category: "imports",
+                file: file.path,
+                line,
+                message: msg,
+                fix: `Fix missing named import "${importedName}" from "${specPath}" in ${file.path}:${line}. Available exports in ${targetPath}: [${availableList || "none"}].`,
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Check 5.75: In-process Virtual-FS TypeScript semantic typecheck (only when no syntax errors block AST typing)
+  if (syntaxErrors.length === 0) {
+    const aiPathSet = new Set(aiFiles.map((f) => f.path));
+    const semanticIssues = runVirtualSemanticTypecheck({
+      allFiles,
+      aiFilePaths: aiPathSet,
+      template: input.template,
+    });
+    for (const sem of semanticIssues) {
+      // Avoid duplicating local import/export errors already caught above
+      if ((sem.code === 2305 || sem.code === 2613 || sem.code === 2614) && relativeImportErrors.length > 0) {
+        continue;
+      }
+      syntaxErrors.push(`${sem.file}:${sem.line} — ${sem.message}`);
+      issues.push({
+        severity: "blocking",
+        category: "syntax",
+        file: sem.file,
+        line: sem.line,
+        message: sem.message,
+        fix: sem.fix,
+      });
+    }
+  }
+
+  // Check 6: Frontend <-> Backend API route alignment & SQL table alignment
   const apiWarnings: string[] = [];
   if (input.spec.needsBackend) {
     const clientPaths = extractFrontendApiPaths(aiFiles);
@@ -847,13 +1447,37 @@ export function healAndVerifyProject(input: {
         });
       }
     }
+
+    // Verify every table queried by server/*.ts exists in db/schema.sql
+    const schemaFile = aiFiles.find((f) => f.path === "db/schema.sql");
+    if (schemaFile) {
+      const definedTables = extractDefinedSqlTables(schemaFile.content);
+      if (definedTables.size > 0) {
+        for (const sFile of aiFiles) {
+          if (!sFile.path.startsWith("server/") || !CODE_FILE_RE.test(sFile.path)) continue;
+          const cteNames = extractSqlCteNames(sFile.content);
+          for (const table of extractQueriedSqlTables(sFile.content)) {
+            if (definedTables.has(table) || cteNames.has(table)) continue;
+            const msg = `جدول «${table}» در ${sFile.path} استفاده شده اما در db/schema.sql تعریف نشده است.`;
+            apiWarnings.push(msg);
+            issues.push({
+              severity: "blocking",
+              category: "backend",
+              file: "db/schema.sql",
+              message: msg,
+              fix: `Add CREATE TABLE IF NOT EXISTS ${table} (...) to db/schema.sql or align the table name in ${sFile.path} with defined tables: [${[...definedTables].join(", ")}].`,
+            });
+          }
+        }
+      }
+    }
   }
 
   const checks: Verification["checks"] = [
     {
       name: "typecheck",
       status: syntaxErrors.length ? "failed" : "passed",
-      detail: syntaxErrors.length ? syntaxErrors.join("\n") : "ساختار TypeScript و JSX همهٔ فایل‌ها بدون خطای نحوی بررسی شد.",
+      detail: syntaxErrors.length ? syntaxErrors.join("\n") : "ساختار و تایپ‌های TypeScript و JSX همهٔ فایل‌ها بدون خطا تأیید شد.",
     },
     {
       name: "entry-exports",
@@ -863,7 +1487,7 @@ export function healAndVerifyProject(input: {
     {
       name: "relative-imports",
       status: relativeImportErrors.length ? "failed" : "passed",
-      detail: relativeImportErrors.length ? relativeImportErrors.join("\n") : "تمام ایمپورت‌های داخلی فایل‌ها معتبر و موجود هستند.",
+      detail: relativeImportErrors.length ? relativeImportErrors.join("\n") : "تمام ایمپورت‌ها و خروجی‌های داخلی فایل‌ها معتبر و هم‌خوان هستند.",
     },
     {
       name: "source-contract",
@@ -886,7 +1510,7 @@ export function healAndVerifyProject(input: {
     checks.push({
       name: "api-alignment",
       status: apiWarnings.length ? "failed" : "passed",
-      detail: apiWarnings.length ? apiWarnings.join("\n") : "مسیرهای API بین فرانت‌اند و سرور هماهنگ هستند.",
+      detail: apiWarnings.length ? apiWarnings.join("\n") : "مسیرهای API و جداول دیتابیس بین فرانت‌اند و سرور هماهنگ هستند.",
     });
   }
 
@@ -908,5 +1532,133 @@ export function healAndVerifyProject(input: {
     autoFixes: healed.autoFixes,
     aiFiles,
     libraries: healed.libraries,
+  };
+}
+
+const SQL_RESERVED_WORDS = new Set([
+  "select",
+  "where",
+  "set",
+  "values",
+  "unnest",
+  "generate_series",
+  "json_to_recordset",
+  "jsonb_to_recordset",
+  "jsonb_array_elements",
+  "lateral",
+  "only",
+  "information_schema",
+  "pg_catalog",
+  "pg_tables",
+  "dual",
+]);
+
+function extractDefinedSqlTables(ddl: string): Set<string> {
+  const tables = new Set<string>();
+  const re = /\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:public\.)?"?([a-zA-Z_][a-zA-Z0-9_]*)"?/gi;
+  for (const m of ddl.matchAll(re)) {
+    if (m[1]) tables.add(m[1].toLowerCase());
+  }
+  return tables;
+}
+
+function extractSqlCteNames(source: string): Set<string> {
+  const ctes = new Set<string>();
+  const re = /\b(?:WITH|,)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s+AS\s*\(/gi;
+  for (const m of source.matchAll(re)) {
+    if (m[1]) ctes.add(m[1].toLowerCase());
+  }
+  return ctes;
+}
+
+function extractQueriedSqlTables(source: string): Set<string> {
+  const tables = new Set<string>();
+  // Only scan inside sql`...` tagged template literals to avoid matching English comments/strings
+  const sqlBlockRe = /\bsql`([\s\S]*?)`/g;
+  const tableRefRe = /\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:ONLY\s+)?(?:public\.)?"?([a-zA-Z_][a-zA-Z0-9_]*)"?/gi;
+  for (const block of source.matchAll(sqlBlockRe)) {
+    const query = (block[1] ?? "").replace(/\$\{[^}]*\}/g, " $param ");
+    for (const m of query.matchAll(tableRefRe)) {
+      const name = m[1]?.toLowerCase();
+      if (name && !SQL_RESERVED_WORDS.has(name)) {
+        tables.add(name);
+      }
+    }
+  }
+  return tables;
+}
+
+/**
+ * Runs a real in-memory esbuild bundle check for Web & Capacitor projects using the exact
+ * same virtual bundler as Live Preview and 1-Click Publish. Guarantees that every verified
+ * project bundles cleanly on the very first render!
+ */
+export async function verifyWebBundle(input: {
+  files: GeneratedFile[];
+  spec: AppSpec;
+  template: AppTemplate;
+  slug: string;
+}): Promise<{ check: Verification["checks"][number]; issues: VerificationIssue[] }> {
+  if (input.template === "expo") {
+    return {
+      check: {
+        name: "bundle-check",
+        status: "skipped",
+        detail: "بررسی بستهٔ وب برای قالب بومی Expo اعمال نمی‌شود.",
+      },
+      issues: [],
+    };
+  }
+
+  const preview = await buildLivePreviewHtml({
+    files: input.files,
+    spec: input.spec,
+    template: input.template,
+    slug: input.slug,
+  });
+
+  if (preview.ok) {
+    return {
+      check: {
+        name: "bundle-check",
+        status: "passed",
+        detail: `بسته‌بندی واقعی esbuild و Tailwind v4 با موفقیت انجام شد (${Math.round((preview.bundledBytes ?? 0) / 1024)} KB).`,
+      },
+      issues: [],
+    };
+  }
+
+  if (preview.reason === "compiler-unavailable") {
+    return {
+      check: {
+        name: "bundle-check",
+        status: "skipped",
+        detail: "موتور esbuild در محیط فعلی در دسترس نبود.",
+      },
+      issues: [],
+    };
+  }
+
+  const rawError = preview.error ?? "خطا در بسته‌بندی پیش‌نمایش زنده";
+  const fileMatch = rawError.match(/(src\/[A-Za-z0-9_./-]+\.(?:tsx?|jsx?))(?::(\d+))?/);
+  const file = fileMatch?.[1] ?? "src/App.tsx";
+  const line = fileMatch?.[2] ? Number(fileMatch[2]) : undefined;
+
+  return {
+    check: {
+      name: "bundle-check",
+      status: "failed",
+      detail: rawError,
+    },
+    issues: [
+      {
+        severity: "blocking",
+        category: "bundle",
+        file,
+        ...(line ? { line } : {}),
+        message: `خطای بسته‌بندی واقعی (esbuild): ${rawError}`,
+        fix: `Fix the bundling error reported by esbuild in ${file}${line ? `:${line}` : ""}: ${rawError}`,
+      },
+    ],
   };
 }

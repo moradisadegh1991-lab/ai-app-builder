@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { generateStructured } from "../ai";
+import { CompletionTruncatedError } from "../ai/errors";
+import { salvageCompletedFilesFromTruncatedJson } from "../ai/json";
 import { SPEC_SYSTEM, specPrompt, codeOutputSchema, codeSystemPrompt } from "../ai/prompts";
 import { imagesOf, textFilesOf } from "../attachments";
-import { buildBusinessModulesBlueprint } from "../business-modules";
+import { buildBusinessModulesBlueprint, businessModuleFiles } from "../business-modules";
 import type { schema } from "../db";
 import { resolveDesignTokens } from "../design-presets";
 import { buildTargetElementContract } from "../edit-target";
@@ -26,7 +28,13 @@ import {
 } from "./contracts";
 import { buildDeterministicFrontendFoundation } from "./frontend-foundation";
 import { ROLE_PROMPTS } from "./prompts";
-import { healAndVerifyProject, type StaticVerificationResult } from "./verifier";
+import {
+  buildProjectSymbolManifest,
+  extractErrorSnippets,
+  healAndVerifyProject,
+  verifyWebBundle,
+  type StaticVerificationResult,
+} from "./verifier";
 
 export interface AgentContext {
   runId: string;
@@ -201,9 +209,52 @@ export function buildSpecBlueprint(project: schema.Project, spec: AppSpec) {
   };
 }
 
+const ANTI_WIPEOUT_TRUNCATION_RE =
+  /\/\/\s*\.\.\.\s*(?:rest of|existing|remaining|unchanged|other|more|previous|code omitted)|\/\*\s*\.\.\.\s*(?:rest of|existing|remaining|unchanged|code omitted)/i;
+
+function buildTemplateExportsSummary(
+  template: schema.AppTemplate,
+  slug: string,
+  spec: AppSpec,
+): Record<string, string[]> {
+  const base: Record<string, string[]> =
+    template === "expo"
+      ? {
+          "src/lib/api.ts": ["API_AVAILABLE", "API_URL", "apiFetch"],
+          "src/theme.ts": ["theme"],
+        }
+      : {
+          "src/lib/fa.ts": [
+            "JALALI_MONTHS",
+            "WEEKDAYS_FA",
+            "formatJalali",
+            "formatNumber",
+            "formatToman",
+            "gregorianToJalali",
+            "jalaliMonthLength",
+            "jalaliToGregorian",
+            "toEnDigits",
+            "toFaDigits",
+          ],
+          "src/lib/storage.ts": ["loadJSON", "saveJSON"],
+          "src/lib/api.ts": ["API_AVAILABLE", "API_URL", "apiFetch"],
+        };
+  if (spec.needsBackend) {
+    base["server/base.ts"] = ["createApi"];
+    base["server/db.ts"] = ["sql"];
+  }
+  const moduleManifest = buildProjectSymbolManifest(businessModuleFiles(template, slug, spec));
+  return { ...base, ...moduleManifest };
+}
+
+function autoRetryDisabledForRun(runOverrides?: { disableAutoRetry?: boolean }): boolean {
+  const envVal = (process.env.AI_DISABLE_AUTO_RETRY ?? "").trim().toLowerCase();
+  return envVal === "1" || envVal === "true" || Boolean(runOverrides?.disableAutoRetry);
+}
+
 function summarizeVerification(result: StaticVerificationResult, notesFromModel: string): string {
   const passed = result.verification.checks.filter((c) => c.status === "passed").length;
-  const total = result.verification.checks.length;
+  const total = result.verification.checks.filter((c) => c.status !== "skipped").length;
   const autoFixText =
     result.autoFixes.length > 0
       ? ` (${result.autoFixes.length.toLocaleString("fa-IR")} بهینه‌سازی خودکار اعمال شد)`
@@ -211,7 +262,7 @@ function summarizeVerification(result: StaticVerificationResult, notesFromModel:
   if (notesFromModel.trim()) {
     return `${notesFromModel.trim()} — ${passed.toLocaleString("fa-IR")} از ${total.toLocaleString("fa-IR")} بررسی فنی با موفقیت تأیید شد${autoFixText}.`;
   }
-  return `کد پروژه بر اساس نقشهٔ تأییدشده ساخته شد و ${passed.toLocaleString("fa-IR")} از ${total.toLocaleString("fa-IR")} بررسی فنی (TypeScript، ایمپورت‌ها و پکیج‌ها) با موفقیت تأیید شد${autoFixText}.`;
+  return `کد پروژه بر اساس نقشهٔ تأییدشده ساخته شد و ${passed.toLocaleString("fa-IR")} از ${total.toLocaleString("fa-IR")} بررسی فنی (TypeScript، ایمپورت‌ها، بسته‌بندی و پکیج‌ها) با موفقیت تأیید شد${autoFixText}.`;
 }
 
 /**
@@ -338,7 +389,22 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
   }
 
   function applyChanges(files: GeneratedFile[], role: "frontend" | "backend" | "debugger") {
-    const normalizedAccepted = filterOwnedFiles(files, role, true);
+    const prevByPath = new Map(aiFiles.map((f) => [f.path, f]));
+    const normalizedAccepted = filterOwnedFiles(files, role, true).filter((file) => {
+      // Anti-wipeout guard: never let an edit or repair silently replace a large working file with a truncated stub.
+      const prev = prevByPath.get(file.path);
+      if (
+        prev &&
+        (input.kind === "edit" || role === "debugger") &&
+        prev.content.split("\n").length >= 60 &&
+        file.content.split("\n").length < 15 &&
+        ANTI_WIPEOUT_TRUNCATION_RE.test(file.content)
+      ) {
+        ignoredChanges.add(`${role}: بازنویسی ناقص و خلاصه‌شده برای ${file.path} نادیده گرفته شد تا کد سالم حفظ شود.`);
+        return false;
+      }
+      return true;
+    });
     aiFiles = mergeOwnedFiles(aiFiles, normalizedAccepted, role);
   }
 
@@ -441,22 +507,89 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
       const entryFilePath = project.template === "expo" ? "App.tsx" : "src/App.tsx";
 
       const runFrontend = async () => {
+        const templateExports = buildTemplateExportsSummary(project.template, project.slug, spec);
+
+        const callFrontendWithTruncationSalvage = async (
+          baseFiles: GeneratedFile[],
+          promptPayload: Record<string, unknown>,
+          maxTokens: number,
+          systemPrompt: string,
+        ) => {
+          try {
+            const out = await call(
+              "frontend",
+              "frontend",
+              codeOutputSchema,
+              JSON.stringify(promptPayload),
+              maxTokens,
+              systemPrompt,
+            );
+            return {
+              files: out.data.files,
+              libraries: out.data.libraries,
+              notes: out.data.notes,
+              model: out.model,
+            };
+          } catch (error) {
+            if (!(error instanceof CompletionTruncatedError) || autoRetryDisabledForRun(runOverrides)) {
+              throw error;
+            }
+            const salvaged = salvageCompletedFilesFromTruncatedJson(error.completion.text);
+            const validSalvaged = filterOwnedFiles(salvaged.files, "frontend", false);
+            if (validSalvaged.length === 0) throw error;
+
+            const mergedSoFar = mergeOwnedFiles(baseFiles, validSalvaged, "frontend");
+            const hasEntry = mergedSoFar.some((f) => f.path === entryFilePath);
+            if (hasEntry && !salvaged.truncatedPath) {
+              return {
+                files: validSalvaged,
+                libraries: salvaged.libraries,
+                notes: "فایل‌های کامل‌شده پس از محدودیت طول خروجی بازیابی شدند.",
+                model: error.completion.model,
+              };
+            }
+
+            const continued = await call(
+              "frontend-continue",
+              "frontend",
+              codeOutputSchema,
+              JSON.stringify({
+                ...sharedContract,
+                availableExports: { ...templateExports, ...buildProjectSymbolManifest(mergedSoFar) },
+                continuation: {
+                  completedPaths: validSalvaged.map((f) => f.path),
+                  truncatedPath: salvaged.truncatedPath ?? entryFilePath,
+                  goal: `The previous response reached its output limit after completing [${validSalvaged.map((f) => f.path).join(", ")}]. Do NOT repeat those completed files. Output ONLY the remaining unfinished files (starting with ${salvaged.truncatedPath ?? entryFilePath}) and ensure ${entryFilePath} with export default is included and imports strictly from availableExports.`,
+                },
+              }),
+              FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
+              `${frontendBaseSystem}\nCONTINUATION PASS: Already-completed files are saved and listed in completedPaths + availableExports. Output ONLY the remaining unfinished files and ${entryFilePath}.`,
+            );
+
+            return {
+              files: [...validSalvaged, ...continued.data.files],
+              libraries: [...salvaged.libraries, ...continued.data.libraries],
+              notes: continued.data.notes || "بخش‌های باقی‌ماندهٔ رابط کاربری تکمیل شد.",
+              model: continued.model,
+            };
+          }
+        };
+
         if (!splitFrontend) {
-          const single = await call(
-            "frontend",
-            "frontend",
-            codeOutputSchema,
-            JSON.stringify({
+          const single = await callFrontendWithTruncationSalvage(
+            existingFrontendFiles,
+            {
               ...sharedContract,
+              availableExports: { ...templateExports, ...buildProjectSymbolManifest(existingFrontendFiles) },
               existingFiles: existingFrontendFiles,
-            }),
+            },
             FRONTEND_SINGLE_PASS_MAX_OUTPUT_TOKENS,
             frontendBaseSystem,
           );
           return {
-            fileBatches: [single.data.files],
-            libraries: single.data.libraries,
-            notes: single.data.notes,
+            fileBatches: [single.files],
+            libraries: single.libraries,
+            notes: single.notes,
             model: single.model,
           };
         }
@@ -484,6 +617,7 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
                 codeOutputSchema,
                 JSON.stringify({
                   ...sharedContract,
+                  availableExports: { ...templateExports, ...buildProjectSymbolManifest(existingFrontendFiles) },
                   frontendPhase: {
                     phase: "foundation",
                     goal: "Build ONLY the compact shared foundation under src/: types (src/types.ts), concise domain-authentic starter seed & state/storage/API helpers (src/data/seed.ts with 3-4 items per entity), and responsive navigation shell/shared UI primitives (src/components/Layout.tsx). Do NOT write full screen bodies or the final entry App file yet.",
@@ -497,28 +631,27 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
         const acceptedFoundation = filterOwnedFiles(foundation.data.files, "frontend", false);
         const foundationFiles = mergeOwnedFiles(existingFrontendFiles, acceptedFoundation, "frontend");
 
-        const screens = await call(
-          "frontend",
-          "frontend",
-          codeOutputSchema,
-          JSON.stringify({
+        const screens = await callFrontendWithTruncationSalvage(
+          foundationFiles,
+          {
             ...sharedContract,
+            availableExports: { ...templateExports, ...buildProjectSymbolManifest(foundationFiles) },
             frontendPhase: {
               phase: "screens-and-entry",
               foundationSource: project.template !== "expo" ? "deterministic-template" : "model",
               foundationPaths: foundationFiles.map((f) => f.path),
-              goal: `The shared foundation (${foundationFiles.map((f) => f.path).join(", ")}) is already pre-generated and strictly typed in existingFiles. Implement ONLY the domain screens, interactive components, pre-installed business module wiring (preinstalledClientModules), and the complete entry file (${entryFilePath} with export default), importing directly from existingFiles. Do NOT repeat unchanged foundation files.`,
+              goal: `The shared foundation (${foundationFiles.map((f) => f.path).join(", ")}) is already pre-generated and strictly typed in existingFiles. Implement ONLY the domain screens, interactive components, pre-installed business module wiring (preinstalledClientModules), and the complete entry file (${entryFilePath} with export default), importing directly from existingFiles and availableExports. Do NOT repeat unchanged foundation files.`,
             },
             existingFiles: foundationFiles,
-          }),
+          },
           FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
           `${frontendBaseSystem}\nPHASE 2 OF 2 (SCREENS & ENTRY): Reuse the pre-built foundation files in existingFiles (types, seed data, storage helpers, Layout, StatCard, EmptyState) without repeating unchanged files. Implement 100% of approved screens, features, and business modules concisely so the complete JSON fits comfortably under ${FRONTEND_SCREENS_MAX_OUTPUT_TOKENS} tokens.`,
         );
 
         return {
-          fileBatches: [foundation.data.files, screens.data.files],
-          libraries: [...foundation.data.libraries, ...screens.data.libraries],
-          notes: screens.data.notes || foundation.data.notes,
+          fileBatches: [foundation.data.files, screens.files],
+          libraries: [...foundation.data.libraries, ...screens.libraries],
+          notes: screens.notes || foundation.data.notes,
           model: screens.model,
         };
       };
@@ -618,6 +751,28 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
       readOnlyPaths = checkResult.rendered.files.filter((file) => !editable.has(file.path)).map((file) => file.path);
     }
 
+    // Real in-memory esbuild + Tailwind v4 bundle smoke check for Web & Capacitor projects
+    // so every delivered generation is guaranteed to bundle cleanly in Live Preview & 1-Click Publish.
+    if (checkResult.verification.status === "passed" && checkResult.rendered && project.template !== "expo") {
+      const bundleResult = await verifyWebBundle({
+        files: checkResult.rendered.files,
+        spec,
+        template: project.template,
+        slug: project.slug,
+      });
+      checkResult.verification.checks.push(bundleResult.check);
+      if (bundleResult.issues.length > 0) {
+        checkResult.issues.push(...bundleResult.issues);
+        checkResult.verification.status = "failed";
+        checkResult.verification.log = [
+          checkResult.verification.log,
+          ...bundleResult.issues.map((i) => `[blocking] ${i.file}${i.line ? `:${i.line}` : ""} — ${i.message}`),
+        ]
+          .filter(Boolean)
+          .join("\n");
+      }
+    }
+
     const passed = checkResult.verification.status === "passed" && Boolean(checkResult.rendered);
     const summary = passed
       ? summarizeVerification(checkResult, modelNotes)
@@ -627,6 +782,7 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
       round,
       {
         engine: "spec-driven-compiler-v2",
+        verifierVersion: 3,
         autoFixes: checkResult.autoFixes,
         ignoredChanges: [...ignoredChanges],
         verification: {
@@ -675,7 +831,8 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
       );
     }
 
-    // Surgical Debugger pass driven by exact deterministic compiler & import diagnostics
+    // Surgical Debugger pass driven by exact deterministic compiler, semantic type, export & bundle diagnostics
+    const diagnosticFiles = checkResult.rendered?.files ?? aiFiles;
     const patch = await call(
       `repair-${round}`,
       "debugger",
@@ -684,6 +841,8 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
         ...shared,
         files: aiFiles,
         readOnlyPaths,
+        availableExports: buildProjectSymbolManifest(diagnosticFiles),
+        errorSnippets: extractErrorSnippets(diagnosticFiles, checkResult.issues),
         verification: checkResult.verification,
         issues: checkResult.issues,
       }),

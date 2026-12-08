@@ -73,7 +73,7 @@ function stripOuterFence(text: string): string | null {
  * in markdown fences or add a sentence before/after it even in JSON mode.
  */
 export function extractJsonObject(raw: string): unknown {
-  const trimmed = raw.trim();
+  const trimmed = raw.replace(/^\uFEFF/, "").trim();
   try {
     return parseEncodedJson(trimmed);
   } catch {
@@ -96,4 +96,109 @@ export function extractJsonObject(raw: string): unknown {
     return parseEncodedJson(trimmed.slice(start, end + 1));
   }
   throw new Error("پاسخ مدل هوش مصنوعی JSON معتبر نبود.");
+}
+
+export interface SalvagedCodeOutput {
+  files: { path: string; content: string }[];
+  libraries: string[];
+  truncatedPath?: string;
+}
+
+/**
+ * Deterministically salvages every 100%-complete file entry `{ path, content }`
+ * from a truncated JSON code-generation response (e.g. after CompletionTruncatedError).
+ * Never invents or closes incomplete code — any unfinished trailing object is discarded
+ * and its path (if already emitted) is reported in `truncatedPath` for targeted continuation.
+ */
+export function salvageCompletedFilesFromTruncatedJson(raw: string): SalvagedCodeOutput {
+  const text = raw.replace(/^\uFEFF/, "");
+  const filesKeyMatch = /"files"\s*:\s*\[/.exec(text);
+  if (!filesKeyMatch) {
+    return { files: [], libraries: [] };
+  }
+
+  const files: { path: string; content: string }[] = [];
+  const libraries: string[] = [];
+
+  // Optional libraries array if it appeared intact before truncation
+  const libsMatch = /"libraries"\s*:\s*\[([^\]]*)\]/.exec(text);
+  if (libsMatch?.[1]) {
+    try {
+      const parsedLibs = parseEncodedJson(`[${libsMatch[1]}]`);
+      if (Array.isArray(parsedLibs)) {
+        for (const item of parsedLibs) {
+          if (typeof item === "string" && item.trim()) libraries.push(item.trim());
+        }
+      }
+    } catch {
+      // Ignore partial libraries array
+    }
+  }
+
+  const arrayStart = filesKeyMatch.index + filesKeyMatch[0].length;
+  let i = arrayStart;
+  let insideString = false;
+  let escaped = false;
+  let objDepth = 0;
+  let objStart = -1;
+
+  for (; i < text.length; i++) {
+    const ch = text[i]!;
+    if (insideString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        insideString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      insideString = true;
+      continue;
+    }
+
+    if (ch === "{") {
+      if (objDepth === 0) objStart = i;
+      objDepth++;
+      continue;
+    }
+
+    if (ch === "}") {
+      if (objDepth > 0) {
+        objDepth--;
+        if (objDepth === 0 && objStart !== -1) {
+          const slice = text.slice(objStart, i + 1);
+          try {
+            const parsed = parseEncodedJson(slice) as Record<string, unknown>;
+            const rawPath = parsed.path ?? parsed.filePath ?? parsed.file_path ?? parsed.filename;
+            const rawContent = parsed.content ?? parsed.code ?? parsed.source;
+            if (typeof rawPath === "string" && rawPath.trim().length > 0 && typeof rawContent === "string") {
+              files.push({ path: rawPath.trim(), content: rawContent });
+            }
+          } catch {
+            // Skip malformed entry without inventing code
+          }
+          objStart = -1;
+        }
+      }
+      continue;
+    }
+
+    if (ch === "]" && objDepth === 0) {
+      // Reached end of files array cleanly
+      break;
+    }
+  }
+
+  let truncatedPath: string | undefined;
+  if (objDepth > 0 && objStart !== -1) {
+    const tail = text.slice(objStart, Math.min(text.length, objStart + 400));
+    const pathMatch = /"(?:path|filePath|file_path|filename)"\s*:\s*"([^"]+)"/.exec(tail);
+    if (pathMatch?.[1]) truncatedPath = pathMatch[1].trim();
+  }
+
+  return { files, libraries, ...(truncatedPath ? { truncatedPath } : {}) };
 }

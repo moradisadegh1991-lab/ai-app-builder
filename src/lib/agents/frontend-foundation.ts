@@ -184,8 +184,14 @@ function buildSeedRows(
       } else if (field.tsType === "number") {
         if (lower.includes("created") || lower.includes("updated") || lower.includes("date") || lower.includes("time")) {
           row[field.name] = FIXED_BASE_EPOCH_MS - i * 86_400_000;
-        } else if (lower.includes("price") || lower.includes("amount") || lower.includes("cost") || lower.includes("total")) {
+        } else if (lower.includes("price") || lower.includes("amount") || lower.includes("cost") || lower.includes("total") || lower.includes("budget")) {
           row[field.name] = (i + 1) * 250_000;
+        } else if (lower.includes("rating") || lower.includes("score") || lower.includes("star")) {
+          row[field.name] = Number((4.9 - i * 0.2).toFixed(1));
+        } else if (lower.includes("progress") || lower.includes("percent")) {
+          row[field.name] = Math.min(100, (i + 1) * 30);
+        } else if (lower.includes("stock") || lower.includes("qty") || lower.includes("quantity") || lower.includes("count")) {
+          row[field.name] = (i + 2) * 5;
         } else {
           row[field.name] = i + 1;
         }
@@ -206,6 +212,18 @@ function buildSeedRows(
           row[field.name] = sample?.priority ?? defaultPriorities[i % defaultPriorities.length]!;
         } else if (lower.includes("status") || lower.includes("state")) {
           row[field.name] = sample?.status ?? defaultStatuses[i % defaultStatuses.length]!;
+        } else if (lower.includes("phone") || lower.includes("mobile") || lower.includes("tel")) {
+          row[field.name] = isFa ? `0912345678${i + 1}` : `+1-555-010${i + 1}`;
+        } else if (lower.includes("email") || lower.includes("mail")) {
+          row[field.name] = `user${i + 1}@example.com`;
+        } else if (lower.includes("address") || lower.includes("location") || lower.includes("city")) {
+          row[field.name] = isFa ? ["تهران، خیابان ولیعصر", "اصفهان، چهارباغ بالا", "شیراز، بلوار چمران", "مشهد، بلوار سجاد"][i % 4]! : `District ${i + 1}, Main St`;
+        } else if (lower.includes("time") || lower.includes("slot") || lower.includes("hour")) {
+          row[field.name] = isFa ? ["۱۰:۳۰", "۱۲:۰۰", "۱۵:۳۰", "۱۸:۰۰"][i % 4]! : ["10:30", "12:00", "15:30", "18:00"][i % 4]!;
+        } else if (lower.includes("date") || lower.includes("deadline")) {
+          row[field.name] = new Date(FIXED_BASE_EPOCH_MS - i * 86_400_000).toISOString().slice(0, 10);
+        } else if (lower.includes("code") || lower.includes("sku") || lower.includes("ref")) {
+          row[field.name] = `REF-${1001 + i}`;
         } else {
           row[field.name] = sample?.title ?? `${spec.appName} ${i + 1}`;
         }

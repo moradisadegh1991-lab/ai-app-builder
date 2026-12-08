@@ -159,7 +159,7 @@ export async function dispatchMessengerBot(input: {
 const PAYMENT_GATEWAY_CLIENT_TS = `export type PaymentProvider = "zarinpal" | "stripe";
 
 export interface PaymentRequestInput {
-  provider: PaymentProvider;
+  provider?: PaymentProvider;
   amountToman: number;
   amountUsdCents?: number;
   description: string;
@@ -184,20 +184,21 @@ export interface PaymentSessionResult {
  * automatically falling back to an interactive Sandbox confirmation when running offline or in Live Preview.
  */
 export async function startPaymentSession(input: PaymentRequestInput): Promise<PaymentSessionResult> {
+  const provider: PaymentProvider = input.provider ?? "zarinpal";
   const safeAmount = Math.max(1000, Math.round(input.amountToman));
 
   try {
     const res = await fetch("/api/modules/payment/request", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...input, amountToman: safeAmount }),
+      body: JSON.stringify({ ...input, provider, amountToman: safeAmount }),
     });
     if (res.ok) {
       const data = (await res.json()) as Partial<PaymentSessionResult>;
       if (data.ok && data.authority) {
         return {
           ok: true,
-          provider: input.provider,
+          provider,
           mode: data.mode ?? "live",
           authority: data.authority,
           checkoutUrl: data.checkoutUrl,
@@ -212,20 +213,23 @@ export async function startPaymentSession(input: PaymentRequestInput): Promise<P
   }
 
   const suffix = Math.floor(100000 + Math.random() * 900000).toString();
-  const authority = input.provider === "zarinpal" ? \`ZP-SANDBOX-\${suffix}\` : \`cs_test_\${suffix}\`;
+  const authority = provider === "zarinpal" ? \`ZP-SANDBOX-\${suffix}\` : \`cs_test_\${suffix}\`;
   return {
     ok: true,
-    provider: input.provider,
+    provider,
     mode: "sandbox",
     authority,
     refId: \`REF-\${suffix}\`,
     status: "paid_sandbox",
     message:
-      input.provider === "zarinpal"
+      provider === "zarinpal"
         ? \`پرداخت آزمایشی زرین‌پال به مبلغ \${safeAmount.toLocaleString("fa-IR")} تومان تأیید شد.\`
         : "پرداخت آزمایشی Stripe با موفقیت شبیه‌سازی شد.",
   };
 }
+
+/** Ergonomic alias for startPaymentSession. */
+export const createPaymentCheckout = startPaymentSession;
 `;
 
 const PAYMENT_GATEWAY_SERVER_TS = `/**
@@ -409,22 +413,48 @@ const DEFAULT_RECORDS: AdminManagedRecord[] = [
   },
 ];
 
+export interface OtpAdminDrawerProps {
+  open: boolean;
+  onClose: () => void;
+  brandName?: string;
+  appName?: string;
+  records?: Array<{
+    id: string;
+    title: string;
+    category?: string;
+    subtitle?: string;
+    amountToman?: number;
+    status?: string;
+    updatedAt?: string;
+  }>;
+}
+
 export function OtpAdminDrawer({
   open,
   onClose,
   brandName,
-}: {
-  open: boolean;
-  onClose: () => void;
-  brandName: string;
-}) {
+  appName,
+  records: externalRecords,
+}: OtpAdminDrawerProps) {
+  const displayBrand = brandName ?? appName ?? "پنل مدیریت";
+  const initialRecords: AdminManagedRecord[] =
+    externalRecords && externalRecords.length > 0
+      ? externalRecords.map((rec) => ({
+          id: rec.id,
+          title: rec.title,
+          category: rec.category ?? rec.subtitle ?? "عمومی",
+          amountToman: rec.amountToman ?? 0,
+          status: rec.status === "فعال" || rec.status === "در انتظار" || rec.status === "تکمیل‌شده" ? rec.status : "فعال",
+          updatedAt: rec.updatedAt ?? "امروز",
+        }))
+      : DEFAULT_RECORDS;
   const [session, setSession] = useState<OtpSession | null>(() => loadOtpSession());
   const [phone, setPhone] = useState("");
   const [sentCode, setSentCode] = useState<string | null>(null);
   const [codeInput, setCodeInput] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const [records, setRecords] = useState<AdminManagedRecord[]>(() => loadAdminRecords(DEFAULT_RECORDS));
+  const [records, setRecords] = useState<AdminManagedRecord[]>(() => loadAdminRecords(initialRecords));
   const [newTitle, setNewTitle] = useState("");
   const [newCategory, setNewCategory] = useState("عمومی");
   const [newAmount, setNewAmount] = useState("450000");
@@ -499,7 +529,7 @@ export function OtpAdminDrawer({
       <div className="max-h-[88vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-border bg-card p-5 text-ink shadow-2xl">
         <div className="flex items-center justify-between gap-3 border-b border-border pb-3">
           <div>
-            <h2 className="text-base font-extrabold">{brandName} · پنل مدیریت و ورود OTP</h2>
+            <h2 className="text-base font-extrabold">{displayBrand} · پنل مدیریت و ورود OTP</h2>
             <p className="text-xs text-ink-muted">
               {session ? \`وارد شده با شماره \${session.phone}\` : "ورود سریع با شماره موبایل و کد یک‌بارمصرف"}
             </p>
@@ -684,10 +714,17 @@ export function verifyOtpCode(phone: string, code: string): boolean {
 // 4. Automatic SEO Pack (Meta, OpenGraph, Structured Data, robots, sitemap)
 // ---------------------------------------------------------------------------
 
-const SEO_CLIENT_TS = `export interface PageSeoInput {
+function buildSeoClientSource(spec: AppSpec): string {
+  return `export interface PageSeoInput {
   title: string;
   description?: string;
 }
+
+export const SEO_METADATA = {
+  title: ${JSON.stringify(spec.appName)},
+  description: ${JSON.stringify(spec.summary.slice(0, 160))},
+  language: ${JSON.stringify(spec.language)},
+} as const;
 
 /** Updates document title and meta description dynamically when navigating between screens/tabs. */
 export function setPageSeo(input: PageSeoInput): void {
@@ -706,6 +743,7 @@ export function setPageSeo(input: PageSeoInput): void {
   }
 }
 `;
+}
 
 /** Builds OpenGraph, Twitter Card, Robots, and Schema.org JSON-LD tags for `index.html`. */
 export function buildSeoHeadTags(spec: AppSpec, slug: string): string {
@@ -807,7 +845,7 @@ export function businessModuleFiles(
   if (enabled.includes("seo-pack")) {
     files.push({
       path: "src/lib/modules/seo.ts",
-      content: SEO_CLIENT_TS,
+      content: buildSeoClientSource(spec),
     });
     if (isWebLike) {
       const siteUrl = `https://${slug}.idea2app.ir`;
@@ -860,14 +898,14 @@ export function buildBusinessModulesBlueprint(
       clientImports.push("./lib/modules/telegramBale (sendBusinessAlert, formatMessengerAlert)");
       if (needsBackend) serverImports.push("./modules/telegramBale (dispatchMessengerBot)");
     } else if (id === "payment-gateway") {
-      clientImports.push("./lib/modules/paymentGateway (startPaymentSession)");
+      clientImports.push("./lib/modules/paymentGateway (startPaymentSession, createPaymentCheckout)");
       if (needsBackend) serverImports.push("./modules/payment (createZarinpalPayment, verifyZarinpalPayment)");
     } else if (id === "otp-admin") {
       clientImports.push("./lib/modules/otpAdmin (isValidIranMobile, loadOtpSession, loadAdminRecords)");
       if (template !== "expo") clientImports.push("./components/modules/OtpAdminDrawer (OtpAdminDrawer)");
       if (needsBackend) serverImports.push("./modules/otpAdmin (issueOtpCode, verifyOtpCode)");
     } else if (id === "seo-pack") {
-      clientImports.push("./lib/modules/seo (setPageSeo)");
+      clientImports.push("./lib/modules/seo (SEO_METADATA, setPageSeo)");
     }
 
     return {

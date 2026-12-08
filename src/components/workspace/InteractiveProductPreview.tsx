@@ -41,12 +41,14 @@ export function InteractiveProductPreview({
   onContinue,
   selectedTarget,
   onSelectTarget,
+  onAutoFixRuntimeError,
   editDisabled = false,
 }: {
   project: ProjectView;
   onContinue?: () => void;
   selectedTarget?: PreviewEditTarget | null;
   onSelectTarget?: (target: PreviewEditTarget | null) => void;
+  onAutoFixRuntimeError?: (errorDetail: string) => Promise<boolean>;
   editDisabled?: boolean;
 }) {
   const screens = project.spec?.screens ?? [];
@@ -61,6 +63,8 @@ export function InteractiveProductPreview({
   const [liveHtml, setLiveHtml] = useState<string | null>(null);
   const [liveLoading, setLiveLoading] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
+  const [liveRuntimeDetail, setLiveRuntimeDetail] = useState<string | null>(null);
+  const [fixingRuntimeError, setFixingRuntimeError] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
@@ -84,6 +88,7 @@ export function InteractiveProductPreview({
       }
       setLiveLoading(true);
       setLiveError(null);
+      setLiveRuntimeDetail(null);
       try {
         const res = await fetch(`/api/projects/${project.id}/live-preview`, {
           cache: "no-store",
@@ -94,12 +99,14 @@ export function InteractiveProductPreview({
         if (data.ok && data.html) {
           setLiveHtml(data.html);
           setLiveError(null);
+          setLiveRuntimeDetail(null);
         } else {
           setLiveHtml(null);
+          setLiveRuntimeDetail(data.reason === "compile-error" && data.error ? data.error.slice(0, 320) : null);
           setLiveError(
             data.reason === "native-expo"
               ? "اپلیکیشن‌های بومی Expo پس از ساخت فایل APK روی گوشی قابل اجرا هستند."
-              : "امکان اجرای پیش‌نمایش زندهٔ این نسخه وجود نداشت؛ می‌توانید نمای ساختار صفحات یا کدها را بررسی کنید.",
+              : "امکان اجرای پیش‌نمایش زندهٔ این نسخه وجود نداشت؛ می‌توانید با یک کلیک خطا را با هوش مصنوعی اصلاح کنید یا نمای ساختار صفحات را ببینید.",
           );
         }
       } catch (err) {
@@ -159,7 +166,8 @@ export function InteractiveProductPreview({
         return;
       }
       if (msg.type === "idea2app-preview-error" && msg.message) {
-        setLiveError("در اجرای زندهٔ این نسخه یک خطای زمان اجرا رخ داد؛ می‌توانید به نمای ساختار صفحات بروید یا از کادر تغییر هوشمند بخواهید آن را برطرف کند.");
+        setLiveRuntimeDetail(String(msg.message).trim().slice(0, 320));
+        setLiveError("در اجرای زندهٔ این نسخه یک خطای زمان اجرا رخ داد؛ می‌توانید با یک کلیک آن را به صورت خودکار اصلاح کنید.");
       }
     };
     window.addEventListener("message", onMessage);
@@ -380,7 +388,34 @@ export function InteractiveProductPreview({
                     <Icon name="alert-circle" size={20} />
                   </span>
                   <p className="max-w-md text-xs leading-6 text-fg-2">{liveError}</p>
+                  {liveRuntimeDetail && (
+                    <code
+                      dir="ltr"
+                      className="max-w-md overflow-hidden text-ellipsis rounded-xl border border-line bg-surface-2 px-3 py-1.5 text-[11px] text-muted"
+                    >
+                      {liveRuntimeDetail}
+                    </code>
+                  )}
                   <div className="flex flex-wrap items-center justify-center gap-2">
+                    {onAutoFixRuntimeError && liveRuntimeDetail && !editDisabled && (
+                      <button
+                        type="button"
+                        disabled={fixingRuntimeError}
+                        className="btn-primary btn-sm"
+                        onClick={async () => {
+                          if (!liveRuntimeDetail || fixingRuntimeError) return;
+                          setFixingRuntimeError(true);
+                          try {
+                            await onAutoFixRuntimeError(liveRuntimeDetail);
+                          } finally {
+                            setFixingRuntimeError(false);
+                          }
+                        }}
+                      >
+                        <Icon name="sparkles" size={14} />
+                        {fixingRuntimeError ? "در حال ارسال برای اصلاح…" : "اصلاح خودکار این خطا با هوش مصنوعی"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn-secondary btn-sm"
