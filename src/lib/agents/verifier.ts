@@ -361,14 +361,17 @@ function resolveRelativeTarget(fromFile: string, specifier: string, fileSet: Set
   return candidates.some((candidate) => fileSet.has(candidate));
 }
 
-export function checkTypeScriptSyntax(filePath: string, content: string): VerificationIssue[] {
+export function checkTypeScriptSyntax(filePath: string, content: string, requireParser = false): VerificationIssue[] {
   const ts = loadTypeScript();
-  if (!ts) return [];
-  const scriptKind = filePath.endsWith(".tsx")
+  if (!ts) {
+    if (requireParser) throw new Error("بررسی نحوی فرانت‌اند در دسترس نیست.");
+    return [];
+  }
+  const scriptKind = /\.tsx$/i.test(filePath)
     ? ts.ScriptKind.TSX
-    : filePath.endsWith(".jsx")
+    : /\.jsx$/i.test(filePath)
       ? ts.ScriptKind.JSX
-      : filePath.endsWith(".js")
+      : /\.[cm]?js$/i.test(filePath)
         ? ts.ScriptKind.JS
         : ts.ScriptKind.TS;
   const sf = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true, scriptKind);

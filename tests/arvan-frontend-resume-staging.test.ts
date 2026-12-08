@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { readdirSync, readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { CLASS_API, CLASS_BACKEND, CLASS_SCHEMA, CLASS_UI } from "./fixtures/class-capacity-demo";
@@ -266,7 +266,7 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
     });
   });
 
-  it("builds the class sample with staged non-GPT/non-Claude routing, verifies form/API contract, and admits only one claimant for the last seat", async () => {
+  it.each(["valid", "bad-jsx-then-resume"] as const)("builds the class sample (%s) and admits only one claimant for the last seat", async (scenario) => {
     vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
     vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,Kimi-K2.6,Gemini-2.5-Pro");
     const classSpec = appSpecSchema.parse({
@@ -291,10 +291,14 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
       specApprovedAt: new Date("2026-12-05T10:00:00Z"),
     }).returning();
     const seen: Record<string, string> = {};
+    let malformed = scenario === "bad-jsx-then-resume";
+    const badComponent = { path: "src/components/RegistrationForm.tsx", content: "export default function Form() { return <span>ثبت‌نام</div>; }" };
+    const calls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
       const body = JSON.parse(String(init?.body ?? "{}"));
       const step = classifyCall(body);
-      if (seen[step]) throw new Error(`Unexpected repeated step: ${step}`);
+      if (seen[step] && !(scenario === "bad-jsx-then-resume" && step === "frontend" && !malformed)) throw new Error(`Unexpected repeated step: ${step}`);
+      calls.push(step);
       seen[step] = body.model;
       const canonical = canonicalArvanId(body.model);
       if (step === "architecture") return arvanJsonResponse(canonical, {
@@ -325,16 +329,39 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
         notes: "ثبت‌نام آماده شد",
       }, 1200, 1000);
       if (step === "frontend") return arvanJsonResponse(canonical, {
-        files: [{ path: "src/App.tsx", content: CLASS_UI }], libraries: [], notes: "صفحهٔ کلاس آماده شد",
+        files: [{ path: "src/App.tsx", content: CLASS_UI }, ...(malformed ? [badComponent] : [])], libraries: [], notes: "صفحهٔ کلاس آماده شد",
       }, 2500, 2200);
       throw new Error(`Unexpected gateway step: ${step}`);
     }));
 
     const runId = await enqueueWorkflow(devUser!, project!, {
       kind: "code", provider: "openai",
-      runOverrides: { maxGatewayCalls: 4, disableAutoRetry: true, disableAutoFallback: true },
+      runOverrides: { maxGatewayCalls: malformed ? 5 : 4, disableAutoRetry: true, disableAutoFallback: true },
     });
     expect(await workOne(undefined, { runId })).toBe(true);
+    if (malformed) {
+      const tasks = await database.select().from(schema.agentTasks).where(eq(schema.agentTasks.runId, runId));
+      const byKey = Object.fromEntries(tasks.map(task => [task.key, task]));
+      expect(byKey.frontend).toMatchObject({ status: "failed", output: null });
+      expect(byKey.frontend?.error).toContain("src/components/RegistrationForm.tsx");
+      for (const key of ["architecture", "backend-schema", "backend-logic"]) {
+        expect(byKey[key]?.status).toBe("succeeded");
+      }
+      expect(byKey["backend-integration"]).toBeUndefined();
+      // Emulate an invalid frontend saved by an older worker with the same input hash.
+      await database.update(schema.agentTasks)
+        .set({ status: "succeeded", output: {
+          model: "google/gemini-2.5-flash",
+          data: { files: [{ path: "src/App.tsx", content: CLASS_UI }, badComponent], libraries: [], notes: "old worker" },
+        }, error: null })
+        .where(and(eq(schema.agentTasks.runId, runId), eq(schema.agentTasks.key, "frontend")));
+      malformed = false;
+      const [currentProject] = await database.select().from(schema.projects).where(eq(schema.projects.id, project!.id));
+      const completedCalls = calls.length;
+      await resumeWorkflow(devUser!, currentProject!);
+      expect(await workOne(undefined, { runId })).toBe(true);
+      expect(calls.slice(completedCalls)).toEqual(["frontend"]);
+    }
     const [run] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
     expect(run?.error).toBeNull();
     expect(run?.status).toBe("succeeded");

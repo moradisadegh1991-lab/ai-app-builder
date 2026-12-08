@@ -36,7 +36,7 @@ import {
 } from "./backend-stages";
 import { buildDeterministicFrontendFoundation } from "./frontend-foundation";
 import { ROLE_PROMPTS } from "./prompts";
-import { healAndVerifyProject, type StaticVerificationResult } from "./verifier";
+import { checkTypeScriptSyntax, healAndVerifyProject, type StaticVerificationResult } from "./verifier";
 
 export interface AgentContext {
   runId: string;
@@ -277,11 +277,12 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
     system?: string,
     images?: { mime: string; data: string }[],
     validate?: (res: { data: T; model: string }) => { data: T; model: string },
+    canReplay?: (res: { data: unknown; model: string }) => boolean,
   ) {
     const provider = roleProvider(role, input.provider);
     const stepInput = { provider, prompt, system, images, schemaVersion: 2 };
     if (planning) {
-      const checkpoint = await store.replay!<{ data: unknown; model: string }>(key, stepInput);
+      const checkpoint = await store.replay!<{ data: unknown; model: string }>(key, stepInput, canReplay);
       if (!checkpoint.hit) throw new MissingBaseCall();
       return { ...checkpoint.output, data: output.parse(checkpoint.output.data) };
     }
@@ -315,7 +316,7 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
         },
       });
       return validate ? validate(generated) : generated;
-    });
+    }, canReplay);
     // Normalize replayed PostgreSQL jsonb outputs back through the Zod schema so
     // downstream JSON.stringify prompts keep identical key order and input_hash on Resume.
     return { ...result, data: output.parse(result.data) };
@@ -521,6 +522,22 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
       const frontendBaseSystem = `${codeSystemPrompt(project.template, spec.needsBackend, "frontend")}\n${ROLE_PROMPTS.frontend}`;
       const entryFilePath = project.template === "expo" ? "App.tsx" : "src/App.tsx";
 
+      type FrontendOutput = { data: z.infer<typeof codeOutputSchema>; model: string };
+      const frontendSyntaxIssues = (data: FrontendOutput["data"]) =>
+        filterOwnedFiles(data.files, "frontend", false)
+          .filter(({ path }) => /\.[cm]?[jt]sx?$/i.test(path))
+          .flatMap(({ path, content }) => checkTypeScriptSyntax(path, content, true));
+      const validateFrontend = stagedBackend ? (result: FrontendOutput) => {
+        const first = frontendSyntaxIssues(result.data)[0];
+        if (first) throw new Error(`اعتبارسنجی فرانت‌اند ناموفق بود: ${first.file}:${first.line ?? 1} — ${first.message}`);
+        return result;
+      } : undefined;
+      // Preserve valid old checkpoints and use the same test for planning and execution.
+      const canReplayFrontend = stagedBackend ? (result: { data: unknown; model: string }) => {
+        const parsed = codeOutputSchema.safeParse(result?.data);
+        return parsed.success && frontendSyntaxIssues(parsed.data).length === 0;
+      } : undefined;
+
       const runFrontend = async () => {
         if (!splitFrontend) {
           const single = await call(
@@ -533,6 +550,9 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
             }),
             FRONTEND_SINGLE_PASS_MAX_OUTPUT_TOKENS,
             frontendBaseSystem,
+            undefined,
+            validateFrontend,
+            canReplayFrontend,
           );
           return {
             fileBatches: [single.data.files],
@@ -576,6 +596,9 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
                 }),
                 FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS,
                 `${frontendBaseSystem}\nPHASE 1 OF 2 (FOUNDATION ONLY): Ignore the ${entryFilePath} entry-file requirement for this step only — Phase 2 will output ${entryFilePath} and every approved screen. Keep exports clean, strictly typed, and compact (well under ${FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS} tokens).`,
+                undefined,
+                validateFrontend,
+                canReplayFrontend,
               ).catch((error: unknown) => {
                 if (error instanceof MissingBaseCall) throw new MissingBaseCall(2);
                 throw error;
@@ -600,6 +623,9 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
           }),
           FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
           `${frontendBaseSystem}\nPHASE 2 OF 2 (SCREENS & ENTRY): Reuse the pre-built foundation files in existingFiles (types, seed data, storage helpers, Layout, StatCard, EmptyState) without repeating unchanged files. Implement 100% of approved screens, features, and business modules concisely so the complete JSON fits comfortably under ${FRONTEND_SCREENS_MAX_OUTPUT_TOKENS} tokens.`,
+          undefined,
+          validateFrontend,
+          canReplayFrontend,
         );
 
         return {
