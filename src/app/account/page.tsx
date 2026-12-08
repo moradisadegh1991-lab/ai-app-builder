@@ -51,7 +51,7 @@ export default async function AccountPage() {
   return (
     <div className="min-h-dvh">
       <Header user={user} />
-      <main id="main-content" className="page-container py-8" dir="rtl">
+      <main id="main-content" className="page-container py-8">
         <AccountDashboard
           user={{
             id: user.id,
@@ -70,6 +70,7 @@ export default async function AccountPage() {
           tickets={myTickets}
           paymentGateways={cfg.payments}
           extraTokenPricing={cfg.extraTokenPricing}
+          plans={cfg.plans}
         />
       </main>
     </div>

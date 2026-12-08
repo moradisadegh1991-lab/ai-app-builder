@@ -10,7 +10,15 @@ import { Icon } from "./ui/Icon";
 /** Header for signed-out visitors (landing, pricing) with slide-out drawer menu. */
 export function PublicHeader() {
   const [open, setOpen] = useState(false);
-  const { lang } = useLanguage();
+  const { lang, dir } = useLanguage();
+  const isLtr = dir === "ltr";
+  const t = {
+    skip: lang === "en" ? "Skip to main content" : lang === "ar" ? "الانتقال إلى المحتوى الرئيسي" : "رفتن به محتوای اصلی",
+    openMenu: lang === "en" ? "Open menu" : lang === "ar" ? "فتح القائمة" : "باز کردن منو",
+    closeMenu: lang === "en" ? "Close menu" : lang === "ar" ? "إغلاق القائمة" : "بستن منو",
+    mainNav: lang === "en" ? "Main navigation" : lang === "ar" ? "القائمة الرئيسية" : "منوی اصلی",
+    drawerNav: lang === "en" ? "Navigation drawer" : lang === "ar" ? "قائمة التنقل" : "منوی کشویی",
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -37,14 +45,14 @@ export function PublicHeader() {
   return (
     <header className="app-header public-header">
       <a href="#main-content" className="skip-link">
-        رفتن به محتوای اصلی
+        {t.skip}
       </a>
       <div className="page-container flex h-15 items-center gap-3">
         <button
           type="button"
           onClick={() => setOpen(true)}
           aria-expanded={open}
-          aria-label="باز کردن منو"
+          aria-label={t.openMenu}
           className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line bg-surface-2 px-2.5 text-xs font-extrabold text-fg transition hover:border-primary-line hover:text-primary"
         >
           <Icon name="menu" size={16} />
@@ -53,7 +61,7 @@ export function PublicHeader() {
 
         <Brand />
 
-        <nav aria-label="منوی اصلی" className="ms-4 hidden items-center gap-1 lg:flex">
+        <nav aria-label={t.mainNav} className="ms-4 hidden items-center gap-1 lg:flex">
           {links.slice(0, 5).map((item) => (
             <Link key={item.href} href={item.href} className="nav-link">
               {item.label}
@@ -73,7 +81,7 @@ export function PublicHeader() {
       </div>
 
       {open && (
-        <div className="fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="منوی کشویی">
+        <div className="fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label={t.drawerNav}>
           <div className="drawer-backdrop fixed inset-0 bg-black/50 backdrop-blur-xs" onClick={() => setOpen(false)} />
           <aside className="drawer-panel relative z-10 flex h-dvh w-76 max-w-[85vw] flex-col border-e border-line bg-surface shadow-pop">
             <div className="flex items-center justify-between border-b border-line px-4 py-3.5">
@@ -81,7 +89,7 @@ export function PublicHeader() {
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                aria-label="بستن منو"
+                aria-label={t.closeMenu}
                 className="grid size-9 place-items-center rounded-xl border border-line bg-surface-2 text-muted"
               >
                 <Icon name="x" size={16} />
@@ -96,7 +104,7 @@ export function PublicHeader() {
                   className="flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-bold text-fg-2 transition hover:bg-surface-2 hover:text-primary"
                 >
                   <span>{item.label}</span>
-                  <Icon name="chevron-left" size={14} />
+                  <Icon name={isLtr ? "chevron-right" : "chevron-left"} size={14} />
                 </Link>
               ))}
             </nav>

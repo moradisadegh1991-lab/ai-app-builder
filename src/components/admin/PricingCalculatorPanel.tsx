@@ -51,6 +51,10 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
   );
 
   async function savePlan(planId: PlanId, draft: DynamicPlanConfig) {
+    if (draft.weeklyTokens < draft.windowTokens) {
+      setNotice({ ok: false, text: "سهمیه هفتگی نمی‌تواند از سهمیه ۵ ساعته کمتر باشد." });
+      return;
+    }
     setSaving(true);
     setNotice(null);
     try {
@@ -63,6 +67,7 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
           windowTokens: draft.windowTokens,
           weeklyTokens: draft.weeklyTokens,
           maxProjects: draft.maxProjects,
+          monthlyCloudApkBuilds: draft.monthlyCloudApkBuilds ?? null,
           priceToman: draft.priceToman,
           priceUsd: draft.priceUsd,
           allowedModels: draft.allowedModels,
@@ -85,10 +90,12 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
     try {
       const plusNext = { ...plans.plus, priceToman: recommended.plusToman, priceUsd: recommended.plusUsd };
       const proNext = { ...plans.pro, priceToman: recommended.proToman, priceUsd: recommended.proUsd };
+      const maxNext = { ...plans.max, priceToman: recommended.maxToman, priceUsd: recommended.maxUsd };
 
       for (const [id, d] of [
         ["plus", plusNext],
         ["pro", proNext],
+        ["max", maxNext],
       ] as const) {
         const res = await fetch("/api/platform/config", {
           method: "PUT",
@@ -97,8 +104,9 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
             action: "plan_config",
             planId: id,
             windowTokens: d.windowTokens,
-            weeklyTokens: d.weeklyTokens,
+            weeklyTokens: Math.max(d.windowTokens, d.weeklyTokens),
             maxProjects: d.maxProjects,
+            monthlyCloudApkBuilds: d.monthlyCloudApkBuilds ?? null,
             priceToman: d.priceToman,
             priceUsd: d.priceUsd,
             allowedModels: d.allowedModels,
@@ -121,7 +129,7 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
         setPlans(topJson.config.plans);
         setExtraPricing(topJson.config.extraTokenPricing);
       }
-      setNotice({ ok: true, text: "نرخ‌های محاسبه‌شده برای طرح پلاس، حرفه‌ای و خرید توکن اضافی اعمال شد." });
+      setNotice({ ok: true, text: "نرخ‌های محاسبه‌شده برای طرح‌های پلاس، حرفه‌ای، مکس و خرید توکن اضافی اعمال شد." });
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message });
     } finally {
@@ -213,7 +221,7 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
         </div>
 
         {/* Calculated Output Cards */}
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl border border-primary-line bg-primary-soft/40 p-4">
             <div className="text-xs font-bold text-primary-soft-fg">پیشنهاد قیمت طرح پلاس</div>
             <div className="mt-1 text-xl font-black text-fg">{recommended.plusToman.toLocaleString("fa-IR")} تومان</div>
@@ -223,6 +231,11 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
             <div className="text-xs font-bold text-primary-soft-fg">پیشنهاد قیمت طرح حرفه‌ای (Pro)</div>
             <div className="mt-1 text-xl font-black text-fg">{recommended.proToman.toLocaleString("fa-IR")} تومان</div>
             <div className="text-xs text-muted" dir="ltr">~ ${recommended.proUsd} / month</div>
+          </div>
+          <div className="rounded-xl border border-primary-line bg-primary-soft/40 p-4">
+            <div className="text-xs font-bold text-primary-soft-fg">پیشنهاد قیمت طرح مکس (Max)</div>
+            <div className="mt-1 text-xl font-black text-fg">{recommended.maxToman.toLocaleString("fa-IR")} تومان</div>
+            <div className="text-xs text-muted" dir="ltr">~ ${recommended.maxUsd} / month</div>
           </div>
           <div className="rounded-xl border border-success-line bg-success-soft/40 p-4">
             <div className="text-xs font-bold text-success-fg">پیشنهاد هر ۱۰۰ هزار توکن اضافی</div>
@@ -234,13 +247,13 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
 
       {/* Dynamic Plan Limits, Projects & Allowed Models Editor */}
       <section className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
-        <h2 className="text-base font-extrabold text-fg">تنظیم سهمیه، تعداد پروژه و مدل‌های مجاز هر سطح مشتری</h2>
+        <h2 className="text-base font-extrabold text-fg">تنظیم سهمیه، تعداد پروژه، بیلد ابری APK و مدل‌های مجاز هر سطح</h2>
         <p className="mt-1 text-xs text-muted">
-          مدیر سیستم و توسعه‌دهنده می‌توانند سقف توکن ۵ ساعته، هفتگی، تعداد پروژه و مدل‌های مجاز هر سطح (رایگان، پلاس، حرفه‌ای) را تغییر دهند.
+          تغییرات ذخیره شده بلافاصله در صفحه تعرفه‌ها، درگاه زرین‌پال/Stripe، خرید رمزارز و محدودیت‌های مصرف اعمال می‌شوند (رایگان، پلاس، حرفه‌ای، مکس).
         </p>
 
-        <div className="mt-4 grid gap-4 lg:grid-cols-3">
-          {(["free", "plus", "pro"] as const).map((planId) => {
+        <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          {(["free", "plus", "pro", "max"] as const).map((planId) => {
             const p = plans[planId];
             return (
               <div key={planId} className="flex flex-col justify-between gap-4 rounded-2xl border border-line bg-surface-2 p-4">
@@ -280,9 +293,10 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
                       />
                     </label>
                     <label className="flex flex-col gap-1">
-                      <span className="text-muted">حداکثر پروژه</span>
+                      <span className="text-muted">حداکثر پروژه (۰=نامحدود)</span>
                       <input
                         type="number"
+                        min={0}
                         className="input !py-1 text-xs"
                         value={p.maxProjects ?? 0}
                         onChange={(e) => {
@@ -295,15 +309,47 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
                       />
                     </label>
                     <label className="flex flex-col gap-1">
+                      <span className="text-muted">بیلد ابری APK ماهانه</span>
+                      <input
+                        type="number"
+                        min={0}
+                        className="input !py-1 text-xs"
+                        value={p.monthlyCloudApkBuilds ?? 0}
+                        onChange={(e) => {
+                          const v = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                          setPlans((prev) => ({
+                            ...prev,
+                            [planId]: { ...prev[planId], monthlyCloudApkBuilds: v },
+                          }));
+                        }}
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
                       <span className="text-muted">قیمت تومانی</span>
                       <input
                         type="number"
+                        min={0}
                         className="input !py-1 text-xs"
                         value={p.priceToman}
                         onChange={(e) =>
                           setPlans((prev) => ({
                             ...prev,
-                            [planId]: { ...prev[planId], priceToman: Number(e.target.value) || 0 },
+                            [planId]: { ...prev[planId], priceToman: Math.max(0, Number(e.target.value) || 0) },
+                          }))
+                        }
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="text-muted">قیمت دلاری (USD)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        className="input !py-1 text-xs"
+                        value={p.priceUsd}
+                        onChange={(e) =>
+                          setPlans((prev) => ({
+                            ...prev,
+                            [planId]: { ...prev[planId], priceUsd: Math.max(0, Number(e.target.value) || 0) },
                           }))
                         }
                       />

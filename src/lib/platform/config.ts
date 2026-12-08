@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { AGENT_ROLES, type AgentRole } from "@/lib/agents/contracts";
 import { isDeveloperEmail } from "./developer";
@@ -17,10 +17,14 @@ import {
 
 export * from "./shared";
 
-const DATA_DIR = path.join(process.cwd(), ".data");
-const CONFIG_FILE = path.join(DATA_DIR, "platform-config.json");
+function resolveConfigFile(): string {
+  const override = process.env.PLATFORM_CONFIG_PATH?.trim();
+  if (override) return override;
+  return path.join(/*turbopackIgnore: true*/ process.cwd(), ".data", "platform-config.json");
+}
 
 let cachedConfig: PlatformConfig | null = null;
+let cachedConfigPath: string | null = null;
 
 function defaultPlatformConfig(): PlatformConfig {
   return {
@@ -42,14 +46,16 @@ function defaultPlatformConfig(): PlatformConfig {
 }
 
 export function getPlatformConfig(): PlatformConfig {
-  if (cachedConfig) return cachedConfig;
+  const configFile = resolveConfigFile();
+  if (cachedConfig && cachedConfigPath === configFile) return cachedConfig;
   const fallback = defaultPlatformConfig();
   try {
-    if (!existsSync(CONFIG_FILE)) {
+    if (!existsSync(/*turbopackIgnore: true*/ configFile)) {
       cachedConfig = fallback;
+      cachedConfigPath = configFile;
       return cachedConfig;
     }
-    const raw = JSON.parse(readFileSync(CONFIG_FILE, "utf8")) as Partial<PlatformConfig>;
+    const raw = JSON.parse(readFileSync(/*turbopackIgnore: true*/ configFile, "utf8")) as Partial<PlatformConfig>;
     cachedConfig = {
       userRoles: { ...fallback.userRoles, ...(raw.userRoles ?? {}), [PRIMARY_DEVELOPER_EMAIL]: "developer" },
       rolePermissions: {
@@ -73,19 +79,25 @@ export function getPlatformConfig(): PlatformConfig {
       cryptoOrders: Array.isArray(raw.cryptoOrders) ? raw.cryptoOrders : [],
       supportTickets: Array.isArray(raw.supportTickets) ? raw.supportTickets : [],
     };
+    cachedConfigPath = configFile;
     return cachedConfig;
   } catch {
     cachedConfig = fallback;
+    cachedConfigPath = configFile;
     return cachedConfig;
   }
 }
 
 export function savePlatformConfig(next: PlatformConfig): PlatformConfig {
+  const configFile = resolveConfigFile();
   next.userRoles[PRIMARY_DEVELOPER_EMAIL] = "developer";
   cachedConfig = next;
+  cachedConfigPath = configFile;
   try {
-    mkdirSync(DATA_DIR, { recursive: true });
-    writeFileSync(CONFIG_FILE, JSON.stringify(next, null, 2), "utf8");
+    mkdirSync(/*turbopackIgnore: true*/ path.dirname(configFile), { recursive: true });
+    const tmpFile = `${configFile}.${process.pid}.${Date.now()}.tmp`;
+    writeFileSync(/*turbopackIgnore: true*/ tmpFile, JSON.stringify(next, null, 2), "utf8");
+    renameSync(/*turbopackIgnore: true*/ tmpFile, /*turbopackIgnore: true*/ configFile);
   } catch {
     // Keep in-memory state in read-only environments.
   }
@@ -94,6 +106,7 @@ export function savePlatformConfig(next: PlatformConfig): PlatformConfig {
 
 export function clearPlatformConfigCache() {
   cachedConfig = null;
+  cachedConfigPath = null;
 }
 
 export function resolveUserRole(email: string | null | undefined, userId?: string): UserRole {

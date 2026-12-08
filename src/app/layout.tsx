@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Vazirmatn } from "next/font/google";
 import { LanguageProvider } from "@/components/LanguageProvider";
 import { SupportWidget } from "@/components/SupportWidget";
+import { langDir } from "@/lib/i18n";
+import { getServerLanguage } from "@/lib/i18n-server";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "glisse/styles.css";
 import "./globals.css";
@@ -26,15 +28,18 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const initialLang = await getServerLanguage();
+  const dir = langDir(initialLang);
+
   return (
     // data-theme is replaced before first paint by THEME_INIT_SCRIPT, hence suppressHydrationWarning.
-    <html lang="fa" dir="rtl" data-theme="light" className={vazirmatn.variable} suppressHydrationWarning>
+    <html lang={initialLang} dir={dir} data-theme="light" className={vazirmatn.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-dvh font-sans">
-        <LanguageProvider>
+        <LanguageProvider initialLang={initialLang}>
           {children}
           <SupportWidget />
         </LanguageProvider>

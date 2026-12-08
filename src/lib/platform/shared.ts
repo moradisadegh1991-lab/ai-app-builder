@@ -26,6 +26,7 @@ export interface DynamicPlanConfig {
   windowTokens: number;
   weeklyTokens: number;
   maxProjects: number | null;
+  monthlyCloudApkBuilds?: number | null;
   priceToman: number;
   priceUsd: number;
   allowedModels: string[];
@@ -155,6 +156,7 @@ export const DEFAULT_DYNAMIC_PLANS: Record<PlanId, DynamicPlanConfig> = {
     windowTokens: 100_000,
     weeklyTokens: 300_000,
     maxProjects: 2,
+    monthlyCloudApkBuilds: 2,
     priceToman: 0,
     priceUsd: 0,
     allowedModels: ["Gemini-2.5-Flash", "gpt-5-mini", "claude-haiku-4-5"],
@@ -165,6 +167,7 @@ export const DEFAULT_DYNAMIC_PLANS: Record<PlanId, DynamicPlanConfig> = {
     windowTokens: 150_000,
     weeklyTokens: 400_000,
     maxProjects: 10,
+    monthlyCloudApkBuilds: 15,
     priceToman: 1_500_000,
     priceUsd: 20,
     allowedModels: ["Gemini-2.5-Pro", "Kimi-K2.6", "Gemini-2.5-Flash", "gpt-5", "gpt-5-mini", "claude-sonnet-4-6"],
@@ -175,6 +178,7 @@ export const DEFAULT_DYNAMIC_PLANS: Record<PlanId, DynamicPlanConfig> = {
     windowTokens: 600_000,
     weeklyTokens: 2_000_000,
     maxProjects: 50,
+    monthlyCloudApkBuilds: 60,
     priceToman: 6_500_000,
     priceUsd: 100,
     allowedModels: [
@@ -193,6 +197,7 @@ export const DEFAULT_DYNAMIC_PLANS: Record<PlanId, DynamicPlanConfig> = {
     windowTokens: 1_500_000,
     weeklyTokens: 5_000_000,
     maxProjects: null,
+    monthlyCloudApkBuilds: 200,
     priceToman: 13_000_000,
     priceUsd: 200,
     allowedModels: [
@@ -346,11 +351,13 @@ export function calculateRecommendedPrices(input: z.infer<typeof pricingCalculat
 
   const plusRaw = (fixedPerUser + (v.plusAvgTokensPerMonth / 1_000_000) * v.aiCostPerMillionToman) * marginMultiplier;
   const proRaw = (fixedPerUser * 1.5 + (v.proAvgTokensPerMonth / 1_000_000) * v.aiCostPerMillionToman) * marginMultiplier;
+  const maxRaw = (fixedPerUser * 2.2 + ((v.proAvgTokensPerMonth * 2.2) / 1_000_000) * v.aiCostPerMillionToman) * marginMultiplier;
   const extra100kRaw = 0.1 * v.aiCostPerMillionToman * (marginMultiplier * 1.15);
 
   const roundThousand = (n: number) => Math.max(10_000, Math.round(n / 10_000) * 10_000);
   const plusToman = roundThousand(plusRaw);
   const proToman = roundThousand(proRaw);
+  const maxToman = Math.max(proToman + 100_000, roundThousand(maxRaw));
   const extra100kToman = roundThousand(extra100kRaw);
 
   return {
@@ -358,6 +365,8 @@ export function calculateRecommendedPrices(input: z.infer<typeof pricingCalculat
     plusUsd: Math.max(5, Math.round(plusToman / v.usdToToman)),
     proToman,
     proUsd: Math.max(15, Math.round(proToman / v.usdToToman)),
+    maxToman,
+    maxUsd: Math.max(30, Math.round(maxToman / v.usdToToman)),
     extra100kToman,
     extra100kUsd: Math.max(1, Number((extra100kToman / v.usdToToman).toFixed(2))),
   };

@@ -1,8 +1,11 @@
 import { desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { PLANS, WINDOW_HOURS } from "@/lib/billing/plans";
+import { getEffectivePlan } from "@/lib/billing/effective-plans";
+import { WINDOW_HOURS } from "@/lib/billing/plans";
+import { effectiveTokenLimits } from "@/lib/billing/subscription";
 import { db, schema } from "@/lib/db";
 import { HttpError } from "@/lib/http";
+import { isDeveloperEmail } from "@/lib/platform/developer";
 import { queryRows } from "@/lib/workflows/sql";
 
 export interface AdminUserRow {
@@ -18,7 +21,9 @@ export interface AdminUserRow {
   windowLimit: number;
   weekTokensUsed: number;
   weekLimit: number;
+  bonusTokens: number;
   paidToman: number;
+  paidUsdCents: number;
   createdAt: string;
 }
 
@@ -68,6 +73,7 @@ export async function loadAdminUsers(search = "", limit = 100): Promise<AdminUse
     window_tokens: number | string;
     week_tokens: number | string;
     paid_toman: number | string;
+    paid_usd_cents: number | string;
     created_at: string | Date;
   }>(sql`
     select
@@ -82,6 +88,7 @@ export async function loadAdminUsers(search = "", limit = 100): Promise<AdminUse
       coalesce((select sum(ur.input_tokens + ur.output_tokens) from usage_records ur where ur.user_id = u.id and ur.used_platform_key = true and ur.created_at >= now() - make_interval(hours => ${WINDOW_HOURS})), 0)::bigint as window_tokens,
       coalesce((select sum(ur.input_tokens + ur.output_tokens) from usage_records ur where ur.user_id = u.id and ur.used_platform_key = true and ur.created_at >= now() - interval '7 days'), 0)::bigint as week_tokens,
       coalesce((select sum(pay.amount) from payments pay where pay.user_id = u.id and pay.status = 'paid' and pay.currency = 'IRT'), 0)::bigint as paid_toman,
+      coalesce((select sum(pay.amount) from payments pay where pay.user_id = u.id and pay.status = 'paid' and pay.currency = 'usd'), 0)::bigint as paid_usd_cents,
       u.created_at
     from users u
     left join subscriptions s on s.user_id = u.id
@@ -92,7 +99,9 @@ export async function loadAdminUsers(search = "", limit = 100): Promise<AdminUse
 
   return rows.map((r) => {
     const planId: schema.PlanId = r.sub_plan ?? "free";
-    const planDef = PLANS[planId];
+    const planDef = getEffectivePlan(planId);
+    const isDev = isDeveloperEmail(r.email);
+    const limits = effectiveTokenLimits(r.id, planDef, isDev);
     return {
       id: r.id,
       email: r.email,
@@ -103,10 +112,12 @@ export async function loadAdminUsers(search = "", limit = 100): Promise<AdminUse
       projectCount: Number(r.project_count ?? 0),
       totalTokens: Number(r.total_tokens ?? 0),
       windowTokensUsed: Number(r.window_tokens ?? 0),
-      windowLimit: planDef.windowTokens,
+      windowLimit: limits.windowTokens,
       weekTokensUsed: Number(r.week_tokens ?? 0),
-      weekLimit: planDef.weeklyTokens,
+      weekLimit: limits.weeklyTokens,
+      bonusTokens: limits.bonus,
       paidToman: Number(r.paid_toman ?? 0),
+      paidUsdCents: Number(r.paid_usd_cents ?? 0),
       createdAt: new Date(r.created_at).toISOString(),
     };
   });

@@ -1,8 +1,10 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { LANG_COOKIE_NAME, langDir, normalizeLang, type AppLanguage } from "@/lib/i18n";
 
-export type AppLanguage = "fa" | "ar" | "en";
+export type { AppLanguage } from "@/lib/i18n";
 
 const STORAGE_KEY = "i2a:lang";
 
@@ -18,36 +20,65 @@ const LanguageContext = createContext<LanguageContextValue>({
   setLang: () => undefined,
 });
 
-export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<AppLanguage>("fa");
+function readCookieLang(): AppLanguage | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${LANG_COOKIE_NAME}=(fa|ar|en)(?:;|$)`));
+  return match ? normalizeLang(match[1]) : null;
+}
+
+export function LanguageProvider({
+  children,
+  initialLang = "fa",
+}: {
+  children: ReactNode;
+  initialLang?: AppLanguage;
+}) {
+  const router = useRouter();
+  const [lang, setLangState] = useState<AppLanguage>(initialLang);
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY) as AppLanguage | null;
+      const cookieLang = readCookieLang();
+      if (cookieLang) {
+        if (cookieLang !== lang) setLangState(cookieLang);
+        localStorage.setItem(STORAGE_KEY, cookieLang);
+        document.documentElement.lang = cookieLang;
+        document.documentElement.dir = langDir(cookieLang);
+        return;
+      }
+      const saved = localStorage.getItem(STORAGE_KEY);
       if (saved === "fa" || saved === "ar" || saved === "en") {
-        setLangState(saved);
-        document.documentElement.lang = saved;
-        document.documentElement.dir = saved === "en" ? "ltr" : "rtl";
+        document.cookie = `${LANG_COOKIE_NAME}=${saved}; path=/; max-age=31536000; SameSite=Lax`;
+        if (saved !== lang) {
+          setLangState(saved);
+          document.documentElement.lang = saved;
+          document.documentElement.dir = langDir(saved);
+          router.refresh();
+        }
       }
     } catch {
       // Ignore storage errors
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function setLang(next: AppLanguage) {
-    setLangState(next);
+    const normalized = normalizeLang(next);
+    setLangState(normalized);
     try {
-      localStorage.setItem(STORAGE_KEY, next);
-      document.cookie = `i2a_lang=${next}; path=/; max-age=31536000; SameSite=Lax`;
+      localStorage.setItem(STORAGE_KEY, normalized);
+      document.cookie = `${LANG_COOKIE_NAME}=${normalized}; path=/; max-age=31536000; SameSite=Lax`;
     } catch {
       // Ignore storage errors
     }
-    document.documentElement.lang = next;
-    document.documentElement.dir = next === "en" ? "ltr" : "rtl";
+    document.documentElement.lang = normalized;
+    document.documentElement.dir = langDir(normalized);
+    // Refresh active Server Components (e.g. /pricing, /account) so SSR content matches immediately.
+    router.refresh();
   }
 
   return (
-    <LanguageContext.Provider value={{ lang, dir: lang === "en" ? "ltr" : "rtl", setLang }}>
+    <LanguageContext.Provider value={{ lang, dir: langDir(lang), setLang }}>
       {children}
     </LanguageContext.Provider>
   );

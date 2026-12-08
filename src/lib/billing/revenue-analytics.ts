@@ -18,6 +18,8 @@ export interface RawRevenueSnapshot {
     paidToman: number;
     paidUsdCents: number;
     paidOrders: number;
+    paidTomanOrders?: number;
+    paidUsdOrders?: number;
     pendingOrders: number;
     failedOrders: number;
     payingCustomers: number;
@@ -74,6 +76,7 @@ export interface RevenueDashboardMetrics extends RawRevenueSnapshot {
   marginReconciled: boolean;
   costPerSucceededRunToman: number | null;
   avgOrderToman: number | null;
+  avgOrderUsdCents: number | null;
   workflowSuccessRatePct: number | null;
   breakEvenProgressPct: number | null;
 }
@@ -113,9 +116,28 @@ export function computeRevenueMetrics(snapshot: RawRevenueSnapshot): RevenueDash
       ? Math.round(totalAttributedPlatformCostToman / snapshot.deliveryWindow.runsSucceeded)
       : null;
 
-  const tomanOrdersEstimate =
-    snapshot.paymentsWindow.paidToman > 0 && snapshot.paymentsWindow.paidOrders > 0 && snapshot.paymentsWindow.paidUsdCents === 0
-      ? Math.round(snapshot.paymentsWindow.paidToman / snapshot.paymentsWindow.paidOrders)
+  const tomanOrderCount =
+    snapshot.paymentsWindow.paidTomanOrders !== undefined
+      ? snapshot.paymentsWindow.paidTomanOrders
+      : snapshot.paymentsWindow.paidUsdCents === 0
+        ? snapshot.paymentsWindow.paidOrders
+        : 0;
+
+  const avgOrderToman =
+    snapshot.paymentsWindow.paidToman > 0 && tomanOrderCount > 0
+      ? Math.round(snapshot.paymentsWindow.paidToman / tomanOrderCount)
+      : null;
+
+  const usdOrderCount =
+    snapshot.paymentsWindow.paidUsdOrders !== undefined
+      ? snapshot.paymentsWindow.paidUsdOrders
+      : snapshot.paymentsWindow.paidToman === 0
+        ? snapshot.paymentsWindow.paidOrders
+        : 0;
+
+  const avgOrderUsdCents =
+    snapshot.paymentsWindow.paidUsdCents > 0 && usdOrderCount > 0
+      ? Math.round(snapshot.paymentsWindow.paidUsdCents / usdOrderCount)
       : null;
 
   const completedRuns = snapshot.deliveryWindow.runsSucceeded + snapshot.deliveryWindow.runsFailed;
@@ -137,10 +159,127 @@ export function computeRevenueMetrics(snapshot: RawRevenueSnapshot): RevenueDash
     contributionMarginToman,
     marginReconciled,
     costPerSucceededRunToman,
-    avgOrderToman: tomanOrdersEstimate,
+    avgOrderToman,
+    avgOrderUsdCents,
     workflowSuccessRatePct,
     breakEvenProgressPct,
   };
+}
+
+function csvCell(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return "";
+  let s = String(value);
+  // Prevent CSV spreadsheet formula injection when opened in Excel/Sheets.
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  if (/[",\n\r]/.test(s)) return `"${s.replaceAll('"', '""')}"`;
+  return s;
+}
+
+/**
+ * Generates an Excel-friendly UTF-8 BOM CSV accounting export of summary KPIs
+ * and recent paid ledger entries.
+ */
+export function formatRevenueCsv(metrics: RevenueDashboardMetrics): string {
+  const lines: string[] = [
+    "section,metric_or_id,value_or_provider,plan,amount,currency,timestamp",
+    [
+      "summary",
+      "window_days",
+      metrics.windowDays,
+      "",
+      metrics.windowDays,
+      "days",
+      "",
+    ]
+      .map(csvCell)
+      .join(","),
+    [
+      "summary",
+      "paid_revenue_toman",
+      metrics.paymentsWindow.paidToman,
+      "",
+      metrics.paymentsWindow.paidToman,
+      "IRT",
+      "",
+    ]
+      .map(csvCell)
+      .join(","),
+    [
+      "summary",
+      "paid_revenue_usd",
+      (metrics.paymentsWindow.paidUsdCents / 100).toFixed(2),
+      "",
+      (metrics.paymentsWindow.paidUsdCents / 100).toFixed(2),
+      "USD",
+      "",
+    ]
+      .map(csvCell)
+      .join(","),
+    [
+      "summary",
+      "platform_ai_cost_toman",
+      metrics.totalAttributedPlatformCostToman,
+      "",
+      metrics.totalAttributedPlatformCostToman,
+      "IRT",
+      "",
+    ]
+      .map(csvCell)
+      .join(","),
+    [
+      "summary",
+      "contribution_margin_toman",
+      metrics.contributionMarginToman,
+      "",
+      metrics.contributionMarginToman,
+      "IRT",
+      "",
+    ]
+      .map(csvCell)
+      .join(","),
+    [
+      "summary",
+      "active_paid_subscribers",
+      metrics.activePaidSubscribers,
+      "",
+      metrics.activePaidSubscribers,
+      "users",
+      "",
+    ]
+      .map(csvCell)
+      .join(","),
+    [
+      "summary",
+      "margin_reconciled",
+      metrics.marginReconciled ? "yes" : "no",
+      "",
+      "",
+      "",
+      "",
+    ]
+      .map(csvCell)
+      .join(","),
+  ];
+
+  for (const order of metrics.recentPaidOrders) {
+    const displayAmount =
+      order.currency === "usd" ? (order.amount / 100).toFixed(2) : order.amount;
+    lines.push(
+      [
+        "ledger",
+        order.id,
+        order.provider,
+        order.plan,
+        displayAmount,
+        order.currency.toUpperCase(),
+        order.paidAt ?? "",
+      ]
+        .map(csvCell)
+        .join(","),
+    );
+  }
+
+  return `\uFEFF${lines.join("\n")}\n`;
 }
 
 export async function loadRevenueDashboard(windowDays = 30): Promise<RevenueDashboardMetrics> {
@@ -175,6 +314,8 @@ export async function loadRevenueDashboard(windowDays = 30): Promise<RevenueDash
       paid_toman: string | number;
       paid_usd_cents: string | number;
       paid_orders: number;
+      paid_toman_orders: number;
+      paid_usd_orders: number;
       pending_orders: number;
       failed_orders: number;
       paying_customers: number;
@@ -182,6 +323,8 @@ export async function loadRevenueDashboard(windowDays = 30): Promise<RevenueDash
       select coalesce(sum(amount) filter (where status = 'paid' and currency = 'IRT'), 0)::bigint as paid_toman,
              coalesce(sum(amount) filter (where status = 'paid' and currency = 'usd'), 0)::bigint as paid_usd_cents,
              count(*) filter (where status = 'paid')::int as paid_orders,
+             count(*) filter (where status = 'paid' and currency = 'IRT')::int as paid_toman_orders,
+             count(*) filter (where status = 'paid' and currency = 'usd')::int as paid_usd_orders,
              count(*) filter (where status = 'pending')::int as pending_orders,
              count(*) filter (where status = 'failed')::int as failed_orders,
              count(distinct user_id) filter (where status = 'paid')::int as paying_customers
@@ -303,6 +446,8 @@ export async function loadRevenueDashboard(windowDays = 30): Promise<RevenueDash
       paidToman: Number(payWinRow?.paid_toman ?? 0),
       paidUsdCents: Number(payWinRow?.paid_usd_cents ?? 0),
       paidOrders: Number(payWinRow?.paid_orders ?? 0),
+      paidTomanOrders: Number(payWinRow?.paid_toman_orders ?? 0),
+      paidUsdOrders: Number(payWinRow?.paid_usd_orders ?? 0),
       pendingOrders: Number(payWinRow?.pending_orders ?? 0),
       failedOrders: Number(payWinRow?.failed_orders ?? 0),
       payingCustomers: Number(payWinRow?.paying_customers ?? 0),

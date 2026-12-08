@@ -43,19 +43,7 @@ export function AdminUsersManager({ initialUsers }: { initialUsers: AdminUserRow
       });
       const json = (await res.json()) as { error?: string; subscription?: { plan: PlanId; currentPeriodEnd: string | null } };
       if (!res.ok) throw new Error(json.error ?? "بروزرسانی اشتراک ناموفق بود.");
-      setUsers((prev) =>
-        prev.map((u) => {
-          if (u.id !== user.id) return u;
-          const nextPlan = json.subscription?.plan ?? plan;
-          return {
-            ...u,
-            plan: nextPlan,
-            windowLimit: PLANS[nextPlan].windowTokens,
-            weekLimit: PLANS[nextPlan].weeklyTokens,
-            planExpiresAt: json.subscription?.currentPeriodEnd ?? null,
-          };
-        }),
-      );
+      await searchUsers(query);
       setNotice({
         ok: true,
         text: `طرح کاربر ${user.email} با موفقیت به «${PLANS[plan].name}» تغییر یافت.`,
@@ -121,7 +109,7 @@ export function AdminUsersManager({ initialUsers }: { initialUsers: AdminUserRow
                 <th className="pb-3 font-semibold">کاربر</th>
                 <th className="pb-3 font-semibold">پروژه‌ها</th>
                 <th className="pb-3 font-semibold">سهمیه ۵ ساعته / هفتگی</th>
-                <th className="pb-3 font-semibold">پرداخت ریالی</th>
+                <th className="pb-3 font-semibold">پرداخت ریالی / ارزی</th>
                 <th className="pb-3 font-semibold">طرح فعلی</th>
                 <th className="pb-3 font-semibold">تغییر طرح / تمدید</th>
               </tr>
@@ -173,7 +161,19 @@ export function AdminUsersManager({ initialUsers }: { initialUsers: AdminUserRow
                         );
                       })()}
                     </td>
-                    <td className="py-3 font-bold text-fg">{u.paidToman.toLocaleString("fa-IR")} تومان</td>
+                    <td className="py-3 font-bold text-fg">
+                      <div>{u.paidToman.toLocaleString("fa-IR")} تومان</div>
+                      {u.paidUsdCents > 0 && (
+                        <div className="mt-0.5 font-mono text-[11px] font-semibold text-success-fg" dir="ltr">
+                          +${(u.paidUsdCents / 100).toFixed(2)} USD
+                        </div>
+                      )}
+                      {u.bonusTokens > 0 && (
+                        <div className="mt-0.5 text-[10px] font-semibold text-primary">
+                          +{u.bonusTokens.toLocaleString("fa-IR")} توکن اضافی
+                        </div>
+                      )}
+                    </td>
                     <td className="py-3">
                       <span className={`badge ${u.plan === "free" ? "" : "badge-brand"}`}>
                         {PLANS[u.plan].name}
@@ -238,7 +238,7 @@ export function AdminUsersManager({ initialUsers }: { initialUsers: AdminUserRow
                                 body: JSON.stringify({
                                   action: "user_quota",
                                   userId: u.id,
-                                  bonusTokens: 500_000,
+                                  bonusTokens: (u.bonusTokens ?? 0) + 500_000,
                                 }),
                               });
                               if (!res.ok) throw new Error("افزایش سهمیه ناموفق بود.");
@@ -247,6 +247,7 @@ export function AdminUsersManager({ initialUsers }: { initialUsers: AdminUserRow
                                   row.id === u.id
                                     ? {
                                         ...row,
+                                        bonusTokens: (row.bonusTokens ?? 0) + 500_000,
                                         windowLimit: row.windowLimit + 500_000,
                                         weekLimit: row.weekLimit + 500_000,
                                       }

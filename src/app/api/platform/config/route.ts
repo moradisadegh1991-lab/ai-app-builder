@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { grantPlan } from "@/lib/billing/subscription";
+import { db, schema } from "@/lib/db";
 import { HttpError, handleRoute, readJson } from "@/lib/http";
 import {
   FEATURE_KEYS,
   PRIMARY_DEVELOPER_EMAIL,
   getPlatformConfig,
+  hasFeatureAccess,
   isAdminOrDeveloper,
   isDeveloperAccount,
   resolveUserRole,
@@ -34,6 +36,7 @@ const updateSchema = z.discriminatedUnion("action", [
     windowTokens: z.number().int().min(10_000).max(100_000_000),
     weeklyTokens: z.number().int().min(10_000).max(500_000_000),
     maxProjects: z.number().int().min(1).max(10_000).nullable(),
+    monthlyCloudApkBuilds: z.number().int().min(0).max(10_000).nullable().optional(),
     priceToman: z.number().int().min(0).max(1_000_000_000),
     priceUsd: z.number().min(0).max(100_000),
     allowedModels: z.array(z.string().trim().min(1).max(120)).min(1).max(40),
@@ -132,12 +135,20 @@ export async function PUT(request: Request) {
         break;
       }
       case "plan_config": {
+        if (!isDev && !hasFeatureAccess(user.email, "managePlanPricing", user.id)) {
+          throw new HttpError(403, "دسترسی ویرایش طرح‌ها و تعرفه‌ها برای نقش شما فعال نیست.");
+        }
+        if (body.weeklyTokens < body.windowTokens) {
+          throw new HttpError(400, "سهمیه هفتگی نمی‌تواند کمتر از سهمیه ۵ ساعته باشد.");
+        }
         const cur = cfg.plans[body.planId];
         cfg.plans[body.planId] = {
           ...cur,
           windowTokens: body.windowTokens,
           weeklyTokens: body.weeklyTokens,
           maxProjects: body.maxProjects,
+          monthlyCloudApkBuilds:
+            body.monthlyCloudApkBuilds !== undefined ? body.monthlyCloudApkBuilds : cur.monthlyCloudApkBuilds,
           priceToman: body.priceToman,
           priceUsd: body.priceUsd,
           allowedModels: body.allowedModels,
@@ -145,6 +156,9 @@ export async function PUT(request: Request) {
         break;
       }
       case "extra_token_pricing": {
+        if (!isDev && !hasFeatureAccess(user.email, "managePlanPricing", user.id)) {
+          throw new HttpError(403, "دسترسی ویرایش نرخ توکن اضافی برای نقش شما فعال نیست.");
+        }
         cfg.extraTokenPricing = {
           tomanPer100k: body.tomanPer100k,
           usdPer100k: body.usdPer100k,
@@ -152,6 +166,16 @@ export async function PUT(request: Request) {
         break;
       }
       case "user_quota": {
+        if (!isDev && !hasFeatureAccess(user.email, "manageUserQuotas", user.id)) {
+          throw new HttpError(403, "دسترسی مدیریت سهمیه کاربران برای نقش شما فعال نیست.");
+        }
+        if (
+          body.windowTokens !== undefined &&
+          body.weeklyTokens !== undefined &&
+          body.weeklyTokens < body.windowTokens
+        ) {
+          throw new HttpError(400, "سهمیه هفتگی کاربر نمی‌تواند کمتر از سهمیه ۵ ساعته باشد.");
+        }
         cfg.userQuotas[body.userId] = {
           windowTokens: body.windowTokens,
           weeklyTokens: body.weeklyTokens,
@@ -160,6 +184,9 @@ export async function PUT(request: Request) {
         break;
       }
       case "payment_gateways": {
+        if (!isDev && !hasFeatureAccess(user.email, "managePaymentGateways", user.id)) {
+          throw new HttpError(403, "دسترسی مدیریت درگاه‌های پرداخت برای نقش شما فعال نیست.");
+        }
         cfg.payments = {
           bankGateway: body.bankGateway,
           crypto: body.crypto,
@@ -167,6 +194,9 @@ export async function PUT(request: Request) {
         break;
       }
       case "review_crypto_order": {
+        if (!isDev && !hasFeatureAccess(user.email, "managePaymentGateways", user.id)) {
+          throw new HttpError(403, "دسترسی تأیید تراکنش‌های رمزارزی برای نقش شما فعال نیست.");
+        }
         const order = cfg.cryptoOrders.find((o) => o.id === body.orderId);
         if (!order) throw new HttpError(404, "سفارش رمزارزی پیدا نشد.");
         if (order.status !== "pending") throw new HttpError(409, "این سفارش قبلاً بررسی شده است.");
@@ -178,6 +208,26 @@ export async function PUT(request: Request) {
           } else if (order.kind === "topup" && order.tokens && order.tokens > 0) {
             const cur = cfg.userQuotas[order.userId] ?? { bonusTokens: 0 };
             cfg.userQuotas[order.userId] = { ...cur, bonusTokens: (cur.bonusTokens ?? 0) + order.tokens };
+          }
+          // Record the verified crypto order idempotently in PostgreSQL `payments` ledger so FinOps & Admin accounting reflect it.
+          const amountUsdCents = Math.round((order.amountUsd ?? 0) * 100);
+          if (amountUsdCents > 0) {
+            await db()
+              .insert(schema.payments)
+              .values({
+                userId: order.userId,
+                plan: order.kind === "plan" && order.plan ? order.plan : "free",
+                provider: "crypto",
+                amount: amountUsdCents,
+                currency: "usd",
+                reference: order.id,
+                receipt: order.txHash,
+                status: "paid",
+                paidAt: new Date(),
+              })
+              .onConflictDoNothing({
+                target: [schema.payments.provider, schema.payments.reference],
+              });
           }
         }
         break;

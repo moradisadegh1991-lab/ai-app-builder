@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useLanguage } from "@/components/LanguageProvider";
+import { CHECKOUT_COPY, formatLocalizedToman, formatLocalizedUsd } from "@/lib/i18n";
 import { api } from "./api";
 
 export function CheckoutButtons({
@@ -16,18 +18,20 @@ export function CheckoutButtons({
   usdPrice: number;
   loggedIn: boolean;
 }) {
+  const { lang } = useLanguage();
+  const t = CHECKOUT_COPY[lang];
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   if (!loggedIn) {
     return (
-      <a href="/" className="btn-primary w-full">
-        برای خرید وارد شوید
+      <a href="/#login" className="btn-primary w-full justify-center">
+        {t.signInToBuy}
       </a>
     );
   }
   if (gateways.length === 0) {
-    return <p className="text-xs text-muted">درگاه پرداخت هنوز روی این پلتفرم فعال نشده است.</p>;
+    return <p className="text-xs text-muted">{t.noGatewayNotice}</p>;
   }
 
   async function pay(gateway: "zarinpal" | "stripe") {
@@ -40,21 +44,21 @@ export function CheckoutButtons({
       });
       window.location.href = redirectUrl;
     } catch (e) {
-      setError((e as Error).message);
+      setError((e as Error).message || t.checkoutFailed);
       setBusy(null);
     }
   }
 
   return (
     <div className="flex flex-col gap-2">
-      {gateways.includes("zarinpal") && tomanPrice && (
+      {gateways.includes("zarinpal") && tomanPrice && tomanPrice > 0 && (
         <button className="btn-primary w-full" disabled={busy !== null} onClick={() => pay("zarinpal")}>
-          {busy === "zarinpal" ? "انتقال به درگاه…" : `پرداخت ${tomanPrice.toLocaleString("fa-IR")} تومان (زرین‌پال)`}
+          {busy === "zarinpal" ? t.connectingGateway : t.payZarinpal(formatLocalizedToman(tomanPrice, lang))}
         </button>
       )}
-      {gateways.includes("stripe") && (
+      {gateways.includes("stripe") && usdPrice > 0 && (
         <button className="btn-secondary w-full" disabled={busy !== null} onClick={() => pay("stripe")}>
-          {busy === "stripe" ? "Redirecting…" : `پرداخت ${usdPrice.toLocaleString("fa-IR")} دلار (Stripe)`}
+          {busy === "stripe" ? t.connectingGateway : t.payStripe(formatLocalizedUsd(usdPrice, lang))}
         </button>
       )}
       {error && <p className="text-xs text-danger-fg">{error}</p>}

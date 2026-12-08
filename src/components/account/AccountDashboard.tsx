@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useState } from "react";
 import { UNLIMITED_TOKENS } from "@/lib/billing/plans";
 import type { UsageSummary } from "@/lib/billing/subscription";
+import type { PlanId } from "@/lib/db/schema";
 import type {
   CryptoPaymentRequest,
+  DynamicPlanConfig,
   PaymentGatewayConfig,
   SupportTicket,
   UserRole,
@@ -58,6 +60,7 @@ export function AccountDashboard({
   tickets,
   paymentGateways,
   extraTokenPricing,
+  plans,
 }: {
   user: {
     id: string;
@@ -76,6 +79,7 @@ export function AccountDashboard({
   tickets: SupportTicket[];
   paymentGateways: PaymentGatewayConfig;
   extraTokenPricing: { tomanPer100k: number; usdPer100k: number };
+  plans?: Record<PlanId, DynamicPlanConfig>;
 }) {
   const [tab, setTab] = useState<AccountTab>("profile");
   const [name, setName] = useState(user.name ?? "");
@@ -319,6 +323,7 @@ export function AccountDashboard({
           <TopUpAndCryptoPanel
             payments={paymentGateways}
             extraTokenPricing={extraTokenPricing}
+            plans={plans}
             signedIn
           />
         </div>

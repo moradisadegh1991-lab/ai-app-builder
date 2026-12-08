@@ -1,7 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import type { PaymentGatewayConfig } from "@/lib/platform/shared";
+import type { PlanId } from "@/lib/db/schema";
+import {
+  formatLocalizedToman,
+  formatLocalizedUsd,
+  localizedPlanMeta,
+} from "@/lib/i18n";
+import {
+  DEFAULT_DYNAMIC_PLANS,
+  type DynamicPlanConfig,
+  type PaymentGatewayConfig,
+} from "@/lib/platform/shared";
 import { useLanguage } from "@/components/LanguageProvider";
 import { Icon } from "@/components/ui/Icon";
 
@@ -11,19 +21,23 @@ const TOKEN_PACKS = [
   { tokens: 1_000_000, labelFa: "۱ میلیون توکن", labelAr: "١ مليون توكن", labelEn: "1M Tokens" },
 ];
 
+const PAID_PLAN_IDS = ["plus", "pro", "max"] as const;
+
 export function TopUpAndCryptoPanel({
   payments,
   extraTokenPricing,
   signedIn,
+  plans = DEFAULT_DYNAMIC_PLANS,
 }: {
   payments: PaymentGatewayConfig;
   extraTokenPricing: { tomanPer100k: number; usdPer100k: number };
   signedIn: boolean;
+  plans?: Record<PlanId, DynamicPlanConfig>;
 }) {
   const { lang } = useLanguage();
   const [kind, setKind] = useState<"topup" | "plan">("topup");
   const [tokens, setTokens] = useState(500_000);
-  const [plan, setPlan] = useState<"plus" | "pro">("plus");
+  const [plan, setPlan] = useState<"plus" | "pro" | "max">("plus");
   const [network, setNetwork] = useState<"USDT-TRC20" | "TON" | "BTC">("USDT-TRC20");
   const [txHash, setTxHash] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -33,6 +47,7 @@ export function TopUpAndCryptoPanel({
   const units = tokens / 100_000;
   const topupToman = Math.round(units * extraTokenPricing.tomanPer100k);
   const topupUsd = Number((units * extraTokenPricing.usdPer100k).toFixed(2));
+  const selectedPlanCfg = plans[plan] ?? DEFAULT_DYNAMIC_PLANS[plan];
 
   const walletAddress =
     network === "USDT-TRC20"
@@ -40,6 +55,7 @@ export function TopUpAndCryptoPanel({
       : network === "TON"
         ? payments.crypto.tonAddress
         : payments.crypto.btcAddress;
+  const walletConfigured = Boolean(walletAddress.trim());
 
   async function submitCrypto(e: React.FormEvent) {
     e.preventDefault();
@@ -94,8 +110,8 @@ export function TopUpAndCryptoPanel({
             {lang === "fa"
               ? `کاربران فارسی می‌توانند از ${payments.bankGateway.name} یا انتقال ارز دیجیتال استفاده کنند.`
               : lang === "ar"
-                ? "يمكن للمستخدمين العرب الدفع مباشرة عبر العملات الرقمية (USDT TRC20 / TON)."
-                : "International users can pay seamlessly via Cryptocurrency (USDT TRC20 / TON)."}
+                ? "يمكن للمستخدمين العرب الدفع مباشرة عبر العملات الرقمية (USDT TRC20 / TON / BTC)."
+                : "International users can pay seamlessly via Cryptocurrency (USDT TRC20 / TON / BTC)."}
           </p>
         </div>
 
@@ -128,7 +144,7 @@ export function TopUpAndCryptoPanel({
                   {lang === "en" ? pack.labelEn : lang === "ar" ? pack.labelAr : pack.labelFa}
                 </div>
                 <div className="mt-1 text-base font-extrabold text-primary">
-                  {lang === "fa" ? `${pToman.toLocaleString("fa-IR")} تومان` : `$${pUsd}`}
+                  {lang === "fa" ? formatLocalizedToman(pToman, lang) : formatLocalizedUsd(pUsd, lang)}
                 </div>
                 <div className="text-[11px] text-muted" dir="ltr">
                   ${pUsd} USDT
@@ -138,19 +154,35 @@ export function TopUpAndCryptoPanel({
           })}
         </div>
       ) : (
-        <div className="mt-5 flex flex-wrap gap-3">
-          {(["plus", "pro"] as const).map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => setPlan(p)}
-              className={`rounded-xl border px-4 py-2.5 text-xs font-bold ${
-                plan === p ? "border-primary bg-primary text-primary-fg" : "border-line bg-surface-2 text-fg"
-              }`}
-            >
-              {p === "plus" ? "Plus ($20)" : "Pro ($100)"}
-            </button>
-          ))}
+        <div className="mt-5 grid gap-3 sm:grid-cols-3">
+          {PAID_PLAN_IDS.map((p) => {
+            const cfg = plans[p] ?? DEFAULT_DYNAMIC_PLANS[p];
+            const meta = localizedPlanMeta(p, lang, cfg.name);
+            const selected = plan === p;
+            return (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setPlan(p)}
+                className={`rounded-2xl border p-4 text-start transition ${
+                  selected ? "border-primary bg-primary-soft/50" : "border-line bg-surface-2 hover:border-primary-line"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-black text-fg">{meta.name}</span>
+                  <span className="badge badge-brand text-[10px]" dir="ltr">
+                    {p.toUpperCase()}
+                  </span>
+                </div>
+                <div className="mt-1 text-base font-extrabold text-primary">
+                  {formatLocalizedUsd(cfg.priceUsd, lang)}
+                </div>
+                {cfg.priceToman > 0 && lang === "fa" && (
+                  <div className="text-[11px] text-muted">{formatLocalizedToman(cfg.priceToman, lang)}</div>
+                )}
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -178,8 +210,16 @@ export function TopUpAndCryptoPanel({
           </div>
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2" dir="ltr">
-            <code className="truncate font-mono text-xs text-fg">{walletAddress || "Not configured"}</code>
-            {walletAddress && (
+            <code className="truncate font-mono text-xs text-fg">
+              {walletConfigured
+                ? walletAddress
+                : lang === "en"
+                  ? "Wallet not configured for this network"
+                  : lang === "ar"
+                    ? "لم يتم إعداد المحفظة لهذه الشبكة"
+                    : "آدرس کیف‌پول برای این شبکه تنظیم نشده است"}
+            </code>
+            {walletConfigured && (
               <button
                 type="button"
                 className="btn-secondary btn-sm !min-h-7 !px-2.5 !text-[11px]"
@@ -191,7 +231,17 @@ export function TopUpAndCryptoPanel({
                 }}
               >
                 <Icon name={copied ? "check" : "copy"} size={12} />
-                {copied ? "Copied" : "Copy"}
+                {copied
+                  ? lang === "en"
+                    ? "Copied"
+                    : lang === "ar"
+                      ? "تم النسخ"
+                      : "کپی شد"
+                  : lang === "en"
+                    ? "Copy"
+                    : lang === "ar"
+                      ? "نسخ"
+                      : "کپی"}
               </button>
             )}
           </div>
@@ -205,14 +255,40 @@ export function TopUpAndCryptoPanel({
               type="text"
               dir="ltr"
               required
-              disabled={!signedIn || submitting}
+              disabled={!signedIn || submitting || !walletConfigured}
               className="input flex-1 font-mono text-xs"
-              placeholder={signedIn ? "Enter Transaction Hash (TX Hash)…" : "Sign in first to submit TX Hash"}
+              placeholder={
+                signedIn
+                  ? lang === "en"
+                    ? "Enter Transaction Hash (TX Hash)…"
+                    : lang === "ar"
+                      ? "أدخل معرف المعاملة (TX Hash)…"
+                      : "شناسه تراکنش (TX Hash) را وارد کنید…"
+                  : lang === "en"
+                    ? "Sign in first to submit TX Hash"
+                    : lang === "ar"
+                      ? "سجّل الدخول أولاً لإرسال معرف المعاملة"
+                      : "برای ثبت شناسه تراکنش ابتدا وارد شوید"
+              }
               value={txHash}
               onChange={(e) => setTxHash(e.target.value)}
             />
-            <button type="submit" className="btn-primary btn-sm shrink-0" disabled={!signedIn || submitting || !txHash.trim()}>
-              {submitting ? "…" : lang === "en" ? `Submit ($${kind === "topup" ? topupUsd : plan === "plus" ? 20 : 100})` : lang === "ar" ? "تأكيد التحويل" : `ثبت تراکنش (${kind === "topup" ? `${topupToman.toLocaleString("fa-IR")} ت` : plan})`}
+            <button
+              type="submit"
+              className="btn-primary btn-sm shrink-0"
+              disabled={!signedIn || submitting || !walletConfigured || !txHash.trim()}
+            >
+              {submitting
+                ? "…"
+                : lang === "en"
+                  ? `Submit ($${kind === "topup" ? topupUsd : selectedPlanCfg.priceUsd})`
+                  : lang === "ar"
+                    ? `تأكيد التحويل ($${kind === "topup" ? topupUsd : selectedPlanCfg.priceUsd})`
+                    : `ثبت تراکنش (${
+                        kind === "topup"
+                          ? formatLocalizedToman(topupToman, lang)
+                          : `${localizedPlanMeta(plan, lang, selectedPlanCfg.name).name} · $${selectedPlanCfg.priceUsd}`
+                      })`}
             </button>
           </div>
 

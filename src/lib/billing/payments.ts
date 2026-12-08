@@ -3,13 +3,22 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { env } from "../env";
 import { HttpError } from "../http";
-import { PLANS, priceToman, type Plan } from "./plans";
+import { getPlatformConfig } from "../platform/config";
+import { getEffectivePlan, resolvePlanTomanPrice, type EffectivePlan } from "./effective-plans";
 
 export type Gateway = "zarinpal" | "stripe";
 
+const GATEWAY_TIMEOUT_MS = 20_000;
+
 export function availableGateways(): Gateway[] {
+  const cfg = getPlatformConfig();
   const gateways: Gateway[] = [];
-  if (env.zarinpalMerchantId() && env.usdToToman() > 0) gateways.push("zarinpal");
+  const hasTomanPricing =
+    env.usdToToman() > 0 ||
+    (["plus", "pro", "max"] as const).some((id) => (cfg.plans[id]?.priceToman ?? 0) > 0);
+  if (cfg.payments.bankGateway.enabled && env.zarinpalMerchantId() && hasTomanPricing) {
+    gateways.push("zarinpal");
+  }
   if (env.stripeSecretKey()) gateways.push("stripe");
   return gateways;
 }
@@ -25,6 +34,7 @@ async function zarinpalCall(path: string, body: Record<string, unknown>) {
     method: "POST",
     headers: { accept: "application/json", "content-type": "application/json" },
     body: JSON.stringify({ merchant_id: env.zarinpalMerchantId(), ...body }),
+    signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
   });
   const data = await response.json().catch(() => ({}));
   return data as {
@@ -38,9 +48,9 @@ async function zarinpalCall(path: string, body: Record<string, unknown>) {
   };
 }
 
-async function startZarinpal(user: schema.User, plan: Plan): Promise<string> {
-  const amount = priceToman(plan, env.usdToToman());
-  if (!amount) throw new HttpError(400, "پرداخت تومانی پیکربندی نشده است.");
+async function startZarinpal(user: schema.User, plan: EffectivePlan): Promise<string> {
+  const amount = resolvePlanTomanPrice(plan, env.usdToToman());
+  if (!amount || amount <= 0) throw new HttpError(400, "پرداخت تومانی پیکربندی نشده است.");
   const [payment] = await db()
     .insert(schema.payments)
     .values({
@@ -112,14 +122,16 @@ async function stripe(method: "GET" | "POST", path: string, form?: Record<string
       ...(form ? { "content-type": "application/x-www-form-urlencoded" } : {}),
     },
     body: form ? new URLSearchParams(form) : undefined,
+    signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
   });
   const data = await response.json();
   if (!response.ok) throw new HttpError(502, `Stripe: ${data.error?.message ?? response.status}`);
   return data;
 }
 
-async function startStripe(user: schema.User, plan: Plan): Promise<string> {
-  const amount = plan.priceUsd * 100;
+async function startStripe(user: schema.User, plan: EffectivePlan): Promise<string> {
+  const amount = Math.round(plan.priceUsd * 100);
+  if (amount <= 0) throw new HttpError(400, "مبلغ دلاری این طرح پیکربندی نشده است.");
   const [payment] = await db()
     .insert(schema.payments)
     .values({
@@ -186,6 +198,6 @@ async function completePayment(paymentId: string, receipt: string) {
 
 export async function startCheckout(user: schema.User, planId: "plus" | "pro" | "max", gateway: Gateway) {
   if (!availableGateways().includes(gateway)) throw new HttpError(400, "این درگاه پرداخت فعال نیست.");
-  const plan = PLANS[planId];
+  const plan = getEffectivePlan(planId);
   return gateway === "zarinpal" ? startZarinpal(user, plan) : startStripe(user, plan);
 }

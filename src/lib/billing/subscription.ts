@@ -1,8 +1,9 @@
 import { and, eq, gte, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { PlanId } from "../db/schema";
-import { DEVELOPER_PLAN, PERIOD_DAYS, PLANS, UNLIMITED_TOKENS, WINDOW_HOURS, type Plan } from "./plans";
-import { getPlatformConfig, getUserQuotaOverride, resolveUserRole } from "../platform/config";
+import { DEVELOPER_PLAN, PERIOD_DAYS, UNLIMITED_TOKENS, WINDOW_HOURS, type Plan } from "./plans";
+import { getEffectivePlan } from "./effective-plans";
+import { getUserQuotaOverride, resolveUserRole } from "../platform/config";
 import { isDeveloperEmail } from "../platform/developer";
 import { queryRows } from "../workflows/sql";
 
@@ -21,19 +22,6 @@ async function getUserEmail(userId: string): Promise<string | null> {
   return user?.email ?? null;
 }
 
-function applyDynamicPlan(plan: Plan): Plan {
-  const dyn = getPlatformConfig().plans[plan.id];
-  if (!dyn) return plan;
-  return {
-    ...plan,
-    name: dyn.name || plan.name,
-    windowTokens: dyn.windowTokens,
-    weeklyTokens: dyn.weeklyTokens,
-    maxProjects: dyn.maxProjects,
-    priceUsd: dyn.priceUsd,
-  };
-}
-
 export async function activePlan(userId: string): Promise<ActivePlan> {
   const email = await getUserEmail(userId);
   if (isDeveloperEmail(email)) {
@@ -41,11 +29,11 @@ export async function activePlan(userId: string): Promise<ActivePlan> {
   }
   const role = resolveUserRole(email, userId);
   if (role === "admin") {
-    return { plan: applyDynamicPlan(PLANS.pro), currentPeriodEnd: null, isDeveloper: false };
+    return { plan: getEffectivePlan("pro"), currentPeriodEnd: null, isDeveloper: false };
   }
   const [sub] = await db().select().from(schema.subscriptions).where(eq(schema.subscriptions.userId, userId)).limit(1);
-  if (!sub || sub.currentPeriodEnd < new Date()) return { plan: applyDynamicPlan(PLANS.free), currentPeriodEnd: null, isDeveloper: false };
-  return { plan: applyDynamicPlan(PLANS[sub.plan]), currentPeriodEnd: sub.currentPeriodEnd, isDeveloper: false };
+  if (!sub || sub.currentPeriodEnd < new Date()) return { plan: getEffectivePlan("free"), currentPeriodEnd: null, isDeveloper: false };
+  return { plan: getEffectivePlan(sub.plan), currentPeriodEnd: sub.currentPeriodEnd, isDeveloper: false };
 }
 
 /**

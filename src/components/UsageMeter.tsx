@@ -1,42 +1,44 @@
+"use client";
+
 import Link from "next/link";
+import { useLanguage } from "@/components/LanguageProvider";
+import { UNLIMITED_TOKENS, WINDOW_HOURS } from "@/lib/billing/plans";
 import type { UsageSummary } from "@/lib/billing/subscription";
-import { UNLIMITED_TOKENS } from "@/lib/billing/plans";
-
-function formatTokens(value: number) {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toLocaleString("fa-IR", { maximumFractionDigits: 1 })} میلیون`;
-  if (value >= 1_000) return `${Math.round(value / 1_000).toLocaleString("fa-IR")} هزار`;
-  return value.toLocaleString("fa-IR");
-}
-
-function formatReset(iso: string | null) {
-  if (!iso) return "";
-  return new Date(iso).toLocaleString("fa-IR", {
-    timeZone: "Asia/Tehran",
-    dateStyle: "short",
-    timeStyle: "short",
-  });
-}
+import {
+  formatLocalizedDate,
+  formatLocalizedDateTime,
+  formatLocalizedTokens,
+  localizedPlanMeta,
+  USAGE_COPY,
+  type AppLanguage,
+} from "@/lib/i18n";
 
 function Bar({
   label,
   used,
   limit,
   resetsAt,
+  lang,
 }: {
   label: string;
   used: number;
   limit: number;
   resetsAt: string | null;
+  lang: AppLanguage;
 }) {
+  const t = USAGE_COPY[lang];
   const unlimited = limit >= UNLIMITED_TOKENS;
-  const percent = unlimited ? 0 : Math.min(100, Math.round((used / limit) * 100));
+  const percent = unlimited ? 0 : limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 100;
   const color = percent >= 90 ? "bg-danger" : percent >= 70 ? "bg-warning" : "bg-success";
+  const ofWord = lang === "en" ? "of" : lang === "ar" ? "من" : "از";
   return (
     <div>
       <div className="mb-1 flex justify-between text-xs">
         <span>{label}</span>
         <span className="text-muted">
-          {unlimited ? `${formatTokens(used)} توکن · نامحدود` : `${formatTokens(used)} از ${formatTokens(limit)} توکن`}
+          {unlimited
+            ? `${formatLocalizedTokens(used, lang)} ${t.tokensUnit} · ${t.unlimitedBadge}`
+            : `${formatLocalizedTokens(used, lang)} ${ofWord} ${formatLocalizedTokens(limit, lang)} ${t.tokensUnit}`}
         </span>
       </div>
       <div
@@ -49,39 +51,90 @@ function Bar({
         <div className={`h-full ${color}`} style={{ width: `${percent}%` }} />
       </div>
       {resetsAt && used > 0 && (
-        <div className="mt-1 text-[11px] text-muted">آزاد شدن کامل: {formatReset(resetsAt)}</div>
+        <div className="mt-1 text-[11px] text-muted">{t.resetsAt(formatLocalizedDateTime(resetsAt, lang))}</div>
       )}
     </div>
   );
 }
 
-/** Plan name and the two rolling usage windows (5 hours and 7 days). */
+/** Plan name and the two rolling usage windows (5 hours and 7 days), trilingual fa/ar/en. */
 export function UsageMeter({ usage }: { usage: UsageSummary }) {
+  const { lang } = useLanguage();
+  const t = USAGE_COPY[lang];
+  const planMeta = localizedPlanMeta(usage.plan.id, lang, usage.plan.name);
+  const isUnlimited = usage.window.limit >= UNLIMITED_TOKENS;
+  const bonusTokens = usage.bonusTokens ?? 0;
+
+  const subtext = usage.currentPeriodEnd
+    ? t.activeUntil(formatLocalizedDate(usage.currentPeriodEnd, lang))
+    : isUnlimited || (usage.plan.priceUsd === 0 && usage.plan.id === "max")
+      ? lang === "en"
+        ? "Developer account"
+        : lang === "ar"
+          ? "حساب مطوّر"
+          : "حساب توسعه‌دهنده"
+      : lang === "en"
+        ? "Free forever"
+        : lang === "ar"
+          ? "مجاني بلا انتهاء"
+          : "رایگان و بدون انقضا";
+
+  const tierText =
+    usage.plan.modelTier === "economy"
+      ? lang === "en"
+        ? "Economy models"
+        : lang === "ar"
+          ? "النماذج الاقتصادية"
+          : "مدل‌های اقتصادی"
+      : lang === "en"
+        ? "Flagship models"
+        : lang === "ar"
+          ? "النماذج الرائدة"
+          : "مدل‌های اصلی";
+
+  const actionLabel =
+    usage.plan.id === "free"
+      ? t.upgradePlan
+      : lang === "en"
+        ? "Renew or change plan"
+        : lang === "ar"
+          ? "تمديد أو تغيير الباقة"
+          : "تمدید یا تغییر طرح";
+
+  const footerNote =
+    lang === "en"
+      ? "Usage includes tokens reserved for in-flight jobs. Personal API keys (BYOK) bypass plan token caps."
+      : lang === "ar"
+        ? "يشمل الاستهلاك الرموز المحجوزة للطلبات الجارية. مفاتيح API الشخصية لا تخضع لسقف الباقة."
+        : "مصرف شامل بودجهٔ رزروشده برای درخواست‌های در حال اجراست. کلید شخصی سقف طرح ندارد؛ بودجهٔ هر اجرای تیم همچنان اعمال می‌شود.";
+
   return (
     <section className="card flex flex-col gap-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="font-bold">طرح {usage.plan.name}</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-bold">
+              {t.activePlan} {planMeta.name}
+            </h2>
+            {bonusTokens > 0 && !isUnlimited && (
+              <span className="badge badge-success text-[10px]">
+                {t.bonusTokensBadge(formatLocalizedTokens(bonusTokens, lang))}
+              </span>
+            )}
+          </div>
           <p className="text-xs text-muted">
-            {usage.currentPeriodEnd
-              ? `اعتبار تا ${new Date(usage.currentPeriodEnd).toLocaleDateString("fa-IR", { timeZone: "Asia/Tehran" })}`
-              : usage.plan.priceUsd === 0 && usage.plan.id === "max"
-                ? "حساب توسعه‌دهنده"
-                : "رایگان و بدون انقضا"}
+            {subtext}
             {" · "}
-            {usage.plan.modelTier === "economy" ? "مدل‌های اقتصادی" : "مدل‌های اصلی"}
+            {tierText}
           </p>
         </div>
         <Link href="/pricing" className="btn-secondary">
-          {usage.plan.id === "free" ? "ارتقای طرح" : "تمدید یا تغییر طرح"}
+          {actionLabel}
         </Link>
       </div>
-      <Bar label="مصرف ۵ ساعت اخیر" {...usage.window} />
-      <Bar label="مصرف ۷ روز اخیر" {...usage.week} />
-      <p className="text-[11px] text-muted">
-        مصرف شامل بودجهٔ رزروشده برای درخواست‌های در حال اجراست. کلید شخصی سقف طرح ندارد؛ بودجهٔ هر اجرای تیم همچنان
-        اعمال می‌شود.
-      </p>
+      <Bar label={t.windowLabel(WINDOW_HOURS)} {...usage.window} lang={lang} />
+      <Bar label={t.weekLabel} {...usage.week} lang={lang} />
+      <p className="text-[11px] text-muted">{footerNote}</p>
     </section>
   );
 }

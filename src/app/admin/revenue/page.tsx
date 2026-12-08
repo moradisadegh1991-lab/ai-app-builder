@@ -61,31 +61,41 @@ export default async function AdminRevenuePage({
           </div>
         </div>
 
-        {/* Time Window Filter */}
+        {/* Time Window Filter & CSV Export */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-muted">
             <Icon name="clock" size={15} className="text-primary" />
             بازهٔ گزارش‌گیری عملیاتی:
           </div>
-          <div className="segmented" role="group" aria-label="بازه زمانی گزارش">
-            {[
-              { value: 7, label: "۷ روز اخیر" },
-              { value: 30, label: "۳۰ روز اخیر" },
-              { value: 90, label: "۹۰ روز اخیر" },
-            ].map((item) => (
-              <Link
-                key={item.value}
-                href={`/admin/revenue?days=${item.value}`}
-                aria-current={windowDays === item.value ? "page" : undefined}
-                className={
-                  windowDays === item.value
-                    ? "rounded-lg bg-surface px-3 py-1.5 text-xs font-bold text-fg shadow-xs"
-                    : "rounded-lg px-3 py-1.5 text-xs font-medium text-muted hover:text-fg"
-                }
-              >
-                {item.label}
-              </Link>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="segmented" role="group" aria-label="بازه زمانی گزارش">
+              {[
+                { value: 7, label: "۷ روز اخیر" },
+                { value: 30, label: "۳۰ روز اخیر" },
+                { value: 90, label: "۹۰ روز اخیر" },
+              ].map((item) => (
+                <Link
+                  key={item.value}
+                  href={`/admin/revenue?days=${item.value}`}
+                  aria-current={windowDays === item.value ? "page" : undefined}
+                  className={
+                    windowDays === item.value
+                      ? "rounded-lg bg-surface px-3 py-1.5 text-xs font-bold text-fg shadow-xs"
+                      : "rounded-lg px-3 py-1.5 text-xs font-medium text-muted hover:text-fg"
+                  }
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+            <a
+              href={`/api/admin/revenue?days=${windowDays}&format=csv`}
+              className="btn-secondary btn-sm"
+              download
+            >
+              <Icon name="download" size={14} />
+              خروجی CSV دفتر مالی
+            </a>
           </div>
         </div>
 
