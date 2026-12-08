@@ -1,24 +1,31 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useLanguage } from "@/components/LanguageProvider";
 import type { DiffFileStatus, FileDiffEntry } from "@/lib/diff";
+import { formatLocalizedNumber, pickLang, type AppLanguage } from "@/lib/i18n";
 import type { GenerationDiffResponse } from "@/lib/projects";
 import { Icon } from "../ui/Icon";
 
-const STATUS_META: Record<DiffFileStatus, { label: string; className: string }> = {
-  added: {
-    label: "جدید",
-    className: "border-success-line bg-success-soft text-success-fg",
-  },
-  modified: {
-    label: "ویرایش‌شده",
-    className: "border-primary-line bg-primary-soft text-primary-soft-fg",
-  },
-  removed: {
-    label: "حذف‌شده",
-    className: "border-danger-line bg-danger-soft text-danger-fg",
-  },
-};
+function statusMeta(status: DiffFileStatus, lang: AppLanguage): { label: string; className: string } {
+  switch (status) {
+    case "added":
+      return {
+        label: pickLang(lang, "جدید", "جديد", "Added"),
+        className: "border-success-line bg-success-soft text-success-fg",
+      };
+    case "modified":
+      return {
+        label: pickLang(lang, "ویرایش‌شده", "معدّل", "Modified"),
+        className: "border-primary-line bg-primary-soft text-primary-soft-fg",
+      };
+    case "removed":
+      return {
+        label: pickLang(lang, "حذف‌شده", "محذوف", "Removed"),
+        className: "border-danger-line bg-danger-soft text-danger-fg",
+      };
+  }
+}
 
 export function DiffSummaryPanel({
   projectId,
@@ -35,6 +42,7 @@ export function DiffSummaryPanel({
   onOpenFile?: (path: string) => void;
   onClose?: () => void;
 }) {
+  const { lang, dir } = useLanguage();
   const [data, setData] = useState<GenerationDiffResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +62,15 @@ export function DiffSummaryPanel({
       .then(async (res) => {
         const body = (await res.json()) as GenerationDiffResponse & { error?: string };
         if (!res.ok) {
-          throw new Error(body.error ?? "دریافت خلاصهٔ تغییرات ناموفق بود.");
+          throw new Error(
+            body.error ??
+              pickLang(
+                lang,
+                "دریافت خلاصهٔ تغییرات ناموفق بود.",
+                "فشل جلب ملخص التغييرات.",
+                "Failed to load change summary.",
+              ),
+          );
         }
         if (controller.signal.aborted) return;
         setData(body);
@@ -62,20 +78,34 @@ export function DiffSummaryPanel({
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : "خطا در بارگذاری خلاصهٔ تغییرات.");
+        setError(
+          err instanceof Error
+            ? err.message
+            : pickLang(
+                lang,
+                "خطا در بارگذاری خلاصهٔ تغییرات.",
+                "حدث خطأ أثناء تحميل ملخص التغييرات.",
+                "Error loading change summary.",
+              ),
+        );
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
 
     return () => controller.abort();
-  }, [projectId, generationId, baseGenerationId]);
+  }, [projectId, generationId, baseGenerationId, lang]);
 
   if (loading) {
     return (
       <div className="flex items-center gap-2.5 rounded-2xl border border-line bg-surface p-4 text-xs text-muted">
         <span className="spinner !size-4" aria-hidden="true" />
-        در حال محاسبهٔ فایل‌ها و تغییرات این نسخه…
+        {pickLang(
+          lang,
+          "در حال محاسبهٔ فایل‌ها و تغییرات این نسخه…",
+          "جارٍ حساب الملفات والتغييرات في هذه النسخة…",
+          "Computing files and changes for this version…",
+        )}
       </div>
     );
   }
@@ -83,10 +113,13 @@ export function DiffSummaryPanel({
   if (error || !data) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-surface p-4 text-xs text-muted">
-        <span>{error ?? "خلاصهٔ تغییرات در دسترس نیست."}</span>
+        <span>
+          {error ??
+            pickLang(lang, "خلاصهٔ تغییرات در دسترس نیست.", "ملخص التغييرات غير متاح.", "Change summary is unavailable.")}
+        </span>
         {onClose && (
           <button type="button" className="btn-ghost btn-sm" onClick={onClose}>
-            بستن
+            {pickLang(lang, "بستن", "إغلاق", "Close")}
           </button>
         )}
       </div>
@@ -108,17 +141,36 @@ export function DiffSummaryPanel({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h4 className="text-xs font-extrabold text-fg sm:text-sm">
-                خلاصهٔ فایل‌ها و تغییرات
-                {versionNumber ? ` (نسخهٔ ${versionNumber.toLocaleString("fa-IR")})` : ""}
+                {pickLang(lang, "خلاصهٔ فایل‌ها و تغییرات", "ملخص الملفات والتغييرات", "Files & Changes Summary")}
+                {versionNumber
+                  ? pickLang(
+                      lang,
+                      ` (نسخهٔ ${formatLocalizedNumber(versionNumber, lang)})`,
+                      ` (النسخة ${formatLocalizedNumber(versionNumber, lang)})`,
+                      ` (v${formatLocalizedNumber(versionNumber, lang)})`,
+                    )
+                  : ""}
               </h4>
               <span className="badge !py-0 !text-[10px]">
-                {baseGeneration ? "مقایسه با نسخهٔ قبلی" : "نسخهٔ اولیه پروژه"}
+                {baseGeneration
+                  ? pickLang(lang, "مقایسه با نسخهٔ قبلی", "مقارنة بالنسخة السابقة", "Compared to previous version")
+                  : pickLang(lang, "نسخهٔ اولیه پروژه", "النسخة الأولية للمشروع", "Initial project version")}
               </span>
             </div>
             <p className="mt-0.5 text-[11px] text-muted">
               {summary.totalChangedFiles > 0
-                ? `${summary.totalChangedFiles.toLocaleString("fa-IR")} فایل تغییر کرده و ${summary.unchangedFiles.toLocaleString("fa-IR")} فایل دست‌نخورده باقی مانده است.`
-                : "هیچ تغییر متنی نسبت به نسخهٔ قبلی ثبت نشده است."}
+                ? pickLang(
+                    lang,
+                    `${formatLocalizedNumber(summary.totalChangedFiles, lang)} فایل تغییر کرده و ${formatLocalizedNumber(summary.unchangedFiles, lang)} فایل دست‌نخورده باقی مانده است.`,
+                    `تغيّر ${formatLocalizedNumber(summary.totalChangedFiles, lang)} ملفاً وبقي ${formatLocalizedNumber(summary.unchangedFiles, lang)} ملفاً دون تغيير.`,
+                    `${formatLocalizedNumber(summary.totalChangedFiles, lang)} file(s) changed, ${formatLocalizedNumber(summary.unchangedFiles, lang)} unchanged.`,
+                  )
+                : pickLang(
+                    lang,
+                    "هیچ تغییر متنی نسبت به نسخهٔ قبلی ثبت نشده است.",
+                    "لم تُسجَّل أي تغييرات نصية مقارنة بالنسخة السابقة.",
+                    "No textual changes recorded compared to the previous version.",
+                  )}
             </p>
           </div>
         </div>
@@ -126,17 +178,32 @@ export function DiffSummaryPanel({
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
           {summary.addedFiles > 0 && (
             <span className="rounded-full border border-success-line bg-success-soft px-2.5 py-0.5 text-success-fg">
-              {summary.addedFiles.toLocaleString("fa-IR")} فایل جدید
+              {pickLang(
+                lang,
+                `${formatLocalizedNumber(summary.addedFiles, lang)} فایل جدید`,
+                `${formatLocalizedNumber(summary.addedFiles, lang)} جديد`,
+                `${formatLocalizedNumber(summary.addedFiles, lang)} added`,
+              )}
             </span>
           )}
           {summary.modifiedFiles > 0 && (
             <span className="rounded-full border border-primary-line bg-primary-soft px-2.5 py-0.5 text-primary-soft-fg">
-              {summary.modifiedFiles.toLocaleString("fa-IR")} ویرایش‌شده
+              {pickLang(
+                lang,
+                `${formatLocalizedNumber(summary.modifiedFiles, lang)} ویرایش‌شده`,
+                `${formatLocalizedNumber(summary.modifiedFiles, lang)} معدّل`,
+                `${formatLocalizedNumber(summary.modifiedFiles, lang)} modified`,
+              )}
             </span>
           )}
           {summary.removedFiles > 0 && (
             <span className="rounded-full border border-danger-line bg-danger-soft px-2.5 py-0.5 text-danger-fg">
-              {summary.removedFiles.toLocaleString("fa-IR")} حذف‌شده
+              {pickLang(
+                lang,
+                `${formatLocalizedNumber(summary.removedFiles, lang)} حذف‌شده`,
+                `${formatLocalizedNumber(summary.removedFiles, lang)} محذوف`,
+                `${formatLocalizedNumber(summary.removedFiles, lang)} removed`,
+              )}
             </span>
           )}
           <span className="ltr rounded-full border border-line bg-surface px-2.5 py-0.5 font-mono text-success-fg">
@@ -152,14 +219,16 @@ export function DiffSummaryPanel({
               className="btn-secondary btn-sm !min-h-7 !px-2.5 !text-[11px]"
             >
               <Icon name="code" size={12} />
-              {showCodeDiff ? "بستن مقایسهٔ خط‌به‌خط" : "مقایسهٔ خط‌به‌خط"}
+              {showCodeDiff
+                ? pickLang(lang, "بستن مقایسهٔ خط‌به‌خط", "إغلاق المقارنة سطراً بسطر", "Hide line diff")
+                : pickLang(lang, "مقایسهٔ خط‌به‌خط", "مقارنة سطراً بسطر", "Line-by-line diff")}
             </button>
           )}
           {onClose && (
             <button
               type="button"
               onClick={onClose}
-              aria-label="بستن خلاصه تغییرات"
+              aria-label={pickLang(lang, "بستن خلاصه تغییرات", "إغلاق ملخص التغييرات", "Close change summary")}
               className="btn-ghost btn-sm !min-h-7 !px-1.5"
             >
               <Icon name="x" size={14} />
@@ -172,7 +241,7 @@ export function DiffSummaryPanel({
       {files.length > 0 && (
         <div className="flex flex-wrap gap-1.5 border-b border-line bg-surface px-4 py-3">
           {files.map((file) => {
-            const meta = STATUS_META[file.status];
+            const meta = statusMeta(file.status, lang);
             const isSelected = activeFile?.path === file.path && showCodeDiff;
             return (
               <button
@@ -219,10 +288,10 @@ export function DiffSummaryPanel({
                 type="button"
                 onClick={() => onOpenFile(activeFile.path)}
                 className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/5 px-2.5 py-1 font-sans text-[11px] font-semibold text-code-fg transition hover:bg-white/15"
-                dir="rtl"
+                dir={dir}
               >
                 <Icon name="code" size={12} />
-                مشاهده فایل کامل
+                {pickLang(lang, "مشاهده فایل کامل", "عرض الملف كاملاً", "Open full file")}
               </button>
             )}
           </div>
@@ -263,8 +332,13 @@ export function DiffSummaryPanel({
               </code>
             </pre>
             {activeFile.truncated && (
-              <div className="border-t border-code-line bg-white/5 px-4 py-2 text-center font-sans text-[11px] text-code-fg/75" dir="rtl">
-                بخش‌های اول تغییرات نمایش داده شده است؛ برای مشاهدهٔ کامل کد روی «مشاهده فایل کامل» کلیک کنید.
+              <div className="border-t border-code-line bg-white/5 px-4 py-2 text-center font-sans text-[11px] text-code-fg/75" dir={dir}>
+                {pickLang(
+                  lang,
+                  "بخش‌های اول تغییرات نمایش داده شده است؛ برای مشاهدهٔ کامل کد روی «مشاهده فایل کامل» کلیک کنید.",
+                  "تظهر الأجزاء الأولى من التغييرات فقط؛ لعرض الكود كاملاً انقر على «عرض الملف كاملاً».",
+                  'Showing the first portion of changes; click "Open full file" to view the complete source.',
+                )}
               </div>
             )}
           </div>

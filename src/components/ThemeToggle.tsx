@@ -2,14 +2,10 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { SegmentedControl } from "glisse";
+import { pickLang } from "@/lib/i18n";
 import { THEME_STORAGE_KEY, type ThemePreference } from "@/lib/theme";
+import { useLanguage } from "./LanguageProvider";
 import { Icon } from "./ui/Icon";
-
-const OPTIONS: { value: ThemePreference; label: string; icon: "sun" | "moon" | "monitor" }[] = [
-  { value: "light", label: "روشن", icon: "sun" },
-  { value: "dark", label: "تیره", icon: "moon" },
-  { value: "system", label: "مطابق سیستم", icon: "monitor" },
-];
 
 const listeners = new Set<() => void>();
 
@@ -44,8 +40,15 @@ function apply(preference: ThemePreference) {
 
 /** Light / dark / system switch. The inline head script already applied the stored choice. */
 export function ThemeToggle({ compact = false }: { compact?: boolean }) {
+  const { lang } = useLanguage();
   // The server cannot know the preference; React re-renders with the DOM value after hydration.
   const preference = useSyncExternalStore(subscribe, readPreference, () => "system" as ThemePreference);
+
+  const options: { value: ThemePreference; label: string; icon: "sun" | "moon" | "monitor" }[] = [
+    { value: "light", label: pickLang(lang, "روشن", "فاتح", "Light"), icon: "sun" },
+    { value: "dark", label: pickLang(lang, "تیره", "داكن", "Dark"), icon: "moon" },
+    { value: "system", label: pickLang(lang, "مطابق سیستم", "النظام", "System"), icon: "monitor" },
+  ];
 
   // While "system" is selected, follow the operating system live.
   useEffect(() => {
@@ -58,7 +61,7 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
 
   return (
     <SegmentedControl
-      aria-label="پوسته"
+      aria-label={pickLang(lang, "پوسته", "المظهر", "Theme")}
       size={compact ? "sm" : "md"}
       value={preference}
       onValueChange={(next) => {
@@ -66,7 +69,7 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
           apply(next);
         }
       }}
-      items={OPTIONS.map((option) => ({
+      items={options.map((option) => ({
         value: option.value,
         label: (
           <span className="inline-flex items-center gap-1.5" title={option.label}>

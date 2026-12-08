@@ -1,17 +1,21 @@
 "use client";
 
+import { useLanguage } from "@/components/LanguageProvider";
+import { formatLocalizedNumber, pickLang, templateLabel, type AppLanguage } from "@/lib/i18n";
 import type { ProjectView } from "@/lib/projects";
 import { Icon } from "../ui/Icon";
-import { DEPLOYMENT_STATUS, TONE_BADGE, VPS_STATUS, buildStatus, projectStatus } from "../ui/status";
-import { deployLabel, type NextAction, type SectionId, type WorkspaceSection } from "./model";
+import { TONE_BADGE, buildStatus, deploymentStatus, projectStatus, vpsStatus } from "../ui/status";
+import type { NextAction, SectionId, WorkspaceSection } from "./model";
 import { ExternalLink, Fact, Section, StepMarker } from "./parts";
 import { ProjectAnalyticsCard } from "./ProjectAnalyticsCard";
 
-const TEMPLATE_LABEL: Record<string, string> = {
-  web: "وب‌سایت React + Vite",
-  capacitor: "اپ Android (React + Capacitor)",
-  expo: "اپ Android (React Native / Expo)",
-};
+function localizedDeployLabel(project: ProjectView, lang: AppLanguage): string {
+  if (project.hosting === "none") return pickLang(lang, "اجرا روی گوشی", "التشغيل على الهاتف", "Run on device");
+  if (project.hosting === "vercel") return "Vercel + Neon";
+  return project.vpsProvider === "own"
+    ? pickLang(lang, "VPS شخصی", "خادم VPS خاص", "Own VPS")
+    : pickLang(lang, "VPS رایگان", "خادم VPS مجاني", "Free VPS");
+}
 
 /** Summary of the project: lifecycle at a glance, key facts and the suggested next step. */
 export function OverviewSection({
@@ -25,36 +29,42 @@ export function OverviewSection({
   next: NextAction;
   onNavigate: (id: SectionId) => void;
 }) {
+  const { lang } = useLanguage();
   const pipeline = sections.filter((section) => section.id !== "overview" && section.id !== "preview");
   const done = pipeline.filter((section) => section.state === "done").length;
-  const build = buildStatus(project.build, project.kind === "website");
+  const build = buildStatus(project.build, project.kind === "website", lang);
   const deploy =
     project.hosting === "vercel"
-      ? project.deployment && (DEPLOYMENT_STATUS[project.deployment.status] ?? null)
+      ? project.deployment && deploymentStatus(project.deployment.status, lang)
       : project.hosting === "vps"
-        ? project.vps && (VPS_STATUS[project.vps.status] ?? null)
+        ? project.vps && vpsStatus(project.vps.status, lang)
         : null;
-  const status = projectStatus(project.status);
+  const status = projectStatus(project.status, lang);
 
   return (
     <div className="flex flex-col gap-5">
       <section className="panel overflow-hidden shadow-xs">
         <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <div className="eyebrow">اقدام بعدی</div>
+            <div className="eyebrow">{pickLang(lang, "اقدام بعدی", "الخطوة التالية", "Next step")}</div>
             <h2 className="mt-1 text-lg font-bold text-fg">{next.title}</h2>
             <p className="mt-1 text-sm leading-7 text-muted">{next.description}</p>
           </div>
           <button type="button" className="btn-primary shrink-0" onClick={() => onNavigate(next.section)}>
-            ادامه
-            <Icon name="arrow-left" size={16} />
+            {pickLang(lang, "ادامه", "متابعة", "Continue")}
+            <Icon name={lang === "en" ? "arrow-right" : "arrow-left"} size={16} />
           </button>
         </div>
         <div className="border-t border-line px-5 py-4">
           <div className="mb-3 flex items-center justify-between text-xs text-muted">
-            <span>پیشرفت پروژه</span>
+            <span>{pickLang(lang, "پیشرفت پروژه", "تقدّم المشروع", "Project progress")}</span>
             <span>
-              {done.toLocaleString("fa-IR")} از {pipeline.length.toLocaleString("fa-IR")} مرحله
+              {pickLang(
+                lang,
+                `${formatLocalizedNumber(done, lang)} از ${formatLocalizedNumber(pipeline.length, lang)} مرحله`,
+                `${formatLocalizedNumber(done, lang)} من ${formatLocalizedNumber(pipeline.length, lang)} مراحل`,
+                `${formatLocalizedNumber(done, lang)} of ${formatLocalizedNumber(pipeline.length, lang)} steps`,
+              )}
             </span>
           </div>
           <ol className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
@@ -79,11 +89,13 @@ export function OverviewSection({
       </section>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <Section icon="sparkles" title="ایدهٔ پروژه">
+        <Section icon="sparkles" title={pickLang(lang, "ایدهٔ پروژه", "فكرة المشروع", "Project idea")}>
           <p className="text-sm leading-8 whitespace-pre-wrap text-fg-2">{project.idea}</p>
           {project.attachments.length > 0 && (
             <div className="mt-4">
-              <div className="mb-2 text-xs font-semibold text-muted">پیوست‌ها</div>
+              <div className="mb-2 text-xs font-semibold text-muted">
+                {pickLang(lang, "پیوست‌ها", "المرفقات", "Attachments")}
+              </div>
               <ul className="flex flex-wrap gap-2">
                 {project.attachments.map((item, index) => (
                   <li key={`${item.name}-${index}`} className="badge">
@@ -98,32 +110,38 @@ export function OverviewSection({
           )}
         </Section>
 
-        <Section icon="layers" title="مشخصات">
+        <Section icon="layers" title={pickLang(lang, "مشخصات", "التفاصيل", "Details")}>
           <dl className="-my-2 divide-y divide-line">
-            <Fact label="وضعیت">
+            <Fact label={pickLang(lang, "وضعیت", "الحالة", "Status")}>
               <span className={`${TONE_BADGE[status.tone]} badge-dot`}>{status.label}</span>
             </Fact>
-            <Fact label="نوع">{TEMPLATE_LABEL[project.template] ?? project.template}</Fact>
-            <Fact label="محل اجرا">{deployLabel(project)}</Fact>
-            <Fact label="مخزن">
+            <Fact label={pickLang(lang, "نوع", "النوع", "Type")}>
+              {templateLabel(project.template, lang)}
+            </Fact>
+            <Fact label={pickLang(lang, "محل اجرا", "مكان التشغيل", "Hosting")}>
+              {localizedDeployLabel(project, lang)}
+            </Fact>
+            <Fact label={pickLang(lang, "مخزن", "المستودع", "Repository")}>
               {project.repo ? (
                 <ExternalLink href={project.repo.url} className="ltr">
                   {project.repo.owner}/{project.repo.name}
                 </ExternalLink>
               ) : (
-                <span className="text-muted">ساخته نشده</span>
+                <span className="text-muted">
+                  {pickLang(lang, "ساخته نشده", "لم يُنشأ بعد", "Not created yet")}
+                </span>
               )}
             </Fact>
-            <Fact label="آخرین Build">
+            <Fact label={pickLang(lang, "آخرین Build", "آخر بناء", "Latest build")}>
               <span className={TONE_BADGE[build.tone]}>{build.label}</span>
             </Fact>
             {deploy && (
-              <Fact label="استقرار">
+              <Fact label={pickLang(lang, "استقرار", "النشر", "Deployment")}>
                 <span className={TONE_BADGE[deploy.tone]}>{deploy.label}</span>
               </Fact>
             )}
             {project.customDomains?.some((d) => d.status === "verified") && (
-              <Fact label="دامنهٔ اختصاصی">
+              <Fact label={pickLang(lang, "دامنهٔ اختصاصی", "النطاق المخصّص", "Custom domain")}>
                 {project.customDomains
                   .filter((d) => d.status === "verified")
                   .map((d) => (
@@ -134,7 +152,7 @@ export function OverviewSection({
               </Fact>
             )}
             {project.generation?.model && (
-              <Fact label="مدل آخرین تولید">
+              <Fact label={pickLang(lang, "مدل آخرین تولید", "نموذج آخر توليد", "Last generation model")}>
                 <span className="ltr font-mono text-xs">{project.generation.model}</span>
               </Fact>
             )}

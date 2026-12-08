@@ -1,9 +1,10 @@
 "use client";
 
 import { Toolbar } from "glisse";
+import { pickLang } from "@/lib/i18n";
 import type { UserRole } from "@/lib/platform/shared";
 import { HeaderNavigation } from "./HeaderNavigation";
-import { LanguageSwitcher } from "./LanguageProvider";
+import { LanguageSwitcher, useLanguage } from "./LanguageProvider";
 import { NavDrawer } from "./NavDrawer";
 import { ThemeToggle } from "./ThemeToggle";
 import { UserMenu } from "./UserMenu";
@@ -25,6 +26,7 @@ export function HeaderBar({
   isAdmin?: boolean;
   role?: UserRole;
 }) {
+  const { lang } = useLanguage();
   return (
     <header className="app-header">
       <div className="page-container">
@@ -42,7 +44,7 @@ export function HeaderBar({
           <HeaderNavigation variant="desktop" />
           <div className="ms-auto flex shrink-0 items-center">
             <Toolbar
-              aria-label="ابزارهای نوار بالا"
+              aria-label={pickLang(lang, "ابزارهای نوار بالا", "أدوات الشريط العلوي", "Top bar tools")}
               className="!gap-2 !p-0"
               items={[
                 <div key="lang" className="hidden sm:block">

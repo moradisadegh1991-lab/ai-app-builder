@@ -3,11 +3,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  agentRoleLabel,
   formatLocalizedTokens,
   formatLocalizedToman,
   langDir,
   localizedPlanMeta,
   normalizeLang,
+  paymentProviderLabel,
+  paymentStatusLabel,
+  pickLang,
+  projectKindLabel,
+  roleLabel,
+  templateLabel,
 } from "@/lib/i18n";
 import {
   getAllEffectivePlans,
@@ -115,6 +122,32 @@ describe("3-language (fa/ar/en) i18n utilities", () => {
     expect(localizedPlanMeta("pro", "en").name).toBe("Pro");
     expect(localizedPlanMeta("pro", "ar").name).toBe("احترافي");
     expect(localizedPlanMeta("pro", "fa", "حرفه‌ای ویژه").name).toBe("حرفه‌ای ویژه");
+  });
+
+  it("localizes inline copy, project kinds, templates, roles, and payment labels across fa/ar/en", () => {
+    expect(pickLang("fa", "فارسی", "عربي", "English")).toBe("فارسی");
+    expect(pickLang("ar", "فارسی", "عربي", "English")).toBe("عربي");
+    expect(pickLang("en", "فارسی", "عربي", "English")).toBe("English");
+
+    expect(projectKindLabel("website", "en")).toBe("Website");
+    expect(projectKindLabel("app", "ar")).toBe("تطبيق أندرويد");
+    expect(templateLabel("web", "en")).toBe("Web (Vite / React)");
+    expect(templateLabel("expo", "fa")).toBe("اپ اندروید (Expo)");
+    expect(templateLabel("capacitor", "ar")).toBe("تطبيق أندرويد (Capacitor)");
+
+    expect(roleLabel("developer", "en")).toContain("Primary Developer");
+    expect(roleLabel("admin", "ar")).toContain("مدير النظام");
+    expect(roleLabel("customer", "fa")).toBe("کاربر پلتفرم");
+
+    expect(agentRoleLabel("architect", "en")).toBe("System Architect");
+    expect(agentRoleLabel("backend", "ar")).toBe("مهندس الخلفية");
+    expect(agentRoleLabel("unknown-role", "en")).toBe("unknown-role");
+
+    expect(paymentProviderLabel("zarinpal", "en")).toBe("Zarinpal");
+    expect(paymentProviderLabel("crypto", "ar")).toBe("عملات رقمية");
+    expect(paymentStatusLabel("paid", "en")).toBe("Paid");
+    expect(paymentStatusLabel("failed", "ar")).toContain("فشل");
+    expect(paymentStatusLabel("pending", "fa")).toBe("در انتظار");
   });
 });
 

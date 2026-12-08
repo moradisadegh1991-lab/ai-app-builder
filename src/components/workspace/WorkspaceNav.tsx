@@ -1,5 +1,7 @@
 "use client";
 
+import { useLanguage } from "@/components/LanguageProvider";
+import { pickLang } from "@/lib/i18n";
 import { Icon } from "../ui/Icon";
 import type { SectionId, WorkspaceSection } from "./model";
 import { StepMarker } from "./parts";
@@ -20,10 +22,15 @@ export function WorkspaceNav({
   onSelect: (id: SectionId) => void;
   variant: "sidebar" | "tabs";
 }) {
+  const { lang } = useLanguage();
+  const navAriaLabel = pickLang(lang, "بخش‌های پروژه", "أقسام المشروع", "Project sections");
+
   if (variant === "sidebar") {
     return (
-      <nav aria-label="بخش‌های پروژه" className="workspace-sidebar-nav">
-        <p className="eyebrow px-3 pb-3 pt-2">مسیر ساخت پروژه</p>
+      <nav aria-label={navAriaLabel} className="workspace-sidebar-nav">
+        <p className="eyebrow px-3 pb-3 pt-2">
+          {pickLang(lang, "مسیر ساخت پروژه", "مسار بناء المشروع", "Build journey")}
+        </p>
         <ul className="flex flex-col gap-1">
           {sections.map((section, index) => {
             const selected = section.id === active;
@@ -60,7 +67,7 @@ export function WorkspaceNav({
   }
 
   return (
-    <nav aria-label="بخش‌های پروژه" className="lg:hidden">
+    <nav aria-label={navAriaLabel} className="lg:hidden">
       <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {sections.map((section, index) => {
           const selected = section.id === active;

@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { useLanguage } from "@/components/LanguageProvider";
+import { formatLocalizedNumber, pickLang, projectKindLabel, type AppLanguage } from "@/lib/i18n";
 import { IDEA_DRAFT_KEY, IDEA_DRAFT_PRODUCT_KEY } from "@/lib/idea-draft";
 import {
   SHOWCASE_CATEGORIES,
@@ -10,6 +12,233 @@ import {
 } from "@/lib/showcase-shared";
 import { api } from "./api";
 import { Icon } from "./ui/Icon";
+
+const CATEGORY_LABELS: Record<ShowcaseCategoryFilter, Record<AppLanguage, string>> = {
+  all: { fa: "همه نمونه‌کارها", ar: "جميع النماذج", en: "All Showcases" },
+  commerce: { fa: "فروشگاه و کافه", ar: "المتاجر والمقاهي", en: "Stores & Cafés" },
+  booking: { fa: "نوبت‌دهی و خدمات", ar: "الحجوزات والخدمات", en: "Booking & Services" },
+  business: { fa: "شرکتی و CRM", ar: "الشركات وCRM", en: "Business & CRM" },
+  mobile: { fa: "اپ اندروید (APK)", ar: "تطبيقات أندرويد (APK)", en: "Android Apps (APK)" },
+  content: { fa: "آموزش و محتوا", ar: "التعليم والمحتوى", en: "Courses & Content" },
+};
+
+interface LocalizedStarterItem {
+  title: string;
+  tagline: string;
+  badge: string;
+  screens: string[];
+  features: string[];
+  ideaPrompt: string;
+}
+
+const STARTER_KIT_I18N: Record<string, Record<Exclude<AppLanguage, "fa">, LocalizedStarterItem>> = {
+  "toman-shop": {
+    ar: {
+      title: "متجر إلكتروني متكامل",
+      tagline: "واجهة منتجات وتصفية حسب التصنيف وسلة تسوّق جانبية وتتبع الطلبات",
+      badge: "الأكثر مبيعاً",
+      screens: ["واجهة المتجر", "السلة والدفع", "تتبع الطلبات"],
+      features: [
+        "سلة تسوّق جانبية مع حساب الشحن المجاني",
+        "بحث فوري وتصفية حسب التصنيفات",
+        "تسجيل الطلبات ومتابعة حالتها",
+      ],
+      ideaPrompt:
+        "متجر إلكتروني عصري مع بحث فوري وتصفية تصنيفات وسلة تسوّق جانبية تحسب الشحن تلقائياً ونموذج تسجيل ومتابعة الطلبات.",
+    },
+    en: {
+      title: "Modern Online Storefront",
+      tagline: "Product catalog, category filters, slide-out cart, and order status tracking",
+      badge: "Best Seller",
+      screens: ["Storefront", "Cart & Checkout", "Order Tracking"],
+      features: [
+        "Slide-out cart with free-shipping progress",
+        "Instant search & category filtering",
+        "Customer checkout & order status tracking",
+      ],
+      ideaPrompt:
+        "A modern online storefront with instant search, product category filters, slide-out shopping cart with automatic shipping calculation, and customer order tracking.",
+    },
+  },
+  "clinic-booking": {
+    ar: {
+      title: "نظام حجز مواعيد العيادات والصالونات",
+      tagline: "عرض الخدمات والأسعار واختيار اليوم والوقت ولوحة إدارة المواعيد",
+      badge: "جاهز للإطلاق",
+      screens: ["اختيار الخدمة والحجز", "لوحة المواعيد المسجلة"],
+      features: [
+        "اختيار الخدمة والأخصائي مع الأسعار",
+        "اختيار التاريخ والوقت المتاح بسهولة",
+        "لوحة إدارة وتحديث حالة المواعيد",
+      ],
+      ideaPrompt:
+        "نظام حجز مواعيد إلكتروني احترافي لعيادة أو صالون يتضمن قائمة الخدمات والأسعار واختيار الأخصائي والتاريخ والوقت ولوحة إدارة الحجوزات.",
+    },
+    en: {
+      title: "Clinic & Salon Booking System",
+      tagline: "Service catalog with pricing, date & slot picker, and booking dashboard",
+      badge: "Ready to Launch",
+      screens: ["Service & Booking", "Appointments Dashboard"],
+      features: [
+        "Pick service & specialist with clear pricing",
+        "Interactive date and time-slot picker",
+        "Admin dashboard to manage appointment status",
+      ],
+      ideaPrompt:
+        "A professional online appointment booking system for a clinic, salon, or consultancy with service listings, specialist selection, date & time slots, and an appointment dashboard.",
+    },
+  },
+  "cafe-menu": {
+    ar: {
+      title: "قائمة QR رقمية للمقاهي والمطاعم",
+      tagline: "قائمة مصنّفة بالأسعار وطلب مباشر من الطاولة وحجز طاولات إلكتروني",
+      badge: "قائمة QR",
+      screens: ["القائمة الرقمية وطلب الطاولة", "حجز الطاولات"],
+      features: [
+        "تصنيفات المشروبات الساخنة والباردة والحلويات",
+        "طلب مباشر برقم الطاولة من الهاتف",
+        "نموذج حجز طاولة بالوقت وعدد الضيوف",
+      ],
+      ideaPrompt:
+        "موقع قائمة رقمية دافئة لمقهى أو مطعم بتصنيفات المشروبات والأطعمة وبحث فوري وسلة طلبات على الطاولة ونموذج حجز طاولة إلكتروني.",
+    },
+    en: {
+      title: "Digital QR Café & Restaurant Menu",
+      tagline: "Categorized QR menu, direct table ordering, and online table reservations",
+      badge: "QR Menu",
+      screens: ["Digital Menu & Order", "Table Reservations"],
+      features: [
+        "Categorized hot/cold drinks, pastries & meals",
+        "Direct ordering by table number",
+        "Online table reservation with party size & time",
+      ],
+      ideaPrompt:
+        "A warm, welcoming digital café & restaurant menu website with categorized drinks and food, search, table-side order cart, and an online table reservation form.",
+    },
+  },
+  "corporate-landing": {
+    ar: {
+      title: "موقع وهبوط شركات رسمي (B2B)",
+      tagline: "التعريف بالعلامة ومؤشرات الثقة والخدمات ودراسات الحالة ونموذج استشارة",
+      badge: "شركات B2B",
+      screens: ["الرئيسية", "الخدمات التخصصية", "المشاريع والعملاء", "طلب استشارة"],
+      features: [
+        "قسم التعريف وإحصائيات الإنجازات",
+        "الخدمات التخصصية ودراسات الحالة",
+        "نموذج طلب استشارة وعرض سعر",
+      ],
+      ideaPrompt:
+        "موقع شركات رسمي ومنظّم يشمل التعريف بالعلامة التجارية والمؤشرات الرئيسية وعرض الخدمات ودراسات الحالة ونموذج طلب الاستشارة والتواصل.",
+    },
+    en: {
+      title: "Official Corporate & B2B Website",
+      tagline: "Brand overview, trust metrics, tiered services, case studies, and inquiry form",
+      badge: "Corporate B2B",
+      screens: ["Home", "Services", "Case Studies", "Consultation"],
+      features: [
+        "Brand positioning & key impact metrics",
+        "Specialized services & client case studies",
+        "Consultation & quote request form",
+      ],
+      ideaPrompt:
+        "A structured corporate B2B website featuring company overview, trust metrics, service catalog with starting prices, client case studies, and a consultation request form.",
+    },
+  },
+  "sales-crm": {
+    ar: {
+      title: "لوحة CRM ومتابعة المبيعات",
+      tagline: "مؤشرات الأداء وقمع العملاء المحتملين وملاحظات المتابعة وترقية المرحلة بنقرة",
+      badge: "لوحة إدارة",
+      screens: ["لوحة التحكم وقمع المبيعات", "إضافة فرصة بيع"],
+      features: [
+        "بطاقات مؤشرات قيمة الصفقات والمبيعات المغلقة",
+        "تصفية مراحل التفاوض من عميل جديد حتى الإغلاق",
+        "تسجيل عميل جديد وملاحظات المتابعة",
+      ],
+      ideaPrompt:
+        "لوحة إدارة علاقات العملاء (CRM) ومتابعة المبيعات مع بطاقات مؤشرات القيمة الإجمالية وتصفية مراحل الصفقة (جديد، تفاوض، عرض سعر، ناجح) وبحث ونموذج إضافة عميل.",
+    },
+    en: {
+      title: "Sales CRM & Pipeline Dashboard",
+      tagline: "Revenue KPIs, lead pipeline, follow-up notes, and 1-click stage advancement",
+      badge: "Admin Panel",
+      screens: ["Sales Pipeline Dashboard", "New Deal Form"],
+      features: [
+        "Pipeline value & closed-won KPI cards",
+        "Stage filters (New Lead to Closed-Won)",
+        "Add new leads & log follow-up notes",
+      ],
+      ideaPrompt:
+        "A sales CRM dashboard with pipeline value and closed revenue KPI cards, deal stage filters (new lead, negotiating, proposal sent, won), search, and a form to add leads and follow-up notes.",
+    },
+  },
+  "field-inspector": {
+    ar: {
+      title: "تطبيق التفتيش الميداني وقوائم الفحص",
+      tagline: "تطبيق موبايل يعمل دون إنترنت بشريط تبويب سفلي وأولويات وملاحظات فنية",
+      badge: "ملف APK",
+      screens: ["قائمة الفحص اليومية", "إضافة بند فحص", "تقرير تقدم الوردية"],
+      features: [
+        "يعمل ١٠٠٪ دون إنترنت على هواتف أندرويد",
+        "شريط تبويب سفلي وأزرار لمس قياسية",
+        "شريط التقدم وتقرير ملخص الوردية",
+      ],
+      ideaPrompt:
+        "تطبيق أندرويد يعمل دون إنترنت لتسجيل تقارير التفتيش الميداني اليومي مع قوائم فحص بالأولويات وتصفية الحالات العاجلة وملاحظات فنية ومؤشر التقدم اليومي.",
+    },
+    en: {
+      title: "Field Inspector & Checklist App",
+      tagline: "Offline mobile app with bottom tab bar, priority tags, notes, and shift progress",
+      badge: "APK Output",
+      screens: ["Daily Checklist", "Add Inspection Item", "Shift Progress Report"],
+      features: [
+        "Works 100% offline on Android phones",
+        "Mobile bottom tab bar & touch-friendly UI",
+        "Progress tracker & daily shift summary",
+      ],
+      ideaPrompt:
+        "An offline Android field inspection and reporting app with prioritized checklists, urgent/pending filters, technical notes, and daily shift progress summaries.",
+    },
+  },
+};
+
+function localizeShowcaseItem(item: ShowcaseItem, lang: AppLanguage): ShowcaseItem {
+  if (lang === "fa") return item;
+
+  const localizedCreator =
+    item.creatorLabel === "تیم Idea2App AI"
+      ? pickLang(lang, "تیم Idea2App AI", "فريق Idea2App AI", "Idea2App AI Team")
+      : item.creatorLabel === "سازندهٔ Idea2App"
+        ? pickLang(lang, "سازندهٔ Idea2App", "مطوّر في Idea2App", "Idea2App Creator")
+        : item.creatorLabel;
+
+  if (item.sourceType === "starter-kit") {
+    const kitCopy = STARTER_KIT_I18N[item.sourceId]?.[lang];
+    if (kitCopy) {
+      return {
+        ...item,
+        title: kitCopy.title,
+        tagline: kitCopy.tagline,
+        badge: kitCopy.badge,
+        screens: kitCopy.screens,
+        features: kitCopy.features,
+        ideaPrompt: kitCopy.ideaPrompt,
+        creatorLabel: localizedCreator,
+      };
+    }
+  }
+
+  const localizedBadge =
+    item.sourceType === "community" && item.badge === "ساختهٔ کاربران"
+      ? pickLang(lang, "ساختهٔ کاربران", "من المجتمع", "Community")
+      : item.badge;
+
+  return {
+    ...item,
+    badge: localizedBadge,
+    creatorLabel: localizedCreator,
+  };
+}
 
 /**
  * Interactive Public Showcase Gallery & 1-Click Social Remix ("شبیه این بساز", P3-4):
@@ -23,36 +252,48 @@ export function ShowcaseGallery({
   initialItems: ShowcaseItem[];
   signedIn: boolean;
 }) {
+  const { lang } = useLanguage();
   const router = useRouter();
   const [category, setCategory] = useState<ShowcaseCategoryFilter>("all");
   const [kindFilter, setKindFilter] = useState<"all" | "website" | "app">("all");
   const [query, setQuery] = useState("");
-  const [previewItem, setPreviewItem] = useState<ShowcaseItem | null>(null);
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [viewport, setViewport] = useState<"desktop" | "mobile">("desktop");
   const [remixingKey, setRemixingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const localizedItems = useMemo(
+    () => initialItems.map((item) => localizeShowcaseItem(item, lang)),
+    [initialItems, lang],
+  );
+
+  const previewItem = useMemo(
+    () => (previewKey ? localizedItems.find((item) => item.key === previewKey) ?? null : null),
+    [localizedItems, previewKey],
+  );
+
   useEffect(() => {
-    if (!previewItem) return;
+    if (!previewKey) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPreviewItem(null);
+      if (e.key === "Escape") setPreviewKey(null);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [previewItem]);
+  }, [previewKey]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return initialItems.filter((item) => {
+    return localizedItems.filter((item, idx) => {
       if (category !== "all" && item.category !== category) return false;
       if (kindFilter !== "all" && item.kind !== kindFilter) return false;
       if (q) {
-        const hay = `${item.title} ${item.tagline} ${item.features.join(" ")} ${item.screens.join(" ")}`.toLowerCase();
+        const raw = initialItems[idx];
+        const hay = `${item.title} ${item.tagline} ${item.features.join(" ")} ${item.screens.join(" ")} ${raw?.title ?? ""} ${raw?.tagline ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [initialItems, category, kindFilter, query]);
+  }, [localizedItems, initialItems, category, kindFilter, query]);
 
   async function handleRemix(item: ShowcaseItem) {
     if (remixingKey) return;
@@ -89,7 +330,11 @@ export function ShowcaseGallery({
     <div className="space-y-6">
       {/* Filter & Search Bar */}
       <div className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 shadow-xs lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="دسته‌بندی نمونه‌کارها">
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="tablist"
+          aria-label={pickLang(lang, "دسته‌بندی نمونه‌کارها", "تصنيفات النماذج", "Showcase categories")}
+        >
           {SHOWCASE_CATEGORIES.map((cat) => (
             <button
               key={cat.id}
@@ -103,7 +348,7 @@ export function ShowcaseGallery({
                   : "border border-line bg-surface-2 text-fg-2 hover:border-primary-line hover:text-primary"
               }`}
             >
-              {cat.label}
+              {CATEGORY_LABELS[cat.id][lang]}
             </button>
           ))}
         </div>
@@ -112,9 +357,9 @@ export function ShowcaseGallery({
           <div className="inline-flex rounded-xl border border-line bg-surface-2 p-0.5 text-xs">
             {(
               [
-                { id: "all", label: "همه" },
-                { id: "website", label: "وب‌سایت" },
-                { id: "app", label: "اپ اندروید" },
+                { id: "all", label: pickLang(lang, "همه", "الكل", "All") },
+                { id: "website", label: projectKindLabel("website", lang) },
+                { id: "app", label: projectKindLabel("app", lang) },
               ] as const
             ).map((opt) => (
               <button
@@ -140,8 +385,8 @@ export function ShowcaseGallery({
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="جست‌وجو در نمونه‌کارها…"
-              aria-label="جست‌وجو در نمونه‌کارها"
+              placeholder={pickLang(lang, "جست‌وجو در نمونه‌کارها…", "ابحث في النماذج…", "Search showcases…")}
+              aria-label={pickLang(lang, "جست‌وجو در نمونه‌کارها", "ابحث في النماذج", "Search showcases")}
               className="input !py-1.5 !ps-9 text-xs"
             />
           </div>
@@ -161,7 +406,14 @@ export function ShowcaseGallery({
           <span className="empty-state-icon">
             <Icon name="search" />
           </span>
-          <p className="text-sm font-bold text-fg">نمونه‌کاری با این فیلتر پیدا نشد.</p>
+          <p className="text-sm font-bold text-fg">
+            {pickLang(
+              lang,
+              "نمونه‌کاری با این فیلتر پیدا نشد.",
+              "لم يتم العثور على نماذج مطابقة لهذا الفلتر.",
+              "No showcases match your current filters.",
+            )}
+          </p>
           <button
             type="button"
             onClick={() => {
@@ -171,7 +423,7 @@ export function ShowcaseGallery({
             }}
             className="btn-secondary btn-sm mt-2"
           >
-            نمایش همه نمونه‌کارها
+            {pickLang(lang, "نمایش همه نمونه‌کارها", "عرض جميع النماذج", "Show all showcases")}
           </button>
         </div>
       ) : (
@@ -201,7 +453,7 @@ export function ShowcaseGallery({
                     </span>
                     <span className="badge !py-0.5 !text-[10px]">
                       <Icon name={item.kind === "app" ? "smartphone" : "globe"} size={11} />
-                      {item.kind === "app" ? "اپ اندروید" : "وب‌سایت"}
+                      {projectKindLabel(item.kind, lang)}
                     </span>
                   </div>
 
@@ -251,18 +503,21 @@ export function ShowcaseGallery({
 
                   {/* Footer meta */}
                   <div className="mt-auto flex items-center justify-between border-t border-line pt-3 text-[11px] text-muted">
-                    <span className="truncate">توسط {item.creatorLabel}</span>
+                    <span className="truncate">
+                      {pickLang(lang, `توسط ${item.creatorLabel}`, `بواسطة ${item.creatorLabel}`, `By ${item.creatorLabel}`)}
+                    </span>
                     <div className="flex items-center gap-2.5">
                       {item.viewsCount > 0 && (
                         <span className="inline-flex items-center gap-1">
                           <Icon name="eye" size={12} />
-                          {item.viewsCount.toLocaleString("fa-IR")}
+                          {formatLocalizedNumber(item.viewsCount, lang)}
                         </span>
                       )}
                       {item.remixCount > 0 && (
                         <span className="inline-flex items-center gap-1 font-semibold text-primary">
                           <Icon name="sparkles" size={12} />
-                          {item.remixCount.toLocaleString("fa-IR")} ریمیکس
+                          {formatLocalizedNumber(item.remixCount, lang)}{" "}
+                          {pickLang(lang, "ریمیکس", "استنساخ", "remixes")}
                         </span>
                       )}
                     </div>
@@ -274,12 +529,12 @@ export function ShowcaseGallery({
                       type="button"
                       onClick={() => {
                         setViewport(item.kind === "app" ? "mobile" : "desktop");
-                        setPreviewItem(item);
+                        setPreviewKey(item.key);
                       }}
                       className="btn-secondary btn-sm flex-1 justify-center text-xs"
                     >
                       <Icon name="eye" size={14} />
-                      پیش‌نمایش زنده
+                      {pickLang(lang, "پیش‌نمایش زنده", "معاينة حية", "Live Preview")}
                     </button>
                     <button
                       type="button"
@@ -292,7 +547,9 @@ export function ShowcaseGallery({
                       ) : (
                         <Icon name="sparkles" size={14} />
                       )}
-                      {isRemixing ? "در حال ساخت…" : "شبیه این بساز"}
+                      {isRemixing
+                        ? pickLang(lang, "در حال ساخت…", "جارٍ الإنشاء…", "Creating…")
+                        : pickLang(lang, "شبیه این بساز", "ابنِ مثله", "Remix This")}
                     </button>
                   </div>
                 </div>
@@ -308,9 +565,14 @@ export function ShowcaseGallery({
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-xs sm:p-6"
           role="dialog"
           aria-modal="true"
-          aria-label={`پیش‌نمایش زنده ${previewItem.title}`}
+          aria-label={pickLang(
+            lang,
+            `پیش‌نمایش زنده ${previewItem.title}`,
+            `معاينة حية لـ ${previewItem.title}`,
+            `Live preview of ${previewItem.title}`,
+          )}
           onClick={(e) => {
-            if (e.target === e.currentTarget) setPreviewItem(null);
+            if (e.target === e.currentTarget) setPreviewKey(null);
           }}
         >
           <div className="flex h-[88dvh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-line bg-surface shadow-pop">
@@ -332,7 +594,7 @@ export function ShowcaseGallery({
                       viewport === "desktop" ? "bg-primary text-primary-fg" : "text-muted"
                     }`}
                   >
-                    دسکتاپ
+                    {pickLang(lang, "دسکتاپ", "سطح المكتب", "Desktop")}
                   </button>
                   <button
                     type="button"
@@ -341,7 +603,7 @@ export function ShowcaseGallery({
                       viewport === "mobile" ? "bg-primary text-primary-fg" : "text-muted"
                     }`}
                   >
-                    موبایل
+                    {pickLang(lang, "موبایل", "الهاتف", "Mobile")}
                   </button>
                 </div>
 
@@ -352,7 +614,7 @@ export function ShowcaseGallery({
                   className="btn-secondary btn-sm !min-h-8 text-xs"
                 >
                   <Icon name="external" size={13} />
-                  تب جدید
+                  {pickLang(lang, "تب جدید", "نافذة جديدة", "New Tab")}
                 </a>
 
                 <button
@@ -362,13 +624,13 @@ export function ShowcaseGallery({
                   className="btn-primary btn-sm !min-h-8 text-xs"
                 >
                   <Icon name="sparkles" size={13} />
-                  شبیه این بساز
+                  {pickLang(lang, "شبیه این بساز", "ابنِ مثله", "Remix This")}
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setPreviewItem(null)}
-                  aria-label="بستن پیش‌نمایش"
+                  onClick={() => setPreviewKey(null)}
+                  aria-label={pickLang(lang, "بستن پیش‌نمایش", "إغلاق المعاينة", "Close preview")}
                   className="btn-ghost btn-sm !min-h-8 !px-2"
                 >
                   <Icon name="x" size={16} />
@@ -378,7 +640,12 @@ export function ShowcaseGallery({
 
             <div className="flex flex-1 items-center justify-center overflow-auto bg-surface-3/60 p-3">
               <iframe
-                title={`پیش‌نمایش ${previewItem.title}`}
+                title={pickLang(
+                  lang,
+                  `پیش‌نمایش ${previewItem.title}`,
+                  `معاينة ${previewItem.title}`,
+                  `Preview of ${previewItem.title}`,
+                )}
                 src={previewItem.previewUrl}
                 sandbox="allow-scripts allow-forms"
                 className={`h-full rounded-2xl border border-line bg-white shadow-card transition-all ${

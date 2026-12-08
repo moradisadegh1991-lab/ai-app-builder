@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
+import { pickLang } from "@/lib/i18n";
+import { useLanguage } from "./LanguageProvider";
 import { Icon } from "./ui/Icon";
 
 /**
@@ -22,6 +24,7 @@ export function UserMenu({
   planName: string;
   isAdmin?: boolean;
 }) {
+  const { lang } = useLanguage();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -64,7 +67,9 @@ export function UserMenu({
             {displayName.slice(0, 1).toUpperCase()}
           </span>
         )}
-        <span className="sr-only">حساب کاربری {displayName}</span>
+        <span className="sr-only">
+          {pickLang(lang, `حساب کاربری ${displayName}`, `حساب ${displayName}`, `${displayName} account`)}
+        </span>
         <Icon name="chevron-down" size={14} className="hidden text-muted sm:block" />
       </button>
 
@@ -76,53 +81,55 @@ export function UserMenu({
           <div className="border-b border-line px-4 py-3">
             <div className="truncate text-sm font-semibold text-fg">{displayName}</div>
             <div className="ltr truncate text-xs text-muted">{email}</div>
-            <span className="badge badge-brand mt-2">طرح {planName}</span>
+            <span className="badge badge-brand mt-2">
+              {pickLang(lang, `طرح ${planName}`, `باقة ${planName}`, `${planName} Plan`)}
+            </span>
           </div>
           <div className="p-1.5">
             <Link href="/account" className="nav-link w-full" onClick={() => setOpen(false)}>
               <Icon name="user" size={16} />
-              پنل کاربری من
+              {pickLang(lang, "پنل کاربری من", "حسابي", "My Account")}
             </Link>
             <Link href="/developer" className="nav-link w-full" onClick={() => setOpen(false)}>
               <Icon name="terminal" size={16} />
-              پنل توسعه‌دهنده
+              {pickLang(lang, "پنل توسعه‌دهنده", "لوحة المطوّر", "Developer Console")}
             </Link>
             <Link href="/pricing" className="nav-link w-full" onClick={() => setOpen(false)}>
               <Icon name="credit-card" size={16} />
-              طرح‌ها و اشتراک
+              {pickLang(lang, "طرح‌ها و اشتراک", "الباقات والاشتراك", "Plans & Billing")}
             </Link>
             <Link href="/settings" className="nav-link w-full" onClick={() => setOpen(false)}>
               <Icon name="settings" size={16} />
-              اتصال‌ها و کلیدها
+              {pickLang(lang, "اتصال‌ها و کلیدها", "الاتصالات والمفاتيح", "Connections & Keys")}
             </Link>
             {isAdmin && (
               <>
                 <Link href="/admin" className="nav-link w-full" onClick={() => setOpen(false)}>
                   <Icon name="shield" size={16} />
-                  مرکز مدیریت پلتفرم
+                  {pickLang(lang, "مرکز مدیریت پلتفرم", "مركز إدارة المنصة", "Admin Console")}
                 </Link>
                 <Link href="/admin/revenue" className="nav-link w-full" onClick={() => setOpen(false)}>
                   <Icon name="activity" size={16} />
-                  درآمد و اقتصاد واحد
+                  {pickLang(lang, "درآمد و اقتصاد واحد", "الإيرادات والمالية", "Revenue & FinOps")}
                 </Link>
                 <Link href="/admin/users" className="nav-link w-full" onClick={() => setOpen(false)}>
                   <Icon name="user" size={16} />
-                  کاربران و اشتراک‌ها
+                  {pickLang(lang, "کاربران و اشتراک‌ها", "المستخدمون والاشتراكات", "Users & Plans")}
                 </Link>
                 <Link href="/admin/workflows" className="nav-link w-full" onClick={() => setOpen(false)}>
                   <Icon name="layers" size={16} />
-                  صف اجراها و ایجنت‌ها
+                  {pickLang(lang, "صف اجراها و ایجنت‌ها", "طابور المهام والوكلاء", "Workflows & Agents")}
                 </Link>
                 <Link href="/admin/ai-pricing" className="nav-link w-full" onClick={() => setOpen(false)}>
                   <Icon name="zap" size={16} />
-                  تعرفه مدل‌های AI
+                  {pickLang(lang, "تعرفه مدل‌های AI", "أسعار نماذج AI", "AI Model Pricing")}
                 </Link>
               </>
             )}
             <form action="/api/auth/logout" method="post">
               <button type="submit" className="nav-link w-full text-danger-fg hover:!bg-danger-soft hover:!text-danger-fg">
                 <Icon name="logout" size={16} />
-                خروج
+                {pickLang(lang, "خروج", "تسجيل الخروج", "Sign Out")}
               </button>
             </form>
           </div>

@@ -4,20 +4,35 @@ import { Header } from "@/components/Header";
 import { PublicHeader } from "@/components/PublicHeader";
 import { ShowcaseGallery } from "@/components/ShowcaseGallery";
 import { Icon } from "@/components/ui/Icon";
+import { formatLocalizedNumber, pickLang } from "@/lib/i18n";
+import { getServerLanguage } from "@/lib/i18n-server";
 import { getCurrentUser } from "@/lib/session";
 import { listPublicShowcaseItems } from "@/lib/showcase";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "گالری نمونه‌کارها و ریمیکس ۱-کلیکی · Idea2App AI",
-  description:
-    "وب‌سایت‌ها و اپلیکیشن‌های واقعی ساخته‌شده با Idea2App AI را زنده امتحان کنید و با ۱ کلیک روی «شبیه این بساز» نسخهٔ اختصاصی خودتان را بسازید.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const lang = await getServerLanguage();
+  return {
+    title: pickLang(
+      lang,
+      "گالری نمونه‌کارها و ریمیکس ۱-کلیکی · Idea2App AI",
+      "معرض النماذج والاستنساخ بنقرة واحدة · Idea2App AI",
+      "Live Showcase & 1-Click Remix · Idea2App AI",
+    ),
+    description: pickLang(
+      lang,
+      "وب‌سایت‌ها و اپلیکیشن‌های واقعی ساخته‌شده با Idea2App AI را زنده امتحان کنید و با ۱ کلیک روی «شبیه این بساز» نسخهٔ اختصاصی خودتان را بسازید.",
+      "جرّب المواقع والتطبيقات الحقيقية المبنية بواسطة Idea2App AI مباشرة، وبنقرة واحدة على «ابنِ مثله» أنشئ نسختك الخاصة.",
+      "Try real websites and apps built with Idea2App AI live, and click “Remix This” to create your own customizable copy in seconds.",
+    ),
+  };
+}
 
 export default async function ShowcasePage() {
-  const [user, { items, stats }] = await Promise.all([
+  const [user, lang, { items, stats }] = await Promise.all([
     getCurrentUser().catch(() => null),
+    getServerLanguage(),
     listPublicShowcaseItems({ limit: 48 }),
   ]);
 
@@ -34,31 +49,65 @@ export default async function ShowcasePage() {
           <div className="relative mx-auto max-w-3xl text-center">
             <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-primary-line bg-primary-soft px-4 py-1.5 text-xs font-bold text-primary-soft-fg">
               <Icon name="sparkles" size={14} />
-              گالری عمومی نمونه‌کارها و ریمیکس اجتماعی
+              {pickLang(
+                lang,
+                "گالری عمومی نمونه‌کارها و ریمیکس اجتماعی",
+                "معرض النماذج العام والاستنساخ المجتمعي",
+                "Public Showcase Gallery & 1-Click Social Remix",
+              )}
             </div>
 
             <h1 className="text-2xl font-black leading-tight tracking-tight text-fg sm:text-4xl">
-              محصولات واقعی ساخته‌شده با{" "}
-              <span className="text-primary">Idea2App AI</span>
+              {pickLang(
+                lang,
+                <>
+                  محصولات واقعی ساخته‌شده با{" "}
+                  <span className="text-primary">Idea2App AI</span>
+                </>,
+                <>
+                  منتجات حقيقية مبنية بواسطة{" "}
+                  <span className="text-primary">Idea2App AI</span>
+                </>,
+                <>
+                  Real products built with{" "}
+                  <span className="text-primary">Idea2App AI</span>
+                </>,
+              )}
             </h1>
 
             <p className="mx-auto mt-3.5 max-w-2xl text-sm leading-8 text-fg-2 sm:text-base">
-              هر نمونه‌کار را همین‌جا زنده امتحان کنید و با ۱ کلیک روی{" "}
-              <strong className="text-fg">«شبیه این بساز»</strong>، نسخهٔ اختصاصی خودتان را در کمتر از چند ثانیه بسازید و با هوش مصنوعی شخصی‌سازی کنید.
+              {pickLang(
+                lang,
+                <>
+                  هر نمونه‌کار را همین‌جا زنده امتحان کنید و با ۱ کلیک روی{" "}
+                  <strong className="text-fg">«شبیه این بساز»</strong>، نسخهٔ اختصاصی خودتان را در کمتر از چند ثانیه بسازید و با هوش مصنوعی شخصی‌سازی کنید.
+                </>,
+                <>
+                  جرّب كل نموذج مباشرة هنا وبنقرة واحدة على{" "}
+                  <strong className="text-fg">«ابنِ مثله»</strong>، أنشئ نسختك الخاصة خلال ثوانٍ وخصّصها بالذكاء الاصطناعي.
+                </>,
+                <>
+                  Try any showcase live right here, then click{" "}
+                  <strong className="text-fg">“Remix This”</strong> to clone your own copy in seconds and customize it with AI.
+                </>,
+              )}
             </p>
 
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3 text-xs font-semibold">
               <span className="rounded-full border border-line bg-surface-2 px-3.5 py-1.5 text-fg-2">
-                {stats.totalShowcases.toLocaleString("fa-IR")} نمونه‌کار آمادهٔ ریمیکس
+                {formatLocalizedNumber(stats.totalShowcases, lang)}{" "}
+                {pickLang(lang, "نمونه‌کار آمادهٔ ریمیکس", "نموذجاً جاهزاً للاستنساخ", "remixable showcases")}
               </span>
               {stats.communityCount > 0 && (
                 <span className="rounded-full border border-success-line bg-success-soft px-3.5 py-1.5 text-success-fg">
-                  {stats.communityCount.toLocaleString("fa-IR")} پروژهٔ منتشرشدهٔ کاربران
+                  {formatLocalizedNumber(stats.communityCount, lang)}{" "}
+                  {pickLang(lang, "پروژهٔ منتشرشدهٔ کاربران", "مشروعاً منشوراً من المجتمع", "community published apps")}
                 </span>
               )}
               {stats.totalRemixes > 0 && (
                 <span className="rounded-full border border-primary-line bg-primary-soft px-3.5 py-1.5 text-primary-soft-fg">
-                  {stats.totalRemixes.toLocaleString("fa-IR")} ریمیکس انجام‌شده
+                  {formatLocalizedNumber(stats.totalRemixes, lang)}{" "}
+                  {pickLang(lang, "ریمیکس انجام‌شده", "عملية استنساخ", "total remixes")}
                 </span>
               )}
             </div>
@@ -69,13 +118,23 @@ export default async function ShowcasePage() {
         <ShowcaseGallery initialItems={items} signedIn={Boolean(user)} />
 
         {/* Organic PLG Bottom CTA */}
-        <section className="flex flex-col items-center justify-between gap-4 rounded-3xl border border-primary-line bg-primary-soft/35 p-6 text-center sm:flex-row sm:p-8 sm:text-right">
+        <section className="flex flex-col items-center justify-between gap-4 rounded-3xl border border-primary-line bg-primary-soft/35 p-6 text-center sm:flex-row sm:p-8 sm:text-start">
           <div>
             <h2 className="text-lg font-black text-fg sm:text-xl">
-              می‌خواهید محصول خودتان در گالری نمونه‌کارها نمایش داده شود؟
+              {pickLang(
+                lang,
+                "می‌خواهید محصول خودتان در گالری نمونه‌کارها نمایش داده شود؟",
+                "هل تريد عرض منتجك في معرض النماذج العام؟",
+                "Want your own product featured in the public showcase?",
+              )}
             </h2>
             <p className="mt-1 text-xs leading-7 text-fg-2 sm:text-sm">
-              کافی است پروژهٔ خود را با ۱ کلیک روی ساب‌دامین رایگان منتشر کنید و گزینهٔ «نمایش در گالری عمومی» را روشن نمایید.
+              {pickLang(
+                lang,
+                "کافی است پروژهٔ خود را با ۱ کلیک روی ساب‌دامین رایگان منتشر کنید و گزینهٔ «نمایش در گالری عمومی» را روشن نمایید.",
+                "يكفي أن تنشر مشروعك بنقرة واحدة على نطاق فرعي مجاني وتفعّل خيار «العرض في المعرض العام».",
+                "Simply publish your project in 1 click to a free subdomain and enable “List in Public Showcase”.",
+              )}
             </p>
           </div>
           <Link
@@ -83,7 +142,9 @@ export default async function ShowcasePage() {
             className="btn-primary shrink-0"
           >
             <Icon name="rocket" size={16} />
-            {user ? "ساخت پروژه جدید" : "شروع رایگان"}
+            {user
+              ? pickLang(lang, "ساخت پروژه جدید", "إنشاء مشروع جديد", "Create New Project")
+              : pickLang(lang, "شروع رایگان", "ابدأ مجاناً", "Start Free")}
           </Link>
         </section>
       </main>

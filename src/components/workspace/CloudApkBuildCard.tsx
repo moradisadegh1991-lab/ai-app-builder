@@ -3,15 +3,34 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Button, Switch } from "glisse";
+import { useLanguage } from "@/components/LanguageProvider";
+import {
+  formatLocalizedNumber,
+  localizedPlanMeta,
+  pickLang,
+  type AppLanguage,
+} from "@/lib/i18n";
 import type { ProjectView } from "@/lib/projects";
 import { GuideToggle } from "../guides/Guide";
 import { Icon } from "../ui/Icon";
 import { TONE_BADGE, buildStatus } from "../ui/status";
 import type { AutoFixControl } from "./BuildSection";
 
-function runningHint(status: string) {
-  if (status === "in_progress") return "معمولاً ۵ تا ۱۵ دقیقه · بدون نیاز به باز نگه داشتن صفحه";
-  return "وضعیت هر چند ثانیه به‌صورت خودکار به‌روز می‌شود";
+function runningHint(status: string, lang: AppLanguage) {
+  if (status === "in_progress") {
+    return pickLang(
+      lang,
+      "معمولاً ۵ تا ۱۵ دقیقه · بدون نیاز به باز نگه داشتن صفحه",
+      "عادةً من ٥ إلى ١٥ دقيقة · لا حاجة لإبقاء الصفحة مفتوحة",
+      "Usually 5–15 min · you can safely leave this page",
+    );
+  }
+  return pickLang(
+    lang,
+    "وضعیت هر چند ثانیه به‌صورت خودکار به‌روز می‌شود",
+    "يُحدَّث الوضع تلقائياً كل بضع ثوانٍ",
+    "Status updates automatically every few seconds",
+  );
 }
 
 /**
@@ -34,6 +53,7 @@ export function CloudApkBuildCard({
   onFix?: () => void;
   autoFix?: AutoFixControl;
 }) {
+  const { lang } = useLanguage();
   const [submitting, setSubmitting] = useState(false);
 
   const cloudApk = project.cloudApk;
@@ -47,7 +67,8 @@ export function CloudApkBuildCard({
   const managedBuild = project.build?.provider === "managed" ? project.build : null;
   const anyBuildRunning = Boolean(project.build && project.build.status !== "completed");
   const managedRunning = Boolean(managedBuild && managedBuild.status !== "completed");
-  const status = buildStatus(managedBuild, false);
+  const status = buildStatus(managedBuild, false, lang);
+  const planDisplayName = localizedPlanMeta(cloudApk.planId, lang, cloudApk.planName).name;
 
   const quotaExhausted = cloudApk.limit !== null && (cloudApk.remaining ?? 0) <= 0;
   const quotaPercent =
@@ -73,14 +94,14 @@ export function CloudApkBuildCard({
   }
 
   const ctaLabel = submitting
-    ? "در حال ارسال به سرور بیلد ابری…"
+    ? pickLang(lang, "در حال ارسال به سرور بیلد ابری…", "جارٍ الإرسال إلى خادم البناء السحابي…", "Sending to Cloud Builder…")
     : managedRunning
-      ? "بیلد ابری در حال اجرا…"
+      ? pickLang(lang, "بیلد ابری در حال اجرا…", "البناء السحابي قيد التنفيذ…", "Cloud build in progress…")
       : managedBuild?.conclusion === "success" && managedBuild.isOutdated
-        ? "ساخت APK از نسخهٔ جدید کد"
+        ? pickLang(lang, "ساخت APK از نسخهٔ جدید کد", "بناء APK من النسخة الجديدة للكود", "Build APK from latest code")
         : managedBuild
-          ? "ساخت مجدد APK ابری"
-          : "ساخت ابری APK (۱ کلیک)";
+          ? pickLang(lang, "ساخت مجدد APK ابری", "إعادة بناء APK سحابياً", "Rebuild Cloud APK")
+          : pickLang(lang, "ساخت ابری APK (۱ کلیک)", "بناء APK سحابياً (نقرة واحدة)", "Build Cloud APK (1-Click)");
 
   return (
     <div
@@ -109,19 +130,35 @@ export function CloudApkBuildCard({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h4 className="text-sm font-extrabold text-fg">
-                بیلد ابری APK (بدون نیاز به GitHub شخصی)
+                {pickLang(
+                  lang,
+                  "بیلد ابری APK (بدون نیاز به GitHub شخصی)",
+                  "بناء APK سحابي (دون الحاجة لحساب GitHub شخصي)",
+                  "Cloud APK Builder (No Personal GitHub Needed)",
+                )}
               </h4>
               <span className="badge badge-brand !py-0 !text-[10px]">
-                زیرساخت مدیریت‌شده
+                {pickLang(lang, "زیرساخت مدیریت‌شده", "بنية تحتية مُدارة", "Managed Infrastructure")}
               </span>
               {managedBuild?.conclusion === "success" && managedBuild.isOutdated && (
                 <span className="badge badge-warning !py-0 !text-[10px]">
-                  نسخهٔ جدیدتری از کد آماده است
+                  {pickLang(lang, "نسخهٔ جدیدتری از کد آماده است", "تتوفر نسخة أحدث من الكود", "Newer code version available")}
                 </span>
               )}
             </div>
             <p className="mt-1 text-xs leading-6 text-fg-2">
-              فایل نصب اندروید (<span className="ltr font-mono">.apk</span>) مستقیماً روی سرورهای ابری پلتفرم ساخته می‌شود و با ۱ کلیک آمادهٔ دانلود روی گوشی شماست.
+              {pickLang(
+                lang,
+                <>
+                  فایل نصب اندروید (<span className="ltr font-mono">.apk</span>) مستقیماً روی سرورهای ابری پلتفرم ساخته می‌شود و با ۱ کلیک آمادهٔ دانلود روی گوشی شماست.
+                </>,
+                <>
+                  يُبنى ملف تثبيت أندرويد (<span className="ltr font-mono">.apk</span>) مباشرةً على الخوادم السحابية للمنصة ويكون جاهزاً للتنزيل على هاتفك بنقرة واحدة.
+                </>,
+                <>
+                  Your Android installer (<span className="ltr font-mono">.apk</span>) is compiled directly on our managed cloud servers and ready to download in 1 click.
+                </>,
+              )}
             </p>
           </div>
         </div>
@@ -135,10 +172,15 @@ export function CloudApkBuildCard({
                 : "border-line bg-surface text-fg-2"
             }`}
           >
-            پلن {cloudApk.planName}:{" "}
+            {pickLang(lang, `پلن ${planDisplayName}:`, `باقة ${planDisplayName}:`, `${planDisplayName} plan:`)}{" "}
             {cloudApk.limit === null
-              ? "نامحدود"
-              : `${cloudApk.used.toLocaleString("fa-IR")} از ${cloudApk.limit.toLocaleString("fa-IR")} بیلد (۳۰ روزه)`}
+              ? pickLang(lang, "نامحدود", "غير محدود", "Unlimited")
+              : pickLang(
+                  lang,
+                  `${formatLocalizedNumber(cloudApk.used, lang)} از ${formatLocalizedNumber(cloudApk.limit, lang)} بیلد (۳۰ روزه)`,
+                  `${formatLocalizedNumber(cloudApk.used, lang)} من ${formatLocalizedNumber(cloudApk.limit, lang)} بناء (٣٠ يوماً)`,
+                  `${formatLocalizedNumber(cloudApk.used, lang)}/${formatLocalizedNumber(cloudApk.limit, lang)} builds (30d)`,
+                )}
           </span>
         </div>
       </div>
@@ -161,10 +203,15 @@ export function CloudApkBuildCard({
           {quotaExhausted && (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-danger-fg">
               <span>
-                سهمیهٔ بیلد ابری APK این دوره تکمیل شده است. می‌توانید پلن را ارتقا دهید یا از GitHub شخصی استفاده کنید.
+                {pickLang(
+                  lang,
+                  "سهمیهٔ بیلد ابری APK این دوره تکمیل شده است. می‌توانید پلن را ارتقا دهید یا از GitHub شخصی استفاده کنید.",
+                  "اكتملت حصة بناء APK السحابي لهذه الفترة. يمكنك ترقية الباقة أو استخدام حساب GitHub شخصي.",
+                  "Your 30-day Cloud APK build quota is exhausted. Upgrade your plan or connect a personal GitHub account.",
+                )}
               </span>
               <Link href="/pricing" className="btn-primary btn-sm !min-h-7 text-xs">
-                ارتقای پلن
+                {pickLang(lang, "ارتقای پلن", "ترقية الباقة", "Upgrade plan")}
               </Link>
             </div>
           )}
@@ -176,7 +223,12 @@ export function CloudApkBuildCard({
         <div className="alert alert-warning mt-3 text-xs">
           <Icon name="alert" className="mt-0.5 shrink-0" size={15} />
           <span>
-            زیرساخت بیلد ابری APK هنوز روی این سرور پیکربندی نشده است؛ می‌توانید از اتصال GitHub شخصی در پایین صفحه استفاده کنید.
+            {pickLang(
+              lang,
+              "زیرساخت بیلد ابری APK هنوز روی این سرور پیکربندی نشده است؛ می‌توانید از اتصال GitHub شخصی در پایین صفحه استفاده کنید.",
+              "لم تُهيَّأ البنية التحتية لبناء APK السحابي على هذا الخادم بعد؛ يمكنك استخدام ربط GitHub الشخصي أدناه.",
+              "Cloud APK Builder is not configured on this server yet; you can use personal GitHub Actions below.",
+            )}
           </span>
         </div>
       )}
@@ -200,13 +252,13 @@ export function CloudApkBuildCard({
         {managedBuild?.conclusion === "success" && managedBuild.downloadable && (
           <a href={`/api/projects/${project.id}/apk`} className="btn-success">
             <Icon name="download" size={15} />
-            دانلود مستقیم فایل APK
+            {pickLang(lang, "دانلود مستقیم فایل APK", "تنزيل ملف APK مباشرةً", "Download APK directly")}
           </a>
         )}
 
         {cloudApk.limit !== null && !quotaExhausted && (cloudApk.remaining ?? 0) <= 1 && (
           <Link href="/pricing" className="btn-secondary btn-sm text-xs">
-            افزایش سهمیهٔ بیلد
+            {pickLang(lang, "افزایش سهمیهٔ بیلد", "زيادة حصة البناء", "Increase build quota")}
           </Link>
         )}
       </div>
@@ -243,9 +295,9 @@ export function CloudApkBuildCard({
               </span>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-fg">
-                  بیلد ابری{" "}
+                  {pickLang(lang, "بیلد ابری", "البناء السحابي", "Cloud Build")}{" "}
                   {managedBuild.runNumber
-                    ? `#${managedBuild.runNumber.toLocaleString("fa-IR")}`
+                    ? `#${formatLocalizedNumber(managedBuild.runNumber, lang)}`
                     : ""}
                   <span className={TONE_BADGE[status.tone]}>{status.label}</span>
                 </div>
@@ -253,7 +305,7 @@ export function CloudApkBuildCard({
                   <span className="ltr font-mono">
                     snapshot {managedBuild.commitSha.slice(0, 7)}
                   </span>
-                  {managedRunning && <> · {runningHint(managedBuild.status)}</>}
+                  {managedRunning && <> · {runningHint(managedBuild.status, lang)}</>}
                   {managedBuild.conclusion === "success" && managedBuild.apkName && (
                     <>
                       {" · "}
@@ -277,7 +329,12 @@ export function CloudApkBuildCard({
           {!compact && managedBuild.conclusion === "success" && managedBuild.downloadable && (
             <div className="border-t border-line bg-success-soft/50 px-4 py-3">
               <div className="mb-2 text-xs text-success-fg">
-                نسخهٔ آزمایشی با امضای Debug آمادهٔ نصب روی تمام گوشی‌های اندرویدی است.
+                {pickLang(
+                  lang,
+                  "نسخهٔ آزمایشی با امضای Debug آمادهٔ نصب روی تمام گوشی‌های اندرویدی است.",
+                  "النسخة التجريبية الموقّعة بـ Debug جاهزة للتثبيت على جميع هواتف أندرويد.",
+                  "Debug-signed preview APK is ready to install on any Android device.",
+                )}
               </div>
               <GuideToggle id="install-apk" />
             </div>
@@ -295,10 +352,20 @@ export function CloudApkBuildCard({
                   icon={<Icon name="hammer" size={16} />}
                   className="min-h-11 text-xs font-bold"
                 >
-                  اصلاح خودکار خطا با هوش مصنوعی
+                  {pickLang(
+                    lang,
+                    "اصلاح خودکار خطا با هوش مصنوعی",
+                    "إصلاح الخطأ تلقائياً بالذكاء الاصطناعي",
+                    "Auto-fix build error with AI",
+                  )}
                 </Button>
                 <span className="text-xs leading-6 text-danger-fg">
-                  گزارش خطای بیلد ابری برای هوش مصنوعی ارسال می‌شود و نسخهٔ اصلاح‌شده دوباره APK می‌شود.
+                  {pickLang(
+                    lang,
+                    "گزارش خطای بیلد ابری برای هوش مصنوعی ارسال می‌شود و نسخهٔ اصلاح‌شده دوباره APK می‌شود.",
+                    "يُرسَل تقرير خطأ البناء السحابي للذكاء الاصطناعي وتُعاد عملية بناء APK بعد الإصلاح.",
+                    "Cloud build error logs are sent to AI and the fixed version is automatically rebuilt as an APK.",
+                  )}
                 </span>
               </div>
               {autoFix && (
@@ -307,11 +374,20 @@ export function CloudApkBuildCard({
                     checked={autoFix.enabled}
                     disabled={!autoFix.loaded}
                     onCheckedChange={autoFix.onChange}
-                    aria-label="اصلاح خودکار بعد از هر شکست"
+                    aria-label={pickLang(
+                      lang,
+                      "اصلاح خودکار بعد از هر شکست",
+                      "إصلاح تلقائي بعد كل فشل",
+                      "Auto-fix after every failed build",
+                    )}
                   />
                   <span>
-                    اصلاح خودکار بعد از هر شکست (حداکثر {autoFix.max.toLocaleString("fa-IR")} بار پشت‌سرهم؛ تا الان{" "}
-                    {autoFix.used.toLocaleString("fa-IR")} بار)
+                    {pickLang(
+                      lang,
+                      `اصلاح خودکار بعد از هر شکست (حداکثر ${formatLocalizedNumber(autoFix.max, lang)} بار پشت‌سرهم؛ تا الان ${formatLocalizedNumber(autoFix.used, lang)} بار)`,
+                      `إصلاح تلقائي بعد كل فشل (بحد أقصى ${formatLocalizedNumber(autoFix.max, lang)} مرات متتالية؛ استُخدم ${formatLocalizedNumber(autoFix.used, lang)} مرة)`,
+                      `Auto-fix after failure (up to ${formatLocalizedNumber(autoFix.max, lang)} consecutive rounds; ${formatLocalizedNumber(autoFix.used, lang)} used)`,
+                    )}
                   </span>
                 </div>
               )}

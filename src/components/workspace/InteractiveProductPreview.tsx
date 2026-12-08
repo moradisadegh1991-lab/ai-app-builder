@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLanguage } from "@/components/LanguageProvider";
 import { parsePreviewEditTarget, type PreviewEditTarget } from "@/lib/edit-target";
+import { formatLocalizedNumber, pickLang } from "@/lib/i18n";
 import type { ProjectView } from "@/lib/projects";
 import { Icon } from "../ui/Icon";
 
@@ -51,6 +53,7 @@ export function InteractiveProductPreview({
   onAutoFixRuntimeError?: (errorDetail: string) => Promise<boolean>;
   editDisabled?: boolean;
 }) {
+  const { lang } = useLanguage();
   const screens = project.spec?.screens ?? [];
   const generationId = project.generation?.id ?? null;
   const supportsLive = project.template !== "expo" && Boolean(generationId && project.generation?.files?.length);
@@ -62,11 +65,49 @@ export function InteractiveProductPreview({
 
   const [liveHtml, setLiveHtml] = useState<string | null>(null);
   const [liveLoading, setLiveLoading] = useState(false);
-  const [liveError, setLiveError] = useState<string | null>(null);
+  const [liveErrorKind, setLiveErrorKind] = useState<"native-expo" | "compile" | "load" | "generic" | "runtime" | null>(null);
   const [liveRuntimeDetail, setLiveRuntimeDetail] = useState<string | null>(null);
   const [fixingRuntimeError, setFixingRuntimeError] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  const liveError =
+    liveErrorKind === "native-expo"
+      ? pickLang(
+          lang,
+          "اپلیکیشن‌های بومی Expo پس از ساخت فایل APK روی گوشی قابل اجرا هستند.",
+          "تطبيقات Expo الأصلية تعمل على الهاتف بعد بناء ملف APK.",
+          "Native Expo apps run on your phone once the APK is built.",
+        )
+      : liveErrorKind === "compile"
+        ? pickLang(
+            lang,
+            "امکان اجرای پیش‌نمایش زندهٔ این نسخه وجود نداشت؛ می‌توانید با یک کلیک خطا را با هوش مصنوعی اصلاح کنید یا نمای ساختار صفحات را ببینید.",
+            "تعذّر تشغيل المعاينة الحية لهذه النسخة؛ يمكنك إصلاح الخطأ تلقائياً بالذكاء الاصطناعي بنقرة واحدة أو عرض خريطة الصفحات.",
+            "Could not run the live preview for this version. You can auto-fix the error with AI in one click or view the screen blueprint.",
+          )
+        : liveErrorKind === "load"
+          ? pickLang(
+              lang,
+              "بارگذاری پیش‌نمایش زنده ناموفق بود.",
+              "فشل تحميل المعاينة الحية.",
+              "Failed to load live preview.",
+            )
+          : liveErrorKind === "generic"
+            ? pickLang(
+                lang,
+                "خطا در بارگذاری پیش‌نمایش.",
+                "خطأ في تحميل المعاينة.",
+                "Error loading preview.",
+              )
+            : liveErrorKind === "runtime"
+              ? pickLang(
+                  lang,
+                  "در اجرای زندهٔ این نسخه یک خطای زمان اجرا رخ داد؛ می‌توانید با یک کلیک آن را به صورت خودکار اصلاح کنید.",
+                  "حدث خطأ أثناء التشغيل الحي لهذه النسخة؛ يمكنك إصلاحه تلقائياً بنقرة واحدة.",
+                  "A runtime error occurred in the live preview; you can auto-fix it in one click.",
+                )
+              : null;
 
   const postSelectModeToFrame = useCallback((enabled: boolean) => {
     try {
@@ -83,11 +124,11 @@ export function InteractiveProductPreview({
     async (signal?: AbortSignal) => {
       if (!supportsLive) {
         setLiveHtml(null);
-        setLiveError(null);
+        setLiveErrorKind(null);
         return;
       }
       setLiveLoading(true);
-      setLiveError(null);
+      setLiveErrorKind(null);
       setLiveRuntimeDetail(null);
       try {
         const res = await fetch(`/api/projects/${project.id}/live-preview`, {
@@ -98,21 +139,17 @@ export function InteractiveProductPreview({
         if (signal?.aborted) return;
         if (data.ok && data.html) {
           setLiveHtml(data.html);
-          setLiveError(null);
+          setLiveErrorKind(null);
           setLiveRuntimeDetail(null);
         } else {
           setLiveHtml(null);
           setLiveRuntimeDetail(data.reason === "compile-error" && data.error ? data.error.slice(0, 320) : null);
-          setLiveError(
-            data.reason === "native-expo"
-              ? "اپلیکیشن‌های بومی Expo پس از ساخت فایل APK روی گوشی قابل اجرا هستند."
-              : "امکان اجرای پیش‌نمایش زندهٔ این نسخه وجود نداشت؛ می‌توانید با یک کلیک خطا را با هوش مصنوعی اصلاح کنید یا نمای ساختار صفحات را ببینید.",
-          );
+          setLiveErrorKind(data.reason === "native-expo" ? "native-expo" : "compile");
         }
       } catch (err) {
         if (signal?.aborted) return;
         setLiveHtml(null);
-        setLiveError(err instanceof Error ? "بارگذاری پیش‌نمایش زنده ناموفق بود." : "خطا در بارگذاری پیش‌نمایش.");
+        setLiveErrorKind(err instanceof Error ? "load" : "generic");
       } finally {
         if (!signal?.aborted) setLiveLoading(false);
       }
@@ -167,7 +204,7 @@ export function InteractiveProductPreview({
       }
       if (msg.type === "idea2app-preview-error" && msg.message) {
         setLiveRuntimeDetail(String(msg.message).trim().slice(0, 320));
-        setLiveError("در اجرای زندهٔ این نسخه یک خطای زمان اجرا رخ داد؛ می‌توانید با یک کلیک آن را به صورت خودکار اصلاح کنید.");
+        setLiveErrorKind("runtime");
       }
     };
     window.addEventListener("message", onMessage);
@@ -194,30 +231,44 @@ export function InteractiveProductPreview({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h4 className="text-xs font-extrabold text-fg sm:text-sm">
-                {effectiveMode === "live" ? "پیش‌نمایش زندهٔ واقعی محصول" : "شبیه‌ساز ساختار صفحات محصول"}
+                {effectiveMode === "live"
+                  ? pickLang(lang, "پیش‌نمایش زندهٔ واقعی محصول", "المعاينة الحية الفعلية للمنتج", "Live Interactive Product Preview")
+                  : pickLang(lang, "شبیه‌ساز ساختار صفحات محصول", "محاكي هيكل صفحات المنتج", "Product Screen Blueprint Simulator")}
               </h4>
               {effectiveMode === "live" && liveHtml && !liveLoading && (
-                <span className="badge badge-success badge-dot !py-0 !text-[10px]">اجرای زنده و ایزوله</span>
+                <span className="badge badge-success badge-dot !py-0 !text-[10px]">
+                  {pickLang(lang, "اجرای زنده و ایزوله", "تشغيل حي ومعزول", "Live Sandboxed")}
+                </span>
               )}
             </div>
             <p className="text-[11px] text-muted">
               {effectiveMode === "live"
-                ? "کد واقعی ساخته‌شده در محیط ایمن اجرا شده است — روی دکمه‌ها، تب‌ها و فرم‌ها کلیک کنید"
-                : "پیش‌نمایش ساختار صفحات تأییدشده — روی صفحات زیر کلیک کنید"}
+                ? pickLang(
+                    lang,
+                    "کد واقعی ساخته‌شده در محیط ایمن اجرا شده است — روی دکمه‌ها، تب‌ها و فرم‌ها کلیک کنید",
+                    "الكود الفعلي المُنشأ يعمل في بيئة معزولة آمنة — انقر على الأزرار والتبويبات والنماذج",
+                    "Your generated code is running live in a secure sandbox — click buttons, tabs, and forms",
+                  )
+                : pickLang(
+                    lang,
+                    "پیش‌نمایش ساختار صفحات تأییدشده — روی صفحات زیر کلیک کنید",
+                    "معاينة هيكل الصفحات المعتمدة — انقر على الصفحات أدناه",
+                    "Preview of approved screens — click through the screens below",
+                  )}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {supportsLive && (
-            <div className="segmented" role="group" aria-label="حالت پیش‌نمایش">
+            <div className="segmented" role="group" aria-label={pickLang(lang, "حالت پیش‌نمایش", "وضع المعاينة", "Preview mode")}>
               <button
                 type="button"
                 aria-pressed={effectiveMode === "live"}
                 onClick={() => setMode("live")}
               >
                 <Icon name="sparkles" size={13} />
-                اجرای زنده
+                {pickLang(lang, "اجرای زنده", "تشغيل حي", "Live")}
               </button>
               <button
                 type="button"
@@ -225,17 +276,17 @@ export function InteractiveProductPreview({
                 onClick={() => setMode("blueprint")}
               >
                 <Icon name="layers" size={13} />
-                نقشهٔ صفحات
+                {pickLang(lang, "نقشهٔ صفحات", "خريطة الصفحات", "Blueprint")}
               </button>
             </div>
           )}
 
-          <div className="segmented" role="group" aria-label="نمای دستگاه در پیش‌نمایش">
+          <div className="segmented" role="group" aria-label={pickLang(lang, "نمای دستگاه در پیش‌نمایش", "عرض الجهاز في المعاينة", "Preview device size")}>
             {(
               [
-                ["mobile", "smartphone", "موبایل"],
-                ["tablet", "grid", "تبلت"],
-                ["desktop", "monitor", "دسکتاپ"],
+                ["mobile", "smartphone", pickLang(lang, "موبایل", "جوال", "Mobile")],
+                ["tablet", "grid", pickLang(lang, "تبلت", "تابلت", "Tablet")],
+                ["desktop", "monitor", pickLang(lang, "دسکتاپ", "سطح المكتب", "Desktop")],
               ] as const
             ).map(([value, icon, label]) => (
               <button key={value} type="button" aria-pressed={device === value} onClick={() => setDevice(value)}>
@@ -251,13 +302,22 @@ export function InteractiveProductPreview({
               disabled={editDisabled}
               aria-pressed={selectMode}
               onClick={() => setSelectMode((cur) => !cur)}
-              title="حالت انتخاب مستقیم روی پیش‌نمایش برای ویرایش دقیق همان بخش"
+              title={pickLang(
+                lang,
+                "حالت انتخاب مستقیم روی پیش‌نمایش برای ویرایش دقیق همان بخش",
+                "وضع التحديد المباشر على المعاينة لتعديل ذلك القسم بدقة",
+                "Select any element on the preview to edit it directly",
+              )}
               className={`btn-sm !min-h-8 !px-2.5 text-xs ${
                 selectMode ? "btn-primary shadow-xs" : "btn-secondary"
               }`}
             >
               <Icon name="pencil" size={13} />
-              <span>{selectMode ? "در حال انتخاب بخش… (لغو)" : "انتخاب روی صفحه برای ویرایش"}</span>
+              <span>
+                {selectMode
+                  ? pickLang(lang, "در حال انتخاب بخش… (لغو)", "جارٍ تحديد القسم… (إلغاء)", "Selecting element… (Cancel)")
+                  : pickLang(lang, "انتخاب روی صفحه برای ویرایش", "تحديد على الصفحة للتعديل", "Click to edit")}
+              </span>
             </button>
           )}
 
@@ -266,7 +326,7 @@ export function InteractiveProductPreview({
               type="button"
               className="btn-secondary btn-sm !min-h-8 !px-2.5 text-xs"
               disabled={liveLoading}
-              title="بارگذاری مجدد پیش‌نمایش زنده"
+              title={pickLang(lang, "بارگذاری مجدد پیش‌نمایش زنده", "إعادة تحميل المعاينة الحية", "Reload live preview")}
               onClick={() => {
                 setSelectMode(false);
                 setReloadNonce((n) => n + 1);
@@ -274,7 +334,7 @@ export function InteractiveProductPreview({
               }}
             >
               <Icon name="refresh" size={13} />
-              <span className="hidden md:inline">تازه‌سازی</span>
+              <span className="hidden md:inline">{pickLang(lang, "تازه‌سازی", "تحديث", "Refresh")}</span>
             </button>
           )}
         </div>
@@ -288,14 +348,19 @@ export function InteractiveProductPreview({
         >
           <span className="flex items-center gap-2 font-semibold">
             <Icon name="sparkles" size={14} className="shrink-0 text-primary" />
-            حالت ویرایش نقطه‌ای فعال است: روی هر عنوان، دکمه، فرم یا کارت در پیش‌نمایش زیر کلیک کنید تا دقیقاً همان بخش ویرایش شود.
+            {pickLang(
+              lang,
+              "حالت ویرایش نقطه‌ای فعال است: روی هر عنوان، دکمه، فرم یا کارت در پیش‌نمایش زیر کلیک کنید تا دقیقاً همان بخش ویرایش شود.",
+              "وضع التعديل المباشر مفعّل: انقر على أي عنوان أو زر أو نموذج أو بطاقة في المعاينة أدناه لتعديله بدقة.",
+              "Click-to-edit mode is active: click any heading, button, form, or card below to target that exact section.",
+            )}
           </span>
           <button
             type="button"
             onClick={() => setSelectMode(false)}
             className="btn-ghost btn-sm !min-h-6 !px-2 text-[11px]"
           >
-            خروج (Esc)
+            {pickLang(lang, "خروج (Esc)", "خروج (Esc)", "Exit (Esc)")}
           </button>
         </div>
       )}
@@ -304,7 +369,9 @@ export function InteractiveProductPreview({
       {selectedTarget && !selectMode && onSelectTarget && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary-line/70 bg-primary-soft/45 px-4 py-2 text-xs">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="badge badge-brand !py-0 !text-[10px]">بخش انتخاب‌شده</span>
+            <span className="badge badge-brand !py-0 !text-[10px]">
+              {pickLang(lang, "بخش انتخاب‌شده", "القسم المحدّد", "Selected element")}
+            </span>
             <span className="truncate font-bold text-fg">{selectedTarget.label}</span>
             {selectedTarget.sectionHint && (
               <span className="hidden truncate text-[11px] text-muted sm:inline">
@@ -318,7 +385,7 @@ export function InteractiveProductPreview({
             className="btn-ghost btn-sm !min-h-6 !px-2 text-[11px]"
           >
             <Icon name="x" size={12} />
-            پاک کردن انتخاب
+            {pickLang(lang, "پاک کردن انتخاب", "مسح التحديد", "Clear selection")}
           </button>
         </div>
       )}
@@ -340,7 +407,7 @@ export function InteractiveProductPreview({
                     : "border-line bg-surface-2 text-fg-2 hover:border-primary-line hover:text-fg"
                 }`}
               >
-                {(index + 1).toLocaleString("fa-IR")}. {screen.name}
+                {formatLocalizedNumber(index + 1, lang)}. {screen.name}
               </button>
             );
           })}
@@ -366,7 +433,9 @@ export function InteractiveProductPreview({
                 : `${project.spec?.appName ?? project.name} · Android`}
             </div>
             <span className="badge !py-0 !text-[10px]">
-              {effectiveMode === "live" ? "Sandbox زنده" : "RTL فارسی"}
+              {effectiveMode === "live"
+                ? pickLang(lang, "Sandbox زنده", "بيئة معزولة حية", "Live Sandbox")
+                : pickLang(lang, "RTL فارسی", "RTL عربي", "Interactive UI")}
             </span>
           </div>
 
@@ -375,9 +444,21 @@ export function InteractiveProductPreview({
               {liveLoading && (
                 <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-surface/90 p-6 text-center">
                   <span className="spinner !size-6" aria-hidden="true" />
-                  <div className="text-xs font-bold text-fg">در حال کامپایل و اجرای زندهٔ کد پروژه…</div>
+                  <div className="text-xs font-bold text-fg">
+                    {pickLang(
+                      lang,
+                      "در حال کامپایل و اجرای زندهٔ کد پروژه…",
+                      "جارٍ تجميع وتشغيل كود المشروع مباشرةً…",
+                      "Compiling and starting live preview…",
+                    )}
+                  </div>
                   <p className="max-w-xs text-[11px] text-muted">
-                    کد React و استایل‌های Tailwind در محیط ایزوله و بدون وابستگی به اینترنت خارجی آماده می‌شوند.
+                    {pickLang(
+                      lang,
+                      "کد React و استایل‌های Tailwind در محیط ایزوله و بدون وابستگی به اینترنت خارجی آماده می‌شوند.",
+                      "يُجهَّز كود React وأنماط Tailwind في بيئة معزولة دون أي اعتماد خارجي.",
+                      "React code and Tailwind styles are bundled locally inside an isolated sandbox.",
+                    )}
                   </p>
                 </div>
               )}
@@ -413,7 +494,14 @@ export function InteractiveProductPreview({
                         }}
                       >
                         <Icon name="sparkles" size={14} />
-                        {fixingRuntimeError ? "در حال ارسال برای اصلاح…" : "اصلاح خودکار این خطا با هوش مصنوعی"}
+                        {fixingRuntimeError
+                          ? pickLang(lang, "در حال ارسال برای اصلاح…", "جارٍ الإرسال للإصلاح…", "Sending for auto-fix…")
+                          : pickLang(
+                              lang,
+                              "اصلاح خودکار این خطا با هوش مصنوعی",
+                              "إصلاح هذا الخطأ تلقائياً بالذكاء الاصطناعي",
+                              "Auto-fix this error with AI",
+                            )}
                       </button>
                     )}
                     <button
@@ -422,7 +510,7 @@ export function InteractiveProductPreview({
                       onClick={() => void loadLivePreview()}
                     >
                       <Icon name="refresh" size={14} />
-                      تلاش مجدد
+                      {pickLang(lang, "تلاش مجدد", "إعادة المحاولة", "Retry")}
                     </button>
                     {screens.length > 0 && (
                       <button
@@ -431,7 +519,7 @@ export function InteractiveProductPreview({
                         onClick={() => setMode("blueprint")}
                       >
                         <Icon name="layers" size={14} />
-                        مشاهده نقشهٔ تعاملی صفحات
+                        {pickLang(lang, "مشاهده نقشهٔ تعاملی صفحات", "عرض الخريطة التفاعلية للصفحات", "View interactive blueprint")}
                       </button>
                     )}
                   </div>
@@ -440,7 +528,12 @@ export function InteractiveProductPreview({
                 <iframe
                   ref={iframeRef}
                   key={`${generationId ?? "gen"}-${reloadNonce}`}
-                  title={`پیش‌نمایش زنده ${project.spec?.appName ?? project.name}`}
+                  title={pickLang(
+                    lang,
+                    `پیش‌نمایش زنده ${project.spec?.appName ?? project.name}`,
+                    `المعاينة الحية لـ ${project.spec?.appName ?? project.name}`,
+                    `Live preview of ${project.spec?.appName ?? project.name}`,
+                  )}
                   srcDoc={liveHtml}
                   sandbox="allow-scripts"
                   className="h-full w-full border-0 bg-white"
@@ -452,7 +545,12 @@ export function InteractiveProductPreview({
               <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-primary-line/60 bg-primary-soft/40 p-4">
                 <div className="min-w-0 flex-1">
                   <span className="text-[11px] font-bold text-primary-soft-fg">
-                    صفحهٔ {(activeIndex + 1).toLocaleString("fa-IR")} از {screens.length.toLocaleString("fa-IR")}
+                    {pickLang(
+                      lang,
+                      `صفحهٔ ${formatLocalizedNumber(activeIndex + 1, lang)} از ${formatLocalizedNumber(screens.length, lang)}`,
+                      `الصفحة ${formatLocalizedNumber(activeIndex + 1, lang)} من ${formatLocalizedNumber(screens.length, lang)}`,
+                      `Screen ${formatLocalizedNumber(activeIndex + 1, lang)} of ${formatLocalizedNumber(screens.length, lang)}`,
+                    )}
                   </span>
                   <h5 className="mt-1 text-base font-black text-fg">{current.name}</h5>
                   <p className="mt-1 text-xs leading-6 text-fg-2">{current.purpose}</p>
@@ -468,9 +566,23 @@ export function InteractiveProductPreview({
               {current.elements.length > 0 && (
                 <div>
                   <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-bold text-muted">
-                    <span>اجزا و کنترل‌های تعاملی این صفحه:</span>
+                    <span>
+                      {pickLang(
+                        lang,
+                        "اجزا و کنترل‌های تعاملی این صفحه:",
+                        "عناصر وأدوات هذه الصفحة التفاعلية:",
+                        "Interactive components on this screen:",
+                      )}
+                    </span>
                     {onSelectTarget && !editDisabled && (
-                      <span className="font-normal">برای ویرایش نقطه‌ای روی هر مورد کلیک کنید</span>
+                      <span className="font-normal">
+                        {pickLang(
+                          lang,
+                          "برای ویرایش نقطه‌ای روی هر مورد کلیک کنید",
+                          "انقر على أي عنصر لتعديله مباشرةً",
+                          "Click any item to edit it directly",
+                        )}
+                      </span>
                     )}
                   </div>
                   <div className={`grid gap-2 ${device === "mobile" ? "grid-cols-1" : "sm:grid-cols-2"}`}>
@@ -484,7 +596,7 @@ export function InteractiveProductPreview({
                           onClick={() =>
                             onSelectTarget?.({
                               tag: "section",
-                              label: `بخش «${el}»`,
+                              label: pickLang(lang, `بخش «${el}»`, `قسم «${el}»`, `Section "${el}"`),
                               text: el,
                               selector: `screen:${current.name}`,
                               sectionHint: current.name,
@@ -515,10 +627,21 @@ export function InteractiveProductPreview({
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-[11px] text-muted">
                 <span>
-                  {features.length.toLocaleString("fa-IR")} قابلیت فعال ·{" "}
+                  {pickLang(
+                    lang,
+                    `${formatLocalizedNumber(features.length, lang)} قابلیت فعال`,
+                    `${formatLocalizedNumber(features.length, lang)} ميزة مفعّلة`,
+                    `${formatLocalizedNumber(features.length, lang)} active features`,
+                  )}{" "}
+                  ·{" "}
                   {dataModel.length > 0
-                    ? `${dataModel.length.toLocaleString("fa-IR")} مدل داده`
-                    : "ذخیره‌سازی سبک داخلی"}
+                    ? pickLang(
+                        lang,
+                        `${formatLocalizedNumber(dataModel.length, lang)} مدل داده`,
+                        `${formatLocalizedNumber(dataModel.length, lang)} نموذج بيانات`,
+                        `${formatLocalizedNumber(dataModel.length, lang)} data models`,
+                      )
+                    : pickLang(lang, "ذخیره‌سازی سبک داخلی", "تخزين محلي خفيف", "Lightweight local storage")}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -527,7 +650,7 @@ export function InteractiveProductPreview({
                     onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
                     className="btn-secondary btn-sm !min-h-7 !px-2.5 !text-[11px]"
                   >
-                    صفحه قبلی
+                    {pickLang(lang, "صفحه قبلی", "الصفحة السابقة", "Previous")}
                   </button>
                   <button
                     type="button"
@@ -535,7 +658,7 @@ export function InteractiveProductPreview({
                     onClick={() => setActiveIndex((i) => Math.min(screens.length - 1, i + 1))}
                     className="btn-secondary btn-sm !min-h-7 !px-2.5 !text-[11px]"
                   >
-                    صفحه بعدی
+                    {pickLang(lang, "صفحه بعدی", "الصفحة التالية", "Next")}
                   </button>
                 </div>
               </div>
@@ -547,11 +670,23 @@ export function InteractiveProductPreview({
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
             <span>
               {effectiveMode === "live"
-                ? "این پیش‌نمایش به‌صورت ایزوله با داده‌های نمونه اجرا می‌شود؛ برای انتشار آنلاین روی دامنه یا دریافت APK به مرحلهٔ بعد بروید."
-                : "برای مشاهدهٔ نسخهٔ زنده روی دامنه واقعی یا دریافت فایل نصب APK به مرحلهٔ بعد بروید."}
+                ? pickLang(
+                    lang,
+                    "این پیش‌نمایش به‌صورت ایزوله با داده‌های نمونه اجرا می‌شود؛ برای انتشار آنلاین روی دامنه یا دریافت APK به مرحلهٔ بعد بروید.",
+                    "تعمل هذه المعاينة في بيئة معزولة ببيانات تجريبية؛ انتقل للخطوة التالية للنشر على نطاق مباشر أو بناء APK.",
+                    "This preview runs in an isolated sandbox with sample data. Continue to the next step to publish live or build an APK.",
+                  )
+                : pickLang(
+                    lang,
+                    "برای مشاهدهٔ نسخهٔ زنده روی دامنه واقعی یا دریافت فایل نصب APK به مرحلهٔ بعد بروید.",
+                    "انتقل للخطوة التالية لنشر النسخة الحية على نطاق حقيقي أو بناء ملف APK.",
+                    "Continue to the next step to publish your live site or build an installable APK.",
+                  )}
             </span>
             <button type="button" onClick={onContinue} className="font-bold text-primary hover:underline">
-              {isWebsite ? "انتشار و دریافت لینک زنده ←" : "ساخت فایل نصب APK ←"}
+              {isWebsite
+                ? pickLang(lang, "انتشار و دریافت لینک زنده ←", "النشر والحصول على رابط مباشر ←", "Publish & get live link →")
+                : pickLang(lang, "ساخت فایل نصب APK ←", "بناء ملف التثبيت APK ←", "Build Android APK →")}
             </button>
           </div>
         )}

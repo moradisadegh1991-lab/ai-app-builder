@@ -4,6 +4,8 @@ import { useRef, useState } from "react";
 import type { Attachment } from "@/lib/attachments";
 import { MAX_IMAGES, MAX_TEXT_FILES } from "@/lib/attachments";
 import { ATTACHMENT_ACCEPT } from "@/lib/attachments-client";
+import { formatLocalizedNumber, pickLang } from "@/lib/i18n";
+import { useLanguage } from "./LanguageProvider";
 import { Icon } from "./ui/Icon";
 
 /** Reference images and text files next to the idea: pick, drag and drop (pasting is handled by the idea box). */
@@ -22,6 +24,7 @@ export function AttachmentPicker({
   errors: string[];
   disabled?: boolean;
 }) {
+  const { lang } = useLanguage();
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -48,16 +51,27 @@ export function AttachmentPicker({
         <div>
           <div className="flex items-center gap-1.5 text-sm font-semibold text-fg">
             <Icon name="paperclip" size={15} />
-            پیوست تصویر یا فایل (اختیاری)
+            {pickLang(
+              lang,
+              "پیوست تصویر یا فایل (اختیاری)",
+              "إرفاق صورة أو ملف (اختياري)",
+              "Attach images or files (optional)",
+            )}
           </div>
           <div className="mt-1 leading-6 text-muted">
-            اسکرین‌شات، طرح دستی، لوگو یا فایل متنی (txt، md، csv، json…) را بکشید و رها کنید، انتخاب کنید یا تصویر را در کادر ایده Paste کنید. تا{" "}
-            {MAX_IMAGES.toLocaleString("fa-IR")} تصویر و {MAX_TEXT_FILES.toLocaleString("fa-IR")} فایل متنی.
+            {pickLang(
+              lang,
+              `اسکرین‌شات، طرح دستی، لوگو یا فایل متنی (txt، md، csv، json…) را بکشید و رها کنید، انتخاب کنید یا تصویر را در کادر ایده Paste کنید. تا ${formatLocalizedNumber(MAX_IMAGES, lang)} تصویر و ${formatLocalizedNumber(MAX_TEXT_FILES, lang)} فایل متنی.`,
+              `اسحب وأفلت لقطة شاشة أو رسماً أولياً أو شعاراً أو ملفاً نصياً (txt، md، csv، json…)، أو اختر ملفاً، أو الصق الصورة مباشرةً في حقل الفكرة. حتى ${formatLocalizedNumber(MAX_IMAGES, lang)} صور و${formatLocalizedNumber(MAX_TEXT_FILES, lang)} ملفات نصية.`,
+              `Drag & drop screenshots, sketches, logos, or text files (txt, md, csv, json…), browse files, or paste images directly into the idea box. Up to ${formatLocalizedNumber(MAX_IMAGES, lang)} images and ${formatLocalizedNumber(MAX_TEXT_FILES, lang)} text files.`,
+            )}
           </div>
         </div>
         <button type="button" className="btn-secondary btn-sm" disabled={disabled || working} onClick={() => input.current?.click()}>
           {working ? <span className="spinner" aria-hidden="true" /> : <Icon name="upload" size={15} />}
-          {working ? "در حال آماده‌سازی…" : "انتخاب فایل"}
+          {working
+            ? pickLang(lang, "در حال آماده‌سازی…", "جارٍ التجهيز…", "Preparing…")
+            : pickLang(lang, "انتخاب فایل", "اختيار ملف", "Choose files")}
         </button>
         <input
           ref={input}
@@ -92,7 +106,7 @@ export function AttachmentPicker({
               </span>
               <button
                 type="button"
-                aria-label={`حذف ${item.name}`}
+                aria-label={pickLang(lang, `حذف ${item.name}`, `حذف ${item.name}`, `Remove ${item.name}`)}
                 className="rounded-full px-1.5 text-faint hover:bg-surface-3 hover:text-danger-fg"
                 onClick={() => onRemove(index)}
               >
@@ -105,7 +119,12 @@ export function AttachmentPicker({
 
       {value.length > 0 && (
         <p className="mt-2 text-[11px] text-muted">
-          {images.toLocaleString("fa-IR")} تصویر · {texts.toLocaleString("fa-IR")} فایل متنی. تصویرها برای ارسال کوچک می‌شوند و فقط هنگام نوشتن نیازمندی‌ها به مدل داده می‌شوند.
+          {pickLang(
+            lang,
+            `${formatLocalizedNumber(images, lang)} تصویر · ${formatLocalizedNumber(texts, lang)} فایل متنی. تصویرها برای ارسال کوچک می‌شوند و فقط هنگام نوشتن نیازمندی‌ها به مدل داده می‌شوند.`,
+            `${formatLocalizedNumber(images, lang)} صورة · ${formatLocalizedNumber(texts, lang)} ملف نصي. يتم تصغير الصور تلقائياً وإرسالها للنموذج فقط عند صياغة المتطلبات.`,
+            `${formatLocalizedNumber(images, lang)} ${images === 1 ? "image" : "images"} · ${formatLocalizedNumber(texts, lang)} ${texts === 1 ? "text file" : "text files"}. Images are automatically resized and only sent to the model when drafting specifications.`,
+          )}
         </p>
       )}
 

@@ -15,6 +15,71 @@ export function langDir(lang: AppLanguage): "rtl" | "ltr" {
   return lang === "en" ? "ltr" : "rtl";
 }
 
+/** Concise trilingual text selector for clean inline & dictionary localization. */
+export function pickLang<T>(lang: AppLanguage, fa: T, ar: T, en: T): T {
+  if (lang === "en") return en;
+  if (lang === "ar") return ar;
+  return fa;
+}
+
+export function projectKindLabel(kind: string, lang: AppLanguage): string {
+  if (kind === "website") return pickLang(lang, "وب‌سایت", "موقع ويب", "Website");
+  return pickLang(lang, "اپ اندروید", "تطبيق أندرويد", "Android App");
+}
+
+export function templateLabel(template: string, lang: AppLanguage): string {
+  if (template === "web") return pickLang(lang, "وب‌سایت (Vite / React)", "موقع ويب (Vite / React)", "Web (Vite / React)");
+  if (template === "expo") return pickLang(lang, "اپ اندروید (Expo)", "تطبيق أندرويد (Expo)", "Android App (Expo)");
+  return pickLang(lang, "اپ اندروید (Capacitor)", "تطبيق أندرويد (Capacitor)", "Android App (Capacitor)");
+}
+
+export function roleLabel(role: "customer" | "admin" | "developer", lang: AppLanguage): string {
+  if (role === "developer") {
+    return pickLang(
+      lang,
+      "توسعه‌دهنده اصلی (بدون محدودیت توکن)",
+      "المطوّر الرئيسي (رموز غير محدودة)",
+      "Primary Developer (Unlimited Tokens)",
+    );
+  }
+  if (role === "admin") {
+    return pickLang(lang, "مدیر سیستم (دسترسی حرفه‌ای)", "مدير النظام (صلاحية احترافية)", "Platform Admin (Pro Access)");
+  }
+  return pickLang(lang, "کاربر پلتفرم", "مستخدم المنصة", "Platform Member");
+}
+
+export function agentRoleLabel(role: string, lang: AppLanguage): string {
+  switch (role) {
+    case "architect":
+      return pickLang(lang, "معمار سیستم", "مهندس المعمارية", "System Architect");
+    case "designer":
+      return pickLang(lang, "طراح رابط کاربری", "مصمّم الواجهات", "UI/UX Designer");
+    case "frontend":
+      return pickLang(lang, "مهندس فرانت‌اند", "مهندس الواجهة الأمامية", "Frontend Engineer");
+    case "backend":
+      return pickLang(lang, "مهندس بک‌اند", "مهندس الخلفية", "Backend Engineer");
+    case "reviewer":
+      return pickLang(lang, "بازبین کد و امنیت", "مراجع الكود والأمان", "Code & Security Reviewer");
+    case "debugger":
+      return pickLang(lang, "عیب‌یاب و اصلاح خودکار", "مصحّح الأخطاء التلقائي", "Auto-Heal Debugger");
+    default:
+      return role;
+  }
+}
+
+export function paymentProviderLabel(provider: string, lang: AppLanguage): string {
+  if (provider === "zarinpal") return pickLang(lang, "زرین‌پال", "زرين‌بال", "Zarinpal");
+  if (provider === "stripe") return "Stripe";
+  if (provider === "crypto") return pickLang(lang, "رمزارز", "عملات رقمية", "Crypto");
+  return provider;
+}
+
+export function paymentStatusLabel(status: string, lang: AppLanguage): string {
+  if (status === "paid" || status === "approved") return pickLang(lang, "تأییدشده", "مؤكد", "Paid");
+  if (status === "rejected" || status === "failed") return pickLang(lang, "ناموفق / ردشده", "فشل / مرفوض", "Failed");
+  return pickLang(lang, "در انتظار", "قيد الانتظار", "Pending");
+}
+
 export function localeOf(lang: AppLanguage): string {
   if (lang === "ar") return "ar-EG";
   if (lang === "en") return "en-US";

@@ -3,6 +3,14 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Button, SearchField, SegmentedControl } from "glisse";
+import {
+  formatLocalizedNumber,
+  localeOf,
+  pickLang,
+  projectKindLabel,
+  type AppLanguage,
+} from "@/lib/i18n";
+import { useLanguage } from "./LanguageProvider";
 import { Icon } from "./ui/Icon";
 import { SpotlightCard } from "./ui/StudioEffects";
 import { TONE_BADGE, projectStatus } from "./ui/status";
@@ -19,7 +27,11 @@ export type ProjectItem = {
 
 export type ProjectFilter = "all" | "app" | "website";
 
-const HOSTING_LABEL: Record<ProjectItem["hosting"], string> = { none: "روی گوشی", vps: "VPS", vercel: "Vercel" };
+function hostingLabel(hosting: ProjectItem["hosting"], lang: AppLanguage): string {
+  if (hosting === "none") return pickLang(lang, "روی گوشی", "على الهاتف", "On Device");
+  if (hosting === "vps") return "VPS";
+  return "Vercel";
+}
 
 export function filterProjects(projects: ProjectItem[], query: string, filter: ProjectFilter): ProjectItem[] {
   const q = query.trim().toLocaleLowerCase();
@@ -30,23 +42,37 @@ export function filterProjects(projects: ProjectItem[], query: string, filter: P
   );
 }
 
-function formatDate(value: Date | string) {
+function formatDate(value: Date | string, lang: AppLanguage) {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString("fa-IR", { year: "numeric", month: "short", day: "numeric", timeZone: "Asia/Tehran" });
+  return date.toLocaleDateString(localeOf(lang), {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: lang === "fa" ? "Asia/Tehran" : "UTC",
+  });
 }
 
 /** Searchable, filterable list of the user's projects. */
 export function ProjectList({ projects }: { projects: ProjectItem[] }) {
+  const { lang } = useLanguage();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<ProjectFilter>("all");
 
   const filtered = useMemo(() => filterProjects(projects, query, filter), [projects, query, filter]);
 
   const filters: { id: ProjectFilter; label: string; count: number }[] = [
-    { id: "all", label: "همه", count: projects.length },
-    { id: "app", label: "اپ‌ها", count: projects.filter((project) => project.kind === "app").length },
-    { id: "website", label: "وب‌سایت‌ها", count: projects.filter((project) => project.kind === "website").length },
+    { id: "all", label: pickLang(lang, "همه", "الكل", "All"), count: projects.length },
+    {
+      id: "app",
+      label: pickLang(lang, "اپ‌ها", "التطبيقات", "Apps"),
+      count: projects.filter((project) => project.kind === "app").length,
+    },
+    {
+      id: "website",
+      label: pickLang(lang, "وب‌سایت‌ها", "المواقع", "Websites"),
+      count: projects.filter((project) => project.kind === "website").length,
+    },
   ];
 
   if (projects.length === 0) {
@@ -55,13 +81,20 @@ export function ProjectList({ projects }: { projects: ProjectItem[] }) {
         <span className="empty-state-icon">
           <Icon name="grid" />
         </span>
-        <p className="font-semibold text-fg">هنوز پروژه‌ای ندارید</p>
+        <p className="font-semibold text-fg">
+          {pickLang(lang, "هنوز پروژه‌ای ندارید", "لا توجد مشاريع بعد", "No projects yet")}
+        </p>
         <p className="max-w-sm text-sm leading-7">
-          اولین پروژه را با فرم «پروژهٔ جدید» بسازید؛ هوش مصنوعی از ایده تا نسخهٔ قابل اجرا همراهتان است.
+          {pickLang(
+            lang,
+            "اولین پروژه را با فرم «پروژهٔ جدید» بسازید؛ هوش مصنوعی از ایده تا نسخهٔ قابل اجرا همراهتان است.",
+            "أنشئ مشروعك الأول عبر نموذج «مشروع جديد»؛ يرافقك الذكاء الاصطناعي من الفكرة حتى النسخة الجاهزة.",
+            "Create your first project with the New Project form — AI guides you from idea to launch.",
+          )}
         </p>
         <a href="#new-project" className="btn-primary mt-2">
           <Icon name="plus" size={16} />
-          ساخت اولین پروژه
+          {pickLang(lang, "ساخت اولین پروژه", "إنشاء أول مشروع", "Create first project")}
         </a>
       </div>
     );
@@ -75,14 +108,19 @@ export function ProjectList({ projects }: { projects: ProjectItem[] }) {
             value={query}
             onValueChange={setQuery}
             size="lg"
-            placeholder="جست‌وجو در نام و ایدهٔ پروژه‌ها"
-            aria-label="جست‌وجوی پروژه‌ها"
+            placeholder={pickLang(
+              lang,
+              "جست‌وجو در نام و ایدهٔ پروژه‌ها",
+              "ابحث في اسم وفكرة المشاريع",
+              "Search project names and ideas",
+            )}
+            aria-label={pickLang(lang, "جست‌وجوی پروژه‌ها", "البحث في المشاريع", "Search projects")}
             className="w-full"
           />
         </div>
         <div className="self-start">
           <SegmentedControl
-            aria-label="فیلتر نوع پروژه"
+            aria-label={pickLang(lang, "فیلتر نوع پروژه", "تصفية نوع المشروع", "Filter by project type")}
             size="md"
             value={filter}
             onValueChange={(next) => {
@@ -95,7 +133,7 @@ export function ProjectList({ projects }: { projects: ProjectItem[] }) {
               label: (
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
                   <span>{item.label}</span>
-                  <span className="text-[11px] opacity-70">{item.count.toLocaleString("fa-IR")}</span>
+                  <span className="text-[11px] opacity-70">{formatLocalizedNumber(item.count, lang)}</span>
                 </span>
               ),
             }))}
@@ -108,7 +146,14 @@ export function ProjectList({ projects }: { projects: ProjectItem[] }) {
           <span className="empty-state-icon">
             <Icon name="search" />
           </span>
-          <p className="font-semibold text-fg">پروژه‌ای با این مشخصات پیدا نشد</p>
+          <p className="font-semibold text-fg">
+            {pickLang(
+              lang,
+              "پروژه‌ای با این مشخصات پیدا نشد",
+              "لم يتم العثور على مشروع مطابق",
+              "No matching projects found",
+            )}
+          </p>
           <Button
             type="button"
             size="md"
@@ -118,13 +163,13 @@ export function ProjectList({ projects }: { projects: ProjectItem[] }) {
               setFilter("all");
             }}
           >
-            پاک کردن جست‌وجو و فیلتر
+            {pickLang(lang, "پاک کردن جست‌وجو و فیلتر", "مسح البحث والتصفية", "Clear search & filter")}
           </Button>
         </div>
       ) : (
         <ul className="stagger-grid grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filtered.map((project) => {
-            const status = projectStatus(project.status);
+            const status = projectStatus(project.status, lang);
             return (
               <li key={project.id}>
                 <SpotlightCard className="h-full overflow-hidden">
@@ -135,7 +180,9 @@ export function ProjectList({ projects }: { projects: ProjectItem[] }) {
                     <div className="project-art" aria-hidden="true">
                       <span className="project-art-label">
                         <Icon name={project.kind === "website" ? "globe" : "smartphone"} size={12} />
-                        {project.kind === "website" ? "وب‌سایت" : "اپلیکیشن"}
+                        {project.kind === "website"
+                          ? pickLang(lang, "وب‌سایت", "موقع ويب", "Website")
+                          : pickLang(lang, "اپلیکیشن", "تطبيق", "Mobile App")}
                       </span>
                       {project.kind === "website" ? (
                         <div className="project-art-window transition duration-300 group-hover:-translate-y-1 group-hover:scale-[1.03]">
@@ -167,7 +214,7 @@ export function ProjectList({ projects }: { projects: ProjectItem[] }) {
                         <div className="min-w-0 flex-1">
                           <h3 className="truncate font-bold text-fg transition group-hover:text-primary">{project.name}</h3>
                           <p className="mt-0.5 text-xs text-muted">
-                            {project.kind === "website" ? "وب‌سایت" : "اپ Android"} · {HOSTING_LABEL[project.hosting]}
+                            {projectKindLabel(project.kind, lang)} · {hostingLabel(project.hosting, lang)}
                           </p>
                         </div>
                         <span className={`${TONE_BADGE[status.tone]} badge-dot`}>{status.label}</span>
@@ -176,11 +223,15 @@ export function ProjectList({ projects }: { projects: ProjectItem[] }) {
                       <div className="flex items-center justify-between border-t border-line pt-3 text-xs text-muted">
                         <span className="flex items-center gap-1.5">
                           <Icon name="clock" size={13} />
-                          {formatDate(project.updatedAt)}
+                          {formatDate(project.updatedAt, lang)}
                         </span>
-                        <span className="flex items-center gap-1 font-bold text-primary transition group-hover:-translate-x-0.5">
-                          ورود به استودیو
-                          <Icon name="arrow-left" size={14} />
+                        <span
+                          className={`flex items-center gap-1 font-bold text-primary transition ${
+                            lang === "en" ? "group-hover:translate-x-0.5" : "group-hover:-translate-x-0.5"
+                          }`}
+                        >
+                          {pickLang(lang, "ورود به استودیو", "فتح الاستوديو", "Open Studio")}
+                          <Icon name={lang === "en" ? "arrow-right" : "arrow-left"} size={14} />
                         </span>
                       </div>
                     </div>

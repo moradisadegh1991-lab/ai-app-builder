@@ -1,13 +1,15 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useLanguage } from "@/components/LanguageProvider";
+import { Icon } from "@/components/ui/Icon";
+import type { PlanId } from "@/lib/db/schema";
+import { formatLocalizedToman, formatLocalizedUsd, localizedPlanMeta, pickLang } from "@/lib/i18n";
 import {
   calculateRecommendedPrices,
   type DynamicPlanConfig,
   type PlatformConfig,
 } from "@/lib/platform/shared";
-import type { PlanId } from "@/lib/db/schema";
-import { Icon } from "@/components/ui/Icon";
 
 const ALL_SELECTABLE_MODELS = [
   "Gemini-2.5-Flash",
@@ -21,6 +23,7 @@ const ALL_SELECTABLE_MODELS = [
 ];
 
 export function PricingCalculatorPanel({ initialConfig }: { initialConfig: PlatformConfig }) {
+  const { lang } = useLanguage();
   const [plans, setPlans] = useState(initialConfig.plans);
   const [extraPricing, setExtraPricing] = useState(initialConfig.extraTokenPricing);
 
@@ -52,7 +55,15 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
 
   async function savePlan(planId: PlanId, draft: DynamicPlanConfig) {
     if (draft.weeklyTokens < draft.windowTokens) {
-      setNotice({ ok: false, text: "سهمیه هفتگی نمی‌تواند از سهمیه ۵ ساعته کمتر باشد." });
+      setNotice({
+        ok: false,
+        text: pickLang(
+          lang,
+          "سهمیه هفتگی نمی‌تواند از سهمیه ۵ ساعته کمتر باشد.",
+          "لا يمكن أن تكون الحصة الأسبوعية أقل من حصة الـ ٥ ساعات.",
+          "Weekly quota cannot be smaller than the 5-hour quota.",
+        ),
+      });
       return;
     }
     setSaving(true);
@@ -74,9 +85,23 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
         }),
       });
       const json = (await res.json()) as { error?: string; config?: PlatformConfig };
-      if (!res.ok) throw new Error(json.error ?? "ذخیره طرح ناموفق بود.");
+      if (!res.ok) {
+        throw new Error(
+          json.error ??
+            pickLang(lang, "ذخیره طرح ناموفق بود.", "تعذّر حفظ الباقة.", "Failed to save plan settings."),
+        );
+      }
       if (json.config) setPlans(json.config.plans);
-      setNotice({ ok: true, text: `تنظیمات طرح «${draft.name}» با موفقیت ذخیره شد.` });
+      const displayName = localizedPlanMeta(planId, lang, draft.name).name;
+      setNotice({
+        ok: true,
+        text: pickLang(
+          lang,
+          `تنظیمات طرح «${displayName}» با موفقیت ذخیره شد.`,
+          `تم حفظ إعدادات باقة «${displayName}» بنجاح.`,
+          `Saved "${displayName}" plan settings.`,
+        ),
+      });
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message });
     } finally {
@@ -112,7 +137,11 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
             allowedModels: d.allowedModels,
           }),
         });
-        if (!res.ok) throw new Error("اعمال نرخ طرح ناموفق بود.");
+        if (!res.ok) {
+          throw new Error(
+            pickLang(lang, "اعمال نرخ طرح ناموفق بود.", "تعذّر تطبيق سعر الباقة.", "Failed to apply plan pricing."),
+          );
+        }
       }
 
       const topRes = await fetch("/api/platform/config", {
@@ -129,7 +158,15 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
         setPlans(topJson.config.plans);
         setExtraPricing(topJson.config.extraTokenPricing);
       }
-      setNotice({ ok: true, text: "نرخ‌های محاسبه‌شده برای طرح‌های پلاس، حرفه‌ای، مکس و خرید توکن اضافی اعمال شد." });
+      setNotice({
+        ok: true,
+        text: pickLang(
+          lang,
+          "نرخ‌های محاسبه‌شده برای طرح‌های پلاس، حرفه‌ای، مکس و خرید توکن اضافی اعمال شد.",
+          "تم تطبيق الأسعار المحسوبة على باقات بلس واحترافي وماكس وحزم الرموز الإضافية.",
+          "Applied calculated prices to Plus, Pro, Max plans and extra token packs.",
+        ),
+      });
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message });
     } finally {
@@ -169,53 +206,145 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
       <section className="rounded-2xl border border-primary-line bg-surface p-5 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <span className="eyebrow">PRICING & PROFIT MARGIN CALCULATOR</span>
+            <span className="eyebrow">
+              {pickLang(
+                lang,
+                "ماشین‌حساب قیمت‌گذاری و حاشیه سود",
+                "حاسبة التسعير وهامش الربح",
+                "PRICING & PROFIT MARGIN CALCULATOR",
+              )}
+            </span>
             <h2 className="mt-1 text-base font-extrabold text-fg">
-              ماشین‌حساب نرخ طرح‌های پلاس، حرفه‌ای و توکن اضافی
+              {pickLang(
+                lang,
+                "ماشین‌حساب نرخ طرح‌های پلاس، حرفه‌ای و توکن اضافی",
+                "حاسبة أسعار باقات بلس والاحترافية والرموز الإضافية",
+                "Plus, Pro, Max & Extra Token Pricing Calculator",
+              )}
             </h2>
             <p className="mt-1 text-xs text-muted">
-              هزینه‌های ثابت، هزینه API مدل‌ها و درصد سود هدف را وارد کنید تا قیمت بهینه طرح‌ها و بسته‌های توکن اضافی محاسبه شود.
+              {pickLang(
+                lang,
+                "هزینه‌های ثابت، هزینه API مدل‌ها و درصد سود هدف را وارد کنید تا قیمت بهینه طرح‌ها و بسته‌های توکن اضافی محاسبه شود.",
+                "أدخل التكاليف الثابتة وتكلفة واجهات النماذج ونسبة الربح المستهدفة لحساب الأسعار المثلى للباقات وحزم الرموز الإضافية.",
+                "Enter fixed costs, AI API cost, and target profit margin to compute optimal subscription and top-up prices.",
+              )}
             </p>
           </div>
-          <button type="button" className="btn-primary btn-sm" disabled={saving} onClick={() => void applyCalculatedPrices()}>
+          <button
+            type="button"
+            className="btn-primary btn-sm"
+            disabled={saving}
+            onClick={() => void applyCalculatedPrices()}
+          >
             <Icon name="check" size={14} />
-            اعمال نرخ‌های محاسبه‌شده روی پلتفرم
+            {pickLang(
+              lang,
+              "اعمال نرخ‌های محاسبه‌شده روی پلتفرم",
+              "تطبيق الأسعار المحسوبة على المنصة",
+              "Apply Calculated Prices to Platform",
+            )}
           </button>
         </div>
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="flex flex-col gap-1 text-xs font-semibold text-fg-2">
-            هزینه ثابت ماهانه سرور و تیم (تومان)
-            <input type="number" className="input !py-1.5 text-xs" value={fixedMonthlyCostToman} onChange={(e) => setFixedMonthlyCostToman(Number(e.target.value) || 0)} />
+            {pickLang(
+              lang,
+              "هزینه ثابت ماهانه سرور و تیم (تومان)",
+              "التكلفة الشهرية الثابتة للخادم والفريق (تومان)",
+              "Monthly Fixed Server & Team Cost (Toman)",
+            )}
+            <input
+              type="number"
+              className="input !py-1.5 text-xs"
+              value={fixedMonthlyCostToman}
+              onChange={(e) => setFixedMonthlyCostToman(Number(e.target.value) || 0)}
+            />
           </label>
           <label className="flex flex-col gap-1 text-xs font-semibold text-fg-2">
-            تعداد مشترک پولی هدف
-            <input type="number" min={1} className="input !py-1.5 text-xs" value={expectedPayingUsers} onChange={(e) => setExpectedPayingUsers(Number(e.target.value) || 1)} />
+            {pickLang(lang, "تعداد مشترک پولی هدف", "عدد المشتركين المدفوعين المستهدف", "Target Paying Subscribers")}
+            <input
+              type="number"
+              min={1}
+              className="input !py-1.5 text-xs"
+              value={expectedPayingUsers}
+              onChange={(e) => setExpectedPayingUsers(Number(e.target.value) || 1)}
+            />
           </label>
           <label className="flex flex-col gap-1 text-xs font-semibold text-fg-2">
-            میانگین هزینه AI هر ۱ میلیون توکن (تومان)
-            <input type="number" className="input !py-1.5 text-xs" value={aiCostPerMillionToman} onChange={(e) => setAiCostPerMillionToman(Number(e.target.value) || 0)} />
+            {pickLang(
+              lang,
+              "میانگین هزینه AI هر ۱ میلیون توکن (تومان)",
+              "متوسط تكلفة AI لكل مليون رمز (تومان)",
+              "Avg AI Cost per 1M Tokens (Toman)",
+            )}
+            <input
+              type="number"
+              className="input !py-1.5 text-xs"
+              value={aiCostPerMillionToman}
+              onChange={(e) => setAiCostPerMillionToman(Number(e.target.value) || 0)}
+            />
           </label>
           <label className="flex flex-col gap-1 text-xs font-semibold text-fg-2">
-            نرخ دلار (تومان)
-            <input type="number" className="input !py-1.5 text-xs" value={usdToToman} onChange={(e) => setUsdToToman(Number(e.target.value) || 10000)} />
+            {pickLang(lang, "نرخ دلار (تومان)", "سعر صرف الدولار (تومان)", "USD Exchange Rate (Toman)")}
+            <input
+              type="number"
+              className="input !py-1.5 text-xs"
+              value={usdToToman}
+              onChange={(e) => setUsdToToman(Number(e.target.value) || 10000)}
+            />
           </label>
           <label className="flex flex-col gap-1 text-xs font-semibold text-fg-2">
-            حاشیه سود هدف (٪)
-            <input type="number" min={5} max={300} className="input !py-1.5 text-xs" value={targetProfitMarginPct} onChange={(e) => setTargetProfitMarginPct(Number(e.target.value) || 20)} />
+            {pickLang(lang, "حاشیه سود هدف (٪)", "هامش الربح المستهدف (٪)", "Target Profit Margin (%)")}
+            <input
+              type="number"
+              min={5}
+              max={300}
+              className="input !py-1.5 text-xs"
+              value={targetProfitMarginPct}
+              onChange={(e) => setTargetProfitMarginPct(Number(e.target.value) || 20)}
+            />
           </label>
           <label className="flex flex-col gap-1 text-xs font-semibold text-fg-2">
-            مصرف ماهانه میانگین پلاس (توکن)
-            <input type="number" className="input !py-1.5 text-xs" value={plusAvgTokens} onChange={(e) => setPlusAvgTokens(Number(e.target.value) || 100000)} />
+            {pickLang(
+              lang,
+              "مصرف ماهانه میانگین پلاس (توکن)",
+              "متوسط الاستهلاك الشهري لبلس (رمز)",
+              "Avg Monthly Plus Usage (Tokens)",
+            )}
+            <input
+              type="number"
+              className="input !py-1.5 text-xs"
+              value={plusAvgTokens}
+              onChange={(e) => setPlusAvgTokens(Number(e.target.value) || 100000)}
+            />
           </label>
           <label className="flex flex-col gap-1 text-xs font-semibold text-fg-2">
-            مصرف ماهانه میانگین حرفه‌ای (توکن)
-            <input type="number" className="input !py-1.5 text-xs" value={proAvgTokens} onChange={(e) => setProAvgTokens(Number(e.target.value) || 500000)} />
+            {pickLang(
+              lang,
+              "مصرف ماهانه میانگین حرفه‌ای (توکن)",
+              "متوسط الاستهلاك الشهري للاحترافي (رمز)",
+              "Avg Monthly Pro Usage (Tokens)",
+            )}
+            <input
+              type="number"
+              className="input !py-1.5 text-xs"
+              value={proAvgTokens}
+              onChange={(e) => setProAvgTokens(Number(e.target.value) || 500000)}
+            />
           </label>
           <div className="rounded-xl border border-line bg-surface-2 p-3 text-xs">
-            <div className="text-muted">نرخ فعلی هر ۱۰۰ هزار توکن اضافی:</div>
+            <div className="text-muted">
+              {pickLang(
+                lang,
+                "نرخ فعلی هر ۱۰۰ هزار توکن اضافی:",
+                "السعر الحالي لكل ١٠٠ ألف رمز إضافي:",
+                "Current rate per 100K extra tokens:",
+              )}
+            </div>
             <div className="mt-1 font-black text-fg">
-              {extraPricing.tomanPer100k.toLocaleString("fa-IR")} تومان / ${extraPricing.usdPer100k}
+              {formatLocalizedToman(extraPricing.tomanPer100k, lang)} / {formatLocalizedUsd(extraPricing.usdPer100k, lang)}
             </div>
           </div>
         </div>
@@ -223,49 +352,97 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
         {/* Calculated Output Cards */}
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl border border-primary-line bg-primary-soft/40 p-4">
-            <div className="text-xs font-bold text-primary-soft-fg">پیشنهاد قیمت طرح پلاس</div>
-            <div className="mt-1 text-xl font-black text-fg">{recommended.plusToman.toLocaleString("fa-IR")} تومان</div>
-            <div className="text-xs text-muted" dir="ltr">~ ${recommended.plusUsd} / month</div>
+            <div className="text-xs font-bold text-primary-soft-fg">
+              {pickLang(lang, "پیشنهاد قیمت طرح پلاس", "السعر المقترح لباقة بلس", "Recommended Plus Price")}
+            </div>
+            <div className="mt-1 text-xl font-black text-fg">
+              {formatLocalizedToman(recommended.plusToman, lang)}
+            </div>
+            <div className="text-xs text-muted" dir="ltr">
+              ~ {formatLocalizedUsd(recommended.plusUsd, lang)} / {pickLang(lang, "ماه", "شهر", "month")}
+            </div>
           </div>
           <div className="rounded-xl border border-primary-line bg-primary-soft/40 p-4">
-            <div className="text-xs font-bold text-primary-soft-fg">پیشنهاد قیمت طرح حرفه‌ای (Pro)</div>
-            <div className="mt-1 text-xl font-black text-fg">{recommended.proToman.toLocaleString("fa-IR")} تومان</div>
-            <div className="text-xs text-muted" dir="ltr">~ ${recommended.proUsd} / month</div>
+            <div className="text-xs font-bold text-primary-soft-fg">
+              {pickLang(lang, "پیشنهاد قیمت طرح حرفه‌ای (Pro)", "السعر المقترح للباقة الاحترافية (Pro)", "Recommended Pro Price")}
+            </div>
+            <div className="mt-1 text-xl font-black text-fg">
+              {formatLocalizedToman(recommended.proToman, lang)}
+            </div>
+            <div className="text-xs text-muted" dir="ltr">
+              ~ {formatLocalizedUsd(recommended.proUsd, lang)} / {pickLang(lang, "ماه", "شهر", "month")}
+            </div>
           </div>
           <div className="rounded-xl border border-primary-line bg-primary-soft/40 p-4">
-            <div className="text-xs font-bold text-primary-soft-fg">پیشنهاد قیمت طرح مکس (Max)</div>
-            <div className="mt-1 text-xl font-black text-fg">{recommended.maxToman.toLocaleString("fa-IR")} تومان</div>
-            <div className="text-xs text-muted" dir="ltr">~ ${recommended.maxUsd} / month</div>
+            <div className="text-xs font-bold text-primary-soft-fg">
+              {pickLang(lang, "پیشنهاد قیمت طرح مکس (Max)", "السعر المقترح لباقة ماكس (Max)", "Recommended Max Price")}
+            </div>
+            <div className="mt-1 text-xl font-black text-fg">
+              {formatLocalizedToman(recommended.maxToman, lang)}
+            </div>
+            <div className="text-xs text-muted" dir="ltr">
+              ~ {formatLocalizedUsd(recommended.maxUsd, lang)} / {pickLang(lang, "ماه", "شهر", "month")}
+            </div>
           </div>
           <div className="rounded-xl border border-success-line bg-success-soft/40 p-4">
-            <div className="text-xs font-bold text-success-fg">پیشنهاد هر ۱۰۰ هزار توکن اضافی</div>
-            <div className="mt-1 text-xl font-black text-fg">{recommended.extra100kToman.toLocaleString("fa-IR")} تومان</div>
-            <div className="text-xs text-muted" dir="ltr">~ ${recommended.extra100kUsd} / 100K tokens</div>
+            <div className="text-xs font-bold text-success-fg">
+              {pickLang(lang, "پیشنهاد هر ۱۰۰ هزار توکن اضافی", "المقترح لكل ١٠٠ ألف رمز إضافي", "Recommended per 100K Extra")}
+            </div>
+            <div className="mt-1 text-xl font-black text-fg">
+              {formatLocalizedToman(recommended.extra100kToman, lang)}
+            </div>
+            <div className="text-xs text-muted" dir="ltr">
+              ~ {formatLocalizedUsd(recommended.extra100kUsd, lang)} / 100K tokens
+            </div>
           </div>
         </div>
       </section>
 
       {/* Dynamic Plan Limits, Projects & Allowed Models Editor */}
       <section className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
-        <h2 className="text-base font-extrabold text-fg">تنظیم سهمیه، تعداد پروژه، بیلد ابری APK و مدل‌های مجاز هر سطح</h2>
+        <h2 className="text-base font-extrabold text-fg">
+          {pickLang(
+            lang,
+            "تنظیم سهمیه، تعداد پروژه، بیلد ابری APK و مدل‌های مجاز هر سطح",
+            "ضبط الحصص وعدد المشاريع وبناء APK السحابي والنماذج المسموحة لكل باقة",
+            "Configure Quotas, Project Caps, Cloud APK Builds & Allowed Models",
+          )}
+        </h2>
         <p className="mt-1 text-xs text-muted">
-          تغییرات ذخیره شده بلافاصله در صفحه تعرفه‌ها، درگاه زرین‌پال/Stripe، خرید رمزارز و محدودیت‌های مصرف اعمال می‌شوند (رایگان، پلاس، حرفه‌ای، مکس).
+          {pickLang(
+            lang,
+            "تغییرات ذخیره شده بلافاصله در صفحه تعرفه‌ها، درگاه زرین‌پال/Stripe، خرید رمزارز و محدودیت‌های مصرف اعمال می‌شوند (رایگان، پلاس، حرفه‌ای، مکس).",
+            "تُطبَّق التغييرات المحفوظة فوراً على صفحة الباقات وبوابات زرين‌بال/Stripe والدفع الرقمي وحدود الاستهلاك (مجاني، بلس، احترافي، ماكس).",
+            "Saved changes immediately update the pricing page, Zarinpal/Stripe checkouts, crypto orders, and runtime quotas (Free, Plus, Pro, Max).",
+          )}
         </p>
 
         <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           {(["free", "plus", "pro", "max"] as const).map((planId) => {
             const p = plans[planId];
+            const planDisplayName = localizedPlanMeta(planId, lang, p.name).name;
             return (
               <div key={planId} className="flex flex-col justify-between gap-4 rounded-2xl border border-line bg-surface-2 p-4">
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-sm font-black text-fg">طرح {p.name}</span>
-                    <span className="badge badge-brand" dir="ltr">{planId.toUpperCase()}</span>
+                    <span className="text-sm font-black text-fg">
+                      {pickLang(
+                        lang,
+                        `طرح ${planDisplayName}`,
+                        `باقة ${planDisplayName}`,
+                        `${planDisplayName} Plan`,
+                      )}
+                    </span>
+                    <span className="badge badge-brand" dir="ltr">
+                      {planId.toUpperCase()}
+                    </span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <label className="flex flex-col gap-1">
-                      <span className="text-muted">سهمیه ۵ ساعته</span>
+                      <span className="text-muted">
+                        {pickLang(lang, "سهمیه ۵ ساعته", "حصة ٥ ساعات", "5-Hour Quota")}
+                      </span>
                       <input
                         type="number"
                         className="input !py-1 text-xs"
@@ -279,7 +456,9 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
                       />
                     </label>
                     <label className="flex flex-col gap-1">
-                      <span className="text-muted">سهمیه هفتگی</span>
+                      <span className="text-muted">
+                        {pickLang(lang, "سهمیه هفتگی", "الحصة الأسبوعية", "Weekly Quota")}
+                      </span>
                       <input
                         type="number"
                         className="input !py-1 text-xs"
@@ -293,7 +472,14 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
                       />
                     </label>
                     <label className="flex flex-col gap-1">
-                      <span className="text-muted">حداکثر پروژه (۰=نامحدود)</span>
+                      <span className="text-muted">
+                        {pickLang(
+                          lang,
+                          "حداکثر پروژه (۰=نامحدود)",
+                          "الحد الأقصى للمشاريع (٠=غير محدود)",
+                          "Max Projects (0 = Unlimited)",
+                        )}
+                      </span>
                       <input
                         type="number"
                         min={0}
@@ -309,7 +495,9 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
                       />
                     </label>
                     <label className="flex flex-col gap-1">
-                      <span className="text-muted">بیلد ابری APK ماهانه</span>
+                      <span className="text-muted">
+                        {pickLang(lang, "بیلد ابری APK ماهانه", "بناء APK السحابي الشهري", "Monthly Cloud APK Builds")}
+                      </span>
                       <input
                         type="number"
                         min={0}
@@ -325,7 +513,9 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
                       />
                     </label>
                     <label className="flex flex-col gap-1">
-                      <span className="text-muted">قیمت تومانی</span>
+                      <span className="text-muted">
+                        {pickLang(lang, "قیمت تومانی", "السعر بالتومان", "Price (Toman)")}
+                      </span>
                       <input
                         type="number"
                         min={0}
@@ -340,7 +530,9 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
                       />
                     </label>
                     <label className="flex flex-col gap-1">
-                      <span className="text-muted">قیمت دلاری (USD)</span>
+                      <span className="text-muted">
+                        {pickLang(lang, "قیمت دلاری (USD)", "السعر بالدولار (USD)", "Price (USD)")}
+                      </span>
                       <input
                         type="number"
                         min={0}
@@ -357,7 +549,9 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
                   </div>
 
                   <div>
-                    <span className="mb-1.5 block text-[11px] font-bold text-muted">مدل‌های قابل دسترسی:</span>
+                    <span className="mb-1.5 block text-[11px] font-bold text-muted">
+                      {pickLang(lang, "مدل‌های قابل دسترسی:", "النماذج المتاحة:", "Allowed Models:")}
+                    </span>
                     <div className="flex flex-wrap gap-1.5" dir="ltr">
                       {ALL_SELECTABLE_MODELS.map((model) => {
                         const active = p.allowedModels.includes(model);
@@ -387,7 +581,12 @@ export function PricingCalculatorPanel({ initialConfig }: { initialConfig: Platf
                   disabled={saving}
                   onClick={() => void savePlan(planId, p)}
                 >
-                  ذخیره تنظیمات طرح {p.name}
+                  {pickLang(
+                    lang,
+                    `ذخیره تنظیمات طرح ${planDisplayName}`,
+                    `حفظ إعدادات باقة ${planDisplayName}`,
+                    `Save ${planDisplayName} Plan`,
+                  )}
                 </button>
               </div>
             );

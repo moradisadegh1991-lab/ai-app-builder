@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { useLanguage } from "@/components/LanguageProvider";
+import { formatLocalizedNumber, pickLang, type AppLanguage } from "@/lib/i18n";
 import { Icon, type IconName } from "../ui/Icon";
 import type { StepState } from "./model";
 
@@ -42,27 +44,48 @@ export function Section({ children, ...header }: Parameters<typeof SectionHeader
   );
 }
 
-const STATE_STYLE: Record<StepState, { icon: IconName | null; className: string; label: string }> = {
-  done: { icon: "check", className: "bg-success text-white", label: "انجام شد" },
-  current: { icon: null, className: "bg-primary text-primary-fg", label: "مرحله فعلی" },
-  todo: { icon: null, className: "border border-line-strong bg-surface text-muted", label: "در انتظار" },
-  locked: { icon: "lock", className: "bg-surface-3 text-faint", label: "قفل" },
-  error: { icon: "x", className: "bg-danger text-white", label: "نیازمند بررسی" },
-  running: { icon: null, className: "bg-info-soft text-info-fg", label: "در حال اجرا" },
+const STATE_STYLE: Record<StepState, { icon: IconName | null; className: string }> = {
+  done: { icon: "check", className: "bg-success text-white" },
+  current: { icon: null, className: "bg-primary text-primary-fg" },
+  todo: { icon: null, className: "border border-line-strong bg-surface text-muted" },
+  locked: { icon: "lock", className: "bg-surface-3 text-faint" },
+  error: { icon: "x", className: "bg-danger text-white" },
+  running: { icon: null, className: "bg-info-soft text-info-fg" },
 };
 
+function stepStateLabel(state: StepState, lang: AppLanguage): string {
+  switch (state) {
+    case "done":
+      return pickLang(lang, "انجام شد", "مكتمل", "Completed");
+    case "current":
+      return pickLang(lang, "مرحله فعلی", "المرحلة الحالية", "Current step");
+    case "todo":
+      return pickLang(lang, "در انتظار", "قيد الانتظار", "Pending");
+    case "locked":
+      return pickLang(lang, "قفل", "مقفل", "Locked");
+    case "error":
+      return pickLang(lang, "نیازمند بررسی", "يحتاج مراجعة", "Needs attention");
+    case "running":
+      return pickLang(lang, "در حال اجرا", "قيد التنفيذ", "In progress");
+  }
+}
+
 export function StepMarker({ state, number }: { state: StepState; number?: number }) {
+  const { lang } = useLanguage();
   const style = STATE_STYLE[state];
+  const label = stepStateLabel(state, lang);
   return (
-    <span className={`grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-bold ${style.className}`} title={style.label}>
+    <span className={`grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-bold ${style.className}`} title={label}>
       {state === "running" ? (
         <span className="spinner !size-3" aria-hidden="true" />
       ) : style.icon ? (
         <Icon name={style.icon} size={12} strokeWidth={2.6} />
+      ) : number !== undefined ? (
+        formatLocalizedNumber(number, lang)
       ) : (
-        (number ?? "").toLocaleString("fa-IR")
+        ""
       )}
-      <span className="sr-only">{style.label}</span>
+      <span className="sr-only">{label}</span>
     </span>
   );
 }
@@ -79,6 +102,7 @@ export function Fact({ label, children }: { label: string; children: ReactNode }
 
 /** Read-only code/command box with a copy button. */
 export function CopyBox({ label, value }: { label: string; value: string }) {
+  const { lang } = useLanguage();
   const [copied, setCopied] = useState(false);
   return (
     <div>
@@ -95,7 +119,7 @@ export function CopyBox({ label, value }: { label: string; value: string }) {
           }}
         >
           <Icon name={copied ? "check" : "copy"} size={14} />
-          {copied ? "کپی شد" : "کپی"}
+          {copied ? pickLang(lang, "کپی شد", "تم النسخ", "Copied") : pickLang(lang, "کپی", "نسخ", "Copy")}
         </button>
       </div>
       <pre className="code-block whitespace-pre-wrap break-all">{value}</pre>

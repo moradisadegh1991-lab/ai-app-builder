@@ -1,15 +1,49 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { resolveDesignTokens } from "@/lib/design-presets";
+import { useLanguage } from "@/components/LanguageProvider";
+import { resolveDesignTokens, type DesignStylePreset } from "@/lib/design-presets";
+import { formatLocalizedNumber, pickLang, type AppLanguage } from "@/lib/i18n";
 import { buildSitemapGraph, type SitemapNode } from "@/lib/sitemap";
 import type { AppSpec } from "@/lib/spec";
 import { Icon } from "../ui/Icon";
 
-function tierLabel(tier: SitemapNode["tier"]): string {
-  if (tier === "entry") return "صفحهٔ شروع";
-  if (tier === "primary") return "منوی اصلی";
-  return "صفحهٔ تکمیلی";
+function tierLabel(tier: SitemapNode["tier"], lang: AppLanguage): string {
+  if (tier === "entry") return pickLang(lang, "صفحهٔ شروع", "صفحة البداية", "Entry Screen");
+  if (tier === "primary") return pickLang(lang, "منوی اصلی", "القائمة الرئيسية", "Primary Nav");
+  return pickLang(lang, "صفحهٔ تکمیلی", "صفحة فرعية", "Secondary");
+}
+
+function localizedPresetLabel(preset: DesignStylePreset, lang: AppLanguage): string {
+  if (lang === "en") return preset.enLabel;
+  if (lang === "fa") return preset.label;
+  switch (preset.id) {
+    case "minimal-clean":
+      return "بسيط ونظيف";
+    case "modern-vibrant":
+      return "عصري وحيوي";
+    case "corporate-formal":
+      return "رسمي للشركات";
+    case "luxury-dark-gold":
+      return "فاخر داكن وذهبي";
+    case "warm-friendly":
+      return "دافئ وودود";
+  }
+}
+
+function localizedNavPattern(
+  productKind: "app" | "website",
+  primaryCount: number,
+  lang: AppLanguage,
+): string {
+  if (productKind === "app") {
+    return primaryCount <= 5
+      ? pickLang(lang, "نوار تب پایین (Bottom Tabs)", "شريط تبويبات سفلي (Bottom Tabs)", "Bottom Tab Bar")
+      : pickLang(lang, "نوار تب پایین + منوی کشویی", "تبويبات سفلية + قائمة جانبية", "Bottom Tabs + Drawer");
+  }
+  return primaryCount <= 5
+    ? pickLang(lang, "منوی هدر ثابت (Sticky Header)", "شريط علوي ثابت (Sticky Header)", "Sticky Top Header")
+    : pickLang(lang, "هدر چندبخشی + منوی موبایل", "شريط متعدد الأقسام + قائمة جوال", "Multi-section Header + Mobile Menu");
 }
 
 /**
@@ -27,6 +61,7 @@ export function SitemapPreview({
   disabled?: boolean;
   onMakeEntry?: (screenIndex: number) => void;
 }) {
+  const { lang } = useLanguage();
   const graph = useMemo(() => buildSitemapGraph(spec, productKind), [spec, productKind]);
   const { preset, palette } = useMemo(
     () => resolveDesignTokens(spec.designStyle, spec.primaryColor),
@@ -55,6 +90,7 @@ export function SitemapPreview({
   const isDark = palette.mode === "dark";
   const cardRadius = `${preset.tokens.cardRadiusPx}px`;
   const primaryContrastText = isDark ? "#0b0f17" : "#ffffff";
+  const navPatternLabel = localizedNavPattern(productKind, 1 + primaryNodes.length, lang);
 
   function renderNodeCard(node: SitemapNode, compact = false) {
     const isSelected = node.id === activeNode!.id;
@@ -90,7 +126,7 @@ export function SitemapPreview({
             }}
           >
             {isEntry && <Icon name="sparkles" size={10} />}
-            {tierLabel(node.tier)}
+            {tierLabel(node.tier, lang)}
           </span>
           <span
             dir="ltr"
@@ -112,15 +148,23 @@ export function SitemapPreview({
           {node.purpose}
         </p>
 
-        <div className="mt-0.5 flex flex-wrap items-center justify-between gap-1 pt-1 text-[10px]" style={{ borderTop: `1px solid ${palette.border}`, color: palette.mutedText }}>
+        <div
+          className="mt-0.5 flex flex-wrap items-center justify-between gap-1 pt-1 text-[10px]"
+          style={{ borderTop: `1px solid ${palette.border}`, color: palette.mutedText }}
+        >
           <span>
             {node.elements.length > 0
-              ? `${node.elements.length.toLocaleString("fa-IR")} المان کلیدی`
-              : "ساختار پایه"}
+              ? pickLang(
+                  lang,
+                  `${formatLocalizedNumber(node.elements.length, lang)} المان کلیدی`,
+                  `${formatLocalizedNumber(node.elements.length, lang)} عنصر رئيسي`,
+                  `${formatLocalizedNumber(node.elements.length, lang)} key elements`,
+                )
+              : pickLang(lang, "ساختار پایه", "هيكل أساسي", "Base layout")}
           </span>
           {isConnected && !isSelected && (
             <span className="font-semibold" style={{ color: palette.accent }}>
-              متصل
+              {pickLang(lang, "متصل", "مرتبط", "Connected")}
             </span>
           )}
         </div>
@@ -134,20 +178,40 @@ export function SitemapPreview({
         <div>
           <h4 className="flex items-center gap-2 text-sm font-bold text-fg">
             <Icon name="layers" size={16} className="text-primary" />
-            نقشهٔ ناوبری و ارتباط صفحات (Sitemap)
+            {pickLang(
+              lang,
+              "نقشهٔ ناوبری و ارتباط صفحات (Sitemap)",
+              "خريطة التنقل وترابط الصفحات (Sitemap)",
+              "Navigation Map & Screen Flows (Sitemap)",
+            )}
           </h4>
           <p className="mt-0.5 text-xs text-muted">
-            روی هر صفحه کلیک کنید تا مسیر دسترسی، المان‌ها و ارتباط آن با سایر صفحات را ببینید.
+            {pickLang(
+              lang,
+              "روی هر صفحه کلیک کنید تا مسیر دسترسی، المان‌ها و ارتباط آن با سایر صفحات را ببینید.",
+              "انقر على أي صفحة لعرض مسارها وعناصرها وعلاقتها ببقية الصفحات.",
+              "Click any screen to inspect its route, UI elements, and connections to other screens.",
+            )}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="badge">{graph.navigationPattern}</span>
+          <span className="badge">{navPatternLabel}</span>
           <span className="badge">
-            {graph.nodes.length.toLocaleString("fa-IR")} صفحه
+            {pickLang(
+              lang,
+              `${formatLocalizedNumber(graph.nodes.length, lang)} صفحه`,
+              `${formatLocalizedNumber(graph.nodes.length, lang)} صفحات`,
+              `${formatLocalizedNumber(graph.nodes.length, lang)} screens`,
+            )}
           </span>
           {graph.edges.length > 0 && (
             <span className="badge">
-              {graph.edges.length.toLocaleString("fa-IR")} ارتباط
+              {pickLang(
+                lang,
+                `${formatLocalizedNumber(graph.edges.length, lang)} ارتباط`,
+                `${formatLocalizedNumber(graph.edges.length, lang)} روابط`,
+                `${formatLocalizedNumber(graph.edges.length, lang)} links`,
+              )}
             </span>
           )}
         </div>
@@ -176,13 +240,22 @@ export function SitemapPreview({
               {spec.appName}
             </span>
             <span>·</span>
-            <span>سبک {preset.label}</span>
+            <span>
+              {pickLang(
+                lang,
+                `سبک ${localizedPresetLabel(preset, lang)}`,
+                `نمط ${localizedPresetLabel(preset, lang)}`,
+                `${localizedPresetLabel(preset, lang)} style`,
+              )}
+            </span>
           </div>
           <span
             className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
             style={{ backgroundColor: palette.mutedSurface, color: palette.mutedText }}
           >
-            {productKind === "app" ? "اپلیکیشن موبایل" : "وب‌سایت واکنش‌گرا"}
+            {productKind === "app"
+              ? pickLang(lang, "اپلیکیشن موبایل", "تطبيق جوال", "Mobile App")
+              : pickLang(lang, "وب‌سایت واکنش‌گرا", "موقع ويب متجاوب", "Responsive Website")}
           </span>
         </div>
 
@@ -234,7 +307,12 @@ export function SitemapPreview({
               style={{ color: palette.mutedText }}
             >
               <Icon name="git-branch" size={13} />
-              صفحات تکمیلی و مسیرهای داخلی
+              {pickLang(
+                lang,
+                "صفحات تکمیلی و مسیرهای داخلی",
+                "الصفحات الفرعية والمسارات الداخلية",
+                "Secondary Screens & Internal Routes",
+              )}
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {secondaryNodes.map((node) => renderNodeCard(node, true))}
@@ -249,7 +327,12 @@ export function SitemapPreview({
               className="mb-2 text-[11px] font-semibold"
               style={{ color: palette.mutedText }}
             >
-              مسیرهای حرکت کاربر بین صفحات:
+              {pickLang(
+                lang,
+                "مسیرهای حرکت کاربر بین صفحات:",
+                "مسارات تنقّل المستخدم بين الصفحات:",
+                "User flows between screens:",
+              )}
             </div>
             <div className="flex flex-wrap gap-1.5">
               {flowEdges.slice(0, 6).map((edge) => {
@@ -267,7 +350,7 @@ export function SitemapPreview({
                     }}
                   >
                     <span className="font-medium">{fromNode.name}</span>
-                    <Icon name="arrow-left" size={11} className="opacity-70" />
+                    <Icon name={lang === "en" ? "arrow-right" : "arrow-left"} size={11} className="opacity-70" />
                     <span className="font-semibold" style={{ color: palette.primary }}>
                       {toNode.name}
                     </span>
@@ -287,7 +370,7 @@ export function SitemapPreview({
             <span dir="ltr" className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-muted ring-1 ring-line">
               {activeNode.route}
             </span>
-            <span className="badge">{tierLabel(activeNode.tier)}</span>
+            <span className="badge">{tierLabel(activeNode.tier, lang)}</span>
           </div>
           {onMakeEntry && activeNode.index !== 0 && (
             <button
@@ -300,7 +383,7 @@ export function SitemapPreview({
               }}
             >
               <Icon name="sparkles" size={12} />
-              تنظیم به عنوان صفحهٔ شروع
+              {pickLang(lang, "تنظیم به عنوان صفحهٔ شروع", "تعيين كصفحة بداية", "Set as entry screen")}
             </button>
           )}
         </div>
@@ -324,7 +407,7 @@ export function SitemapPreview({
           <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2 text-[11px] text-muted">
             {activeOutgoing.length > 0 && (
               <div className="flex flex-wrap items-center gap-1">
-                <span>دسترسی به:</span>
+                <span>{pickLang(lang, "دسترسی به:", "ينتقل إلى:", "Links to:")}</span>
                 {activeOutgoing.map((edge) => {
                   const target = nodeMap.get(edge.to);
                   if (!target) return null;
@@ -343,7 +426,7 @@ export function SitemapPreview({
             )}
             {activeIncoming.length > 0 && (
               <div className="flex flex-wrap items-center gap-1">
-                <span>ورودی از:</span>
+                <span>{pickLang(lang, "ورودی از:", "قادم من:", "Linked from:")}</span>
                 {activeIncoming.map((edge) => {
                   const source = nodeMap.get(edge.from);
                   if (!source) return null;

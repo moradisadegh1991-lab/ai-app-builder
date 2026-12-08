@@ -2,7 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { pickLang } from "@/lib/i18n";
 import { api } from "./api";
+import { useLanguage } from "./LanguageProvider";
 import { Turnstile } from "./Turnstile";
 
 function GoogleIcon() {
@@ -32,6 +34,7 @@ export function EmailLogin({
   /** When set, a Cloudflare Turnstile check is required before a code is sent. */
   turnstileSiteKey?: string;
 }) {
+  const { lang } = useLanguage();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -79,27 +82,36 @@ export function EmailLogin({
 
   return (
     <div className="card w-full max-w-md text-start shadow-card sm:!p-6">
-      <h2 className="text-lg font-bold text-fg">ورود یا ثبت‌نام</h2>
-      <p className="mb-5 mt-1 text-sm text-muted">بدون رمز عبور؛ با Google، GitHub یا کد ۶ رقمی ایمیل.</p>
+      <h2 className="text-lg font-bold text-fg">
+        {pickLang(lang, "ورود یا ثبت‌نام", "تسجيل الدخول أو إنشاء حساب", "Sign in or sign up")}
+      </h2>
+      <p className="mb-5 mt-1 text-sm text-muted">
+        {pickLang(
+          lang,
+          "بدون رمز عبور؛ با Google، GitHub یا کد ۶ رقمی ایمیل.",
+          "بدون كلمة مرور؛ عبر Google أو GitHub أو رمز بريد إلكتروني من ٦ أرقام.",
+          "Passwordless access via Google, GitHub, or a 6-digit email code.",
+        )}
+      </p>
       {(providers.google || providers.github) && !sentTo && (
         <>
           <div className="flex flex-col gap-2">
             {providers.google && (
               <a href="/api/auth/google/login" className="btn-secondary w-full">
                 <GoogleIcon />
-                ادامه با Google
+                {pickLang(lang, "ادامه با Google", "المتابعة عبر Google", "Continue with Google")}
               </a>
             )}
             {providers.github && (
               <a href="/api/auth/github/login" className="btn-secondary w-full">
                 <GitHubIcon />
-                ادامه با GitHub
+                {pickLang(lang, "ادامه با GitHub", "المتابعة عبر GitHub", "Continue with GitHub")}
               </a>
             )}
           </div>
           <div className="my-4 flex items-center gap-3 text-xs text-faint">
             <span className="h-px flex-1 bg-line" />
-            یا با ایمیل
+            {pickLang(lang, "یا با ایمیل", "أو بالبريد الإلكتروني", "or with email")}
             <span className="h-px flex-1 bg-line" />
           </div>
         </>
@@ -107,7 +119,7 @@ export function EmailLogin({
       {!sentTo ? (
         <form onSubmit={requestCode} className="flex flex-col gap-3">
           <label className="label !mb-0" htmlFor="email">
-            ایمیل
+            {pickLang(lang, "ایمیل", "البريد الإلكتروني", "Email")}
           </label>
           <input
             id="email"
@@ -123,18 +135,32 @@ export function EmailLogin({
           {turnstileSiteKey && <Turnstile key={widgetKey} siteKey={turnstileSiteKey} onToken={setTurnstileToken} />}
           <button className="btn-primary" disabled={busy || !email || (Boolean(turnstileSiteKey) && !turnstileToken)}>
             {busy && <span className="spinner" aria-hidden="true" />}
-            {busy ? "در حال ارسال…" : "ارسال کد"}
+            {busy
+              ? pickLang(lang, "در حال ارسال…", "جارٍ الإرسال…", "Sending…")
+              : pickLang(lang, "ارسال کد", "إرسال الرمز", "Send login code")}
           </button>
         </form>
       ) : (
         <form onSubmit={verify} className="flex flex-col gap-3">
           <p className="alert alert-info">
             <span>
-              کد به <span dir="ltr" className="font-mono">{sentTo}</span> فرستاده شد. پوشهٔ Spam را هم ببینید.
+              {lang === "en" ? (
+                <>
+                  Code sent to <span dir="ltr" className="font-mono">{sentTo}</span>. Check your Spam folder too.
+                </>
+              ) : lang === "ar" ? (
+                <>
+                  تم إرسال الرمز إلى <span dir="ltr" className="font-mono">{sentTo}</span>. تفقّد مجلد البريد غير المرغوب أيضاً.
+                </>
+              ) : (
+                <>
+                  کد به <span dir="ltr" className="font-mono">{sentTo}</span> فرستاده شد. پوشهٔ Spam را هم ببینید.
+                </>
+              )}
             </span>
           </p>
           <label className="label !mb-0" htmlFor="code">
-            کد ۶ رقمی
+            {pickLang(lang, "کد ۶ رقمی", "الرمز المكوّن من ٦ أرقام", "6-digit code")}
           </label>
           <input
             id="code"
@@ -149,14 +175,16 @@ export function EmailLogin({
           />
           <button className="btn-primary" disabled={busy || code.length !== 6}>
             {busy && <span className="spinner" aria-hidden="true" />}
-            {busy ? "در حال بررسی…" : "ورود"}
+            {busy
+              ? pickLang(lang, "در حال بررسی…", "جارٍ التحقق…", "Verifying…")
+              : pickLang(lang, "ورود", "تسجيل الدخول", "Sign in")}
           </button>
           <div className="flex justify-between text-xs">
             <button type="button" className="text-muted hover:text-fg hover:underline" onClick={() => setSentTo(null)}>
-              تغییر ایمیل
+              {pickLang(lang, "تغییر ایمیل", "تغيير البريد", "Change email")}
             </button>
             <button type="button" className="text-primary hover:underline" disabled={busy} onClick={() => requestCode()}>
-              ارسال دوباره کد
+              {pickLang(lang, "ارسال دوباره کد", "إعادة إرسال الرمز", "Resend code")}
             </button>
           </div>
         </form>

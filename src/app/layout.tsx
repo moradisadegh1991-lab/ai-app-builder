@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Vazirmatn } from "next/font/google";
 import { LanguageProvider } from "@/components/LanguageProvider";
 import { SupportWidget } from "@/components/SupportWidget";
-import { langDir } from "@/lib/i18n";
+import { langDir, pickLang } from "@/lib/i18n";
 import { getServerLanguage } from "@/lib/i18n-server";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "glisse/styles.css";
@@ -15,11 +15,23 @@ const vazirmatn = Vazirmatn({
   variable: "--font-vazirmatn",
 });
 
-export const metadata: Metadata = {
-  title: "Idea2App AI — از ایده تا محصول، با تیم هوش مصنوعی",
-  description:
-    "ایده‌ات را با تیمی از ایجنت‌های متخصص به وب‌سایت یا اپ Android تبدیل کن؛ از طراحی و کدنویسی تا ارزیابی و انتشار.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const lang = await getServerLanguage();
+  return {
+    title: pickLang(
+      lang,
+      "Idea2App AI — از ایده تا محصول، با تیم هوش مصنوعی",
+      "Idea2App AI — من الفكرة إلى المنتج بفريق ذكاء اصطناعي",
+      "Idea2App AI — From Idea to Shipped Product with an AI Engineering Team",
+    ),
+    description: pickLang(
+      lang,
+      "ایده‌ات را با تیمی از ایجنت‌های متخصص به وب‌سایت یا اپ Android تبدیل کن؛ از طراحی و کدنویسی تا ارزیابی و انتشار.",
+      "حوّل فكرتك إلى موقع ويب أو تطبيق أندرويد بفريق من وكلاء الذكاء الاصطناعي؛ من التصميم والبرمجة حتى الاختبار والنشر.",
+      "Turn your idea into a full-stack website or Android APK with a 6-agent AI engineering team—from spec and code to build and launch.",
+    ),
+  };
+}
 
 export const viewport: Viewport = {
   themeColor: [

@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Button, Dialog } from "glisse";
 import { api, type ProviderInfo } from "./api";
+import { useLanguage } from "@/components/LanguageProvider";
+import { pickLang, type AppLanguage } from "@/lib/i18n";
 
 interface IntegrationSummary {
   provider: string;
@@ -27,78 +29,150 @@ interface ServiceConfig {
   };
 }
 
-const SERVICES: ServiceConfig[] = [
-  {
-    id: "vercel",
-    title: "Vercel",
-    subtitle: "Deployment Platform",
-    description:
-      "برای استقرار نسخه وب اپلیکیشن و اجرای فرآیند انتشار پروژه‌ها.",
-    secretLabel: "Vercel Access Token",
-    helpUrl: "https://vercel.com/account/settings/tokens",
-    meta: {
-      field: "teamId",
-      label: "Team ID (اختیاری)",
-      placeholder: "team_xxx",
+function getServices(lang: AppLanguage): ServiceConfig[] {
+  return [
+    {
+      id: "vercel",
+      title: "Vercel",
+      subtitle: pickLang(lang, "پلتفرم انتشار", "منصة النشر", "Deployment Platform"),
+      description: pickLang(
+        lang,
+        "برای استقرار نسخه وب اپلیکیشن و اجرای فرآیند انتشار پروژه‌ها.",
+        "لنشر نسخة الويب من التطبيقات وتشغيل عملية نشر المشاريع.",
+        "Deploy web applications and run automated project releases.",
+      ),
+      secretLabel: pickLang(
+        lang,
+        "توکن دسترسی Vercel",
+        "رمز وصول Vercel",
+        "Vercel Access Token",
+      ),
+      helpUrl: "https://vercel.com/account/settings/tokens",
+      meta: {
+        field: "teamId",
+        label: pickLang(
+          lang,
+          "شناسه تیم — Team ID (اختیاری)",
+          "معرّف الفريق — Team ID (اختياري)",
+          "Team ID (optional)",
+        ),
+        placeholder: "team_xxx",
+      },
     },
-  },
-  {
-    id: "neon",
-    title: "Neon",
-    subtitle: "PostgreSQL Database",
-    description:
-      "برای ایجاد و مدیریت دیتابیس PostgreSQL اختصاصی پروژه‌ها.",
-    secretLabel: "Neon API Key",
-    helpUrl: "https://console.neon.tech/app/settings/api-keys",
-    meta: {
-      field: "orgId",
-      label: "Organization ID (اختیاری)",
-      placeholder: "org-xxx",
+    {
+      id: "neon",
+      title: "Neon",
+      subtitle: pickLang(
+        lang,
+        "دیتابیس PostgreSQL",
+        "قاعدة بيانات PostgreSQL",
+        "PostgreSQL Database",
+      ),
+      description: pickLang(
+        lang,
+        "برای ایجاد و مدیریت دیتابیس PostgreSQL اختصاصی پروژه‌ها.",
+        "لإنشاء وإدارة قواعد بيانات PostgreSQL مخصّصة للمشاريع.",
+        "Provision and manage dedicated PostgreSQL databases for projects.",
+      ),
+      secretLabel: pickLang(lang, "کلید API نئون (Neon)", "مفتاح Neon API", "Neon API Key"),
+      helpUrl: "https://console.neon.tech/app/settings/api-keys",
+      meta: {
+        field: "orgId",
+        label: pickLang(
+          lang,
+          "شناسه سازمان — Organization ID (اختیاری)",
+          "معرّف المؤسسة — Organization ID (اختياري)",
+          "Organization ID (optional)",
+        ),
+        placeholder: "org-xxx",
+      },
     },
-  },
-  {
-    id: "openai",
-    title: "OpenAI",
-    subtitle: "AI Provider",
-    description:
-      "استفاده از کلید شخصی OpenAI برای تولید مشخصات و کد پروژه.",
-    secretLabel: "OpenAI API Key",
-    helpUrl: "https://platform.openai.com/api-keys",
-    meta: {
-      field: "model",
-      label: "مدل اختصاصی (اختیاری)",
-      placeholder: "gpt-5",
+    {
+      id: "openai",
+      title: "OpenAI",
+      subtitle: pickLang(lang, "ارائه‌دهنده هوش مصنوعی", "مزوّد ذكاء اصطناعي", "AI Provider"),
+      description: pickLang(
+        lang,
+        "استفاده از کلید شخصی OpenAI برای تولید مشخصات و کد پروژه.",
+        "استخدم مفتاح OpenAI الشخصي لتوليد مواصفات وكود المشروع.",
+        "Use your personal OpenAI API key for specs and code generation.",
+      ),
+      secretLabel: pickLang(
+        lang,
+        "کلید API اوپن‌ای‌آی (OpenAI)",
+        "مفتاح OpenAI API",
+        "OpenAI API Key",
+      ),
+      helpUrl: "https://platform.openai.com/api-keys",
+      meta: {
+        field: "model",
+        label: pickLang(
+          lang,
+          "مدل اختصاصی (اختیاری)",
+          "نموذج مخصّص (اختياري)",
+          "Custom model (optional)",
+        ),
+        placeholder: "gpt-5",
+      },
     },
-  },
-  {
-    id: "anthropic",
-    title: "Anthropic Claude",
-    subtitle: "AI Provider",
-    description:
-      "اتصال مستقیم به مدل‌های Claude با کلید API شخصی.",
-    secretLabel: "Anthropic API Key",
-    helpUrl: "https://console.anthropic.com/settings/keys",
-    meta: {
-      field: "model",
-      label: "مدل اختصاصی (اختیاری)",
-      placeholder: "claude-opus-5-5",
+    {
+      id: "anthropic",
+      title: "Anthropic Claude",
+      subtitle: pickLang(lang, "ارائه‌دهنده هوش مصنوعی", "مزوّد ذكاء اصطناعي", "AI Provider"),
+      description: pickLang(
+        lang,
+        "اتصال مستقیم به مدل‌های Claude با کلید API شخصی.",
+        "اتصال مباشر بنماذج Claude باستخدام مفتاح API شخصي.",
+        "Connect directly to Claude models with your personal API key.",
+      ),
+      secretLabel: pickLang(
+        lang,
+        "کلید API آنتروپیک (Anthropic)",
+        "مفتاح Anthropic API",
+        "Anthropic API Key",
+      ),
+      helpUrl: "https://console.anthropic.com/settings/keys",
+      meta: {
+        field: "model",
+        label: pickLang(
+          lang,
+          "مدل اختصاصی (اختیاری)",
+          "نموذج مخصّص (اختياري)",
+          "Custom model (optional)",
+        ),
+        placeholder: "claude-opus-5-5",
+      },
     },
-  },
-  {
-    id: "gemini",
-    title: "Google Gemini",
-    subtitle: "AI Provider",
-    description:
-      "اتصال به مدل‌های Gemini با کلید اختصاصی Google AI Studio.",
-    secretLabel: "Gemini API Key",
-    helpUrl: "https://aistudio.google.com/apikey",
-    meta: {
-      field: "model",
-      label: "مدل اختصاصی (اختیاری)",
-      placeholder: "gemini-2.5-pro",
+    {
+      id: "gemini",
+      title: "Google Gemini",
+      subtitle: pickLang(lang, "ارائه‌دهنده هوش مصنوعی", "مزوّد ذكاء اصطناعي", "AI Provider"),
+      description: pickLang(
+        lang,
+        "اتصال به مدل‌های Gemini با کلید اختصاصی Google AI Studio.",
+        "اتصال بنماذج Gemini باستخدام مفتاح Google AI Studio الشخصي.",
+        "Connect to Gemini models using your Google AI Studio API key.",
+      ),
+      secretLabel: pickLang(
+        lang,
+        "کلید API جمنای (Gemini)",
+        "مفتاح Gemini API",
+        "Gemini API Key",
+      ),
+      helpUrl: "https://aistudio.google.com/apikey",
+      meta: {
+        field: "model",
+        label: pickLang(
+          lang,
+          "مدل اختصاصی (اختیاری)",
+          "نموذج مخصّص (اختياري)",
+          "Custom model (optional)",
+        ),
+        placeholder: "gemini-2.5-pro",
+      },
     },
-  },
-];
+  ];
+}
 
 export function SettingsForm({
   initial,
@@ -109,9 +183,10 @@ export function SettingsForm({
   providers: ProviderInfo[];
   serviceGroup: ServiceGroup;
 }) {
+  const { lang } = useLanguage();
   const [integrations, setIntegrations] = useState(initial);
 
-  const services = SERVICES.filter((service) =>
+  const services = getServices(lang).filter((service) =>
     serviceGroup === "infrastructure"
       ? service.id === "vercel" || service.id === "neon"
       : service.id === "openai" ||
@@ -140,6 +215,7 @@ export function SettingsForm({
         <ServiceCard
           key={service.id}
           service={service}
+          lang={lang}
           current={integrations.find(
             (item) => item.provider === service.id,
           )}
@@ -156,11 +232,13 @@ export function SettingsForm({
 
 function ServiceCard({
   service,
+  lang,
   current,
   platformAvailable,
   onChange,
 }: {
   service: ServiceConfig;
+  lang: AppLanguage;
   current?: IntegrationSummary;
   platformAvailable: boolean;
   onChange: (integrations: IntegrationSummary[]) => void;
@@ -181,7 +259,12 @@ function ServiceCard({
 
     if (secret.trim().length < 8) {
       setMessage({
-        text: "کلید واردشده معتبر نیست.",
+        text: pickLang(
+          lang,
+          "کلید واردشده معتبر نیست.",
+          "المفتاح المُدخل غير صالح.",
+          "The entered API key is not valid.",
+        ),
         ok: false,
       });
       return;
@@ -208,7 +291,12 @@ function ServiceCard({
       setSecret("");
 
       setMessage({
-        text: "اتصال با موفقیت ذخیره شد.",
+        text: pickLang(
+          lang,
+          "اتصال با موفقیت ذخیره شد.",
+          "تم حفظ الاتصال بنجاح.",
+          "Connection saved successfully.",
+        ),
         ok: true,
       });
     } catch (error) {
@@ -216,7 +304,12 @@ function ServiceCard({
         text:
           error instanceof Error
             ? error.message
-            : "ذخیره اطلاعات ناموفق بود.",
+            : pickLang(
+                lang,
+                "ذخیره اطلاعات ناموفق بود.",
+                "فشل حفظ البيانات.",
+                "Failed to save credentials.",
+              ),
         ok: false,
       });
     } finally {
@@ -242,7 +335,12 @@ function ServiceCard({
       setMeta("");
 
       setMessage({
-        text: "اتصال با موفقیت حذف شد.",
+        text: pickLang(
+          lang,
+          "اتصال با موفقیت حذف شد.",
+          "تم حذف الاتصال بنجاح.",
+          "Connection removed successfully.",
+        ),
         ok: true,
       });
     } catch (error) {
@@ -250,7 +348,12 @@ function ServiceCard({
         text:
           error instanceof Error
             ? error.message
-            : "حذف اتصال ناموفق بود.",
+            : pickLang(
+                lang,
+                "حذف اتصال ناموفق بود.",
+                "فشل حذف الاتصال.",
+                "Failed to remove connection.",
+              ),
         ok: false,
       });
     } finally {
@@ -260,18 +363,28 @@ function ServiceCard({
 
   const status = current
     ? {
-        label: "کلید شخصی ثبت شده",
+        label: pickLang(
+          lang,
+          "کلید شخصی ثبت شده",
+          "مفتاح شخصي محفوظ",
+          "Personal key saved",
+        ),
         className:
           "bg-success-soft text-success-fg",
       }
     : platformAvailable
       ? {
-          label: "کلید مرکزی فعال",
+          label: pickLang(
+            lang,
+            "کلید مرکزی فعال",
+            "مفتاح المنصة نشط",
+            "Platform key active",
+          ),
           className:
             "bg-info-soft text-info-fg",
         }
       : {
-          label: "بدون کلید",
+          label: pickLang(lang, "بدون کلید", "بدون مفتاح", "No key"),
           className:
             "bg-surface-3 text-fg-2",
         };
@@ -301,10 +414,7 @@ function ServiceCard({
                 {service.title}
               </h4>
 
-              <p
-                dir="ltr"
-                className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-faint"
-              >
+              <p className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-faint">
                 {service.subtitle}
               </p>
 
@@ -324,7 +434,7 @@ function ServiceCard({
         {current && (
           <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl bg-success-soft px-3 py-2">
             <span className="text-[10px] font-semibold text-success-fg">
-              کلید ذخیره‌شده:
+              {pickLang(lang, "کلید ذخیره‌شده:", "المفتاح المحفوظ:", "Saved key:")}
             </span>
 
             <code
@@ -338,8 +448,12 @@ function ServiceCard({
 
         {!current && platformAvailable && (
           <div className="mt-4 rounded-xl bg-info-soft px-3 py-2 text-[11px] leading-6 text-info-fg">
-            در صورت نبود کلید شخصی، کلید مرکزی پلتفرم برای این ارائه‌دهنده
-            قابل استفاده است.
+            {pickLang(
+              lang,
+              "در صورت نبود کلید شخصی، کلید مرکزی پلتفرم برای این ارائه‌دهنده قابل استفاده است.",
+              "عند عدم وجود مفتاح شخصي، يمكن استخدام المفتاح المركزي للمنصة لهذا المزوّد.",
+              "Without a personal key, the shared platform key is available for this provider.",
+            )}
           </div>
         )}
 
@@ -362,8 +476,18 @@ function ServiceCard({
               onChange={(event) => setSecret(event.target.value)}
               placeholder={
                 current
-                  ? "برای جایگزینی، کلید جدید را وارد کنید"
-                  : "کلید API را وارد کنید"
+                  ? pickLang(
+                      lang,
+                      "برای جایگزینی، کلید جدید را وارد کنید",
+                      "أدخل مفتاحاً جديداً للاستبدال",
+                      "Enter a new key to replace",
+                    )
+                  : pickLang(
+                      lang,
+                      "کلید API را وارد کنید",
+                      "أدخل مفتاح API",
+                      "Enter API key",
+                    )
               }
               minLength={8}
               maxLength={500}
@@ -401,7 +525,11 @@ function ServiceCard({
             disabled={busy || secret.trim().length < 8}
             className="min-h-11 text-xs font-bold"
           >
-            {busy ? "در حال پردازش..." : current ? "جایگزینی کلید" : "ذخیره کلید"}
+            {busy
+              ? pickLang(lang, "در حال پردازش...", "جارٍ المعالجة...", "Saving...")
+              : current
+                ? pickLang(lang, "جایگزینی کلید", "استبدال المفتاح", "Replace Key")
+                : pickLang(lang, "ذخیره کلید", "حفظ المفتاح", "Save Key")}
           </Button>
 
           {current && (
@@ -413,7 +541,7 @@ function ServiceCard({
               onClick={() => setConfirmRemoveOpen(true)}
               className="min-h-11 text-xs font-bold"
             >
-              حذف اتصال
+              {pickLang(lang, "حذف اتصال", "حذف الاتصال", "Remove Connection")}
             </Button>
           )}
 
@@ -423,15 +551,30 @@ function ServiceCard({
             rel="noopener noreferrer"
             className="text-xs font-semibold text-primary underline underline-offset-4 hover:text-primary-soft-fg"
           >
-            دریافت کلید از سرویس
+            {pickLang(
+              lang,
+              "دریافت کلید از سرویس",
+              "الحصول على المفتاح من الخدمة",
+              "Get API key",
+            )}
           </a>
         </div>
 
         <Dialog
           open={confirmRemoveOpen}
           onOpenChange={setConfirmRemoveOpen}
-          title={`حذف اتصال ${service.title}`}
-          description={`آیا از حذف کلید شخصی ${service.title} مطمئن هستید؟ این عملیات قابل بازگشت نیست.`}
+          title={pickLang(
+            lang,
+            `حذف اتصال ${service.title}`,
+            `حذف اتصال ${service.title}`,
+            `Remove ${service.title} connection`,
+          )}
+          description={pickLang(
+            lang,
+            `آیا از حذف کلید شخصی ${service.title} مطمئن هستید؟ این عملیات قابل بازگشت نیست.`,
+            `هل أنت متأكد من حذف مفتاح ${service.title} الشخصي؟ لا يمكن التراجع عن هذا الإجراء.`,
+            `Are you sure you want to delete your personal ${service.title} key? This action cannot be undone.`,
+          )}
           actions={
             <>
               <Button
@@ -439,7 +582,7 @@ function ServiceCard({
                 size="md"
                 onClick={() => setConfirmRemoveOpen(false)}
               >
-                انصراف
+                {pickLang(lang, "انصراف", "إلغاء", "Cancel")}
               </Button>
               <Button
                 type="button"
@@ -448,7 +591,7 @@ function ServiceCard({
                 loading={busy}
                 onClick={() => void confirmRemove()}
               >
-                حذف اتصال
+                {pickLang(lang, "حذف اتصال", "حذف الاتصال", "Remove Connection")}
               </Button>
             </>
           }

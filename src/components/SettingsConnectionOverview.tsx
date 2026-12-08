@@ -1,5 +1,13 @@
+"use client";
+
 import Link from "next/link";
 import type { ProviderInfo } from "@/components/api";
+import { useLanguage } from "@/components/LanguageProvider";
+import {
+  formatLocalizedNumber,
+  pickLang,
+  type AppLanguage,
+} from "@/lib/i18n";
 
 type IntegrationView = {
   provider: string;
@@ -43,7 +51,13 @@ function StatusPill({
   );
 }
 
-function ServiceCard({ item }: { item: ServiceItem }) {
+function ServiceCard({
+  item,
+  lang,
+}: {
+  item: ServiceItem;
+  lang: AppLanguage;
+}) {
   const dotStyles = {
     success: "bg-emerald-500",
     info: "bg-sky-500",
@@ -78,8 +92,8 @@ function ServiceCard({ item }: { item: ServiceItem }) {
         href={item.href}
         className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-brand-600 transition hover:text-brand-700 dark:text-brand-400"
       >
-        مدیریت اتصال
-        <span aria-hidden="true">←</span>
+        {pickLang(lang, "مدیریت اتصال", "إدارة الاتصال", "Manage connection")}
+        <span aria-hidden="true">{lang === "en" ? "→" : "←"}</span>
       </Link>
     </article>
   );
@@ -94,20 +108,33 @@ export function SettingsConnectionOverview({
   providers: ProviderInfo[];
   githubConnected: boolean;
 }) {
+  const { lang } = useLanguage();
+
   const hasPersonalKey = (provider: string) =>
     integrations.some((item) => item.provider === provider);
 
   const aiServices: ServiceItem[] = providers.map((provider) => {
     const source = provider.source;
+    const category = pickLang(
+      lang,
+      "ارائه‌دهنده هوش مصنوعی",
+      "مزوّد ذكاء اصطناعي",
+      "AI PROVIDER",
+    );
 
     if (source === "user") {
       return {
         id: provider.id,
         name: provider.label,
-        category: "AI PROVIDER",
+        category,
         href: "#api-keys",
-        status: "کلید شخصی",
-        detail: `کلید اختصاصی ثبت شده · مدل ${provider.model}`,
+        status: pickLang(lang, "کلید شخصی", "مفتاح شخصي", "Personal key"),
+        detail: pickLang(
+          lang,
+          `کلید اختصاصی ثبت شده · مدل ${provider.model}`,
+          `مفتاح خاص محفوظ · النموذج ${provider.model}`,
+          `Personal key saved · Model ${provider.model}`,
+        ),
         tone: "success",
       };
     }
@@ -116,10 +143,15 @@ export function SettingsConnectionOverview({
       return {
         id: provider.id,
         name: provider.label,
-        category: "AI PROVIDER",
+        category,
         href: "#api-keys",
-        status: "کلید مرکزی",
-        detail: `استفاده از اعتبار پلتفرم · مدل ${provider.model}`,
+        status: pickLang(lang, "کلید مرکزی", "مفتاح المنصة", "Platform key"),
+        detail: pickLang(
+          lang,
+          `استفاده از اعتبار پلتفرم · مدل ${provider.model}`,
+          `يستخدم رصيد المنصة · النموذج ${provider.model}`,
+          `Using platform credit · Model ${provider.model}`,
+        ),
         tone: "info",
       };
     }
@@ -127,10 +159,15 @@ export function SettingsConnectionOverview({
     return {
       id: provider.id,
       name: provider.label,
-      category: "AI PROVIDER",
+      category,
       href: "#api-keys",
-      status: "نیازمند تنظیم",
-      detail: "برای استفاده از این مدل، یک کلید API ثبت کنید.",
+      status: pickLang(lang, "نیازمند تنظیم", "يتطلب الإعداد", "Needs setup"),
+      detail: pickLang(
+        lang,
+        "برای استفاده از این مدل، یک کلید API ثبت کنید.",
+        "لاستخدام هذا النموذج، أضف مفتاح API.",
+        "Add an API key to use this model.",
+      ),
       tone: "warning",
     };
   });
@@ -139,27 +176,47 @@ export function SettingsConnectionOverview({
     {
       id: "vercel",
       name: "Vercel",
-      category: "DEPLOYMENT",
+      category: pickLang(lang, "انتشار و استقرار", "النشر والاستضافة", "DEPLOYMENT"),
       href: "#api-keys",
       status: hasPersonalKey("vercel")
-        ? "کلید شخصی ثبت شده"
-        : "بررسی نشده",
+        ? pickLang(lang, "کلید شخصی ثبت شده", "مفتاح شخصي محفوظ", "Personal key saved")
+        : pickLang(lang, "بررسی نشده", "غير مضاف", "Not configured"),
       detail: hasPersonalKey("vercel")
-        ? "توکن اختصاصی Vercel در حساب ذخیره شده است."
-        : "توکن شخصی Vercel در تنظیمات حساب ثبت نشده است.",
+        ? pickLang(
+            lang,
+            "توکن اختصاصی Vercel در حساب ذخیره شده است.",
+            "رمز Vercel الشخصي محفوظ في حسابك.",
+            "Your personal Vercel token is saved in this account.",
+          )
+        : pickLang(
+            lang,
+            "توکن شخصی Vercel در تنظیمات حساب ثبت نشده است.",
+            "لم يتم حفظ رمز Vercel الشخصي في إعدادات الحساب.",
+            "No personal Vercel token is saved in account settings.",
+          ),
       tone: hasPersonalKey("vercel") ? "success" : "neutral",
     },
     {
       id: "neon",
       name: "Neon",
-      category: "DATABASE PLATFORM",
+      category: pickLang(lang, "پلتفرم دیتابیس", "منصة قاعدة البيانات", "DATABASE PLATFORM"),
       href: "#api-keys",
       status: hasPersonalKey("neon")
-        ? "کلید شخصی ثبت شده"
-        : "بررسی نشده",
+        ? pickLang(lang, "کلید شخصی ثبت شده", "مفتاح شخصي محفوظ", "Personal key saved")
+        : pickLang(lang, "بررسی نشده", "غير مضاف", "Not configured"),
       detail: hasPersonalKey("neon")
-        ? "کلید اختصاصی Neon در حساب ذخیره شده است."
-        : "توکن شخصی Neon در تنظیمات حساب ثبت نشده است.",
+        ? pickLang(
+            lang,
+            "کلید اختصاصی Neon در حساب ذخیره شده است.",
+            "مفتاح Neon الشخصي محفوظ في حسابك.",
+            "Your personal Neon API key is saved in this account.",
+          )
+        : pickLang(
+            lang,
+            "توکن شخصی Neon در تنظیمات حساب ثبت نشده است.",
+            "لم يتم حفظ رمز Neon الشخصي في إعدادات الحساب.",
+            "No personal Neon token is saved in account settings.",
+          ),
       tone: hasPersonalKey("neon") ? "success" : "neutral",
     },
   ];
@@ -167,12 +224,24 @@ export function SettingsConnectionOverview({
   const githubService: ServiceItem = {
     id: "github",
     name: "GitHub",
-    category: "SOURCE CONTROL",
+    category: pickLang(lang, "کنترل نسخه", "التحكم بالإصدارات", "SOURCE CONTROL"),
     href: "#github",
-    status: githubConnected ? "متصل" : "متصل نیست",
+    status: githubConnected
+      ? pickLang(lang, "متصل", "متصل", "Connected")
+      : pickLang(lang, "متصل نیست", "غير متصل", "Disconnected"),
     detail: githubConnected
-      ? "اتصال OAuth برای دسترسی به مخازن GitHub برقرار است."
-      : "برای ذخیره و مدیریت کد پروژه‌ها، GitHub را متصل کنید.",
+      ? pickLang(
+          lang,
+          "اتصال OAuth برای دسترسی به مخازن GitHub برقرار است.",
+          "اتصال OAuth للوصول إلى مستودعات GitHub نشط.",
+          "OAuth connection is active for accessing GitHub repositories.",
+        )
+      : pickLang(
+          lang,
+          "برای ذخیره و مدیریت کد پروژه‌ها، GitHub را متصل کنید.",
+          "اربط GitHub لحفظ وإدارة كود مشاريعك.",
+          "Connect GitHub to store and manage project code.",
+        ),
     tone: githubConnected ? "success" : "warning",
   };
 
@@ -191,40 +260,67 @@ export function SettingsConnectionOverview({
       <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-brand-600">
-            CONNECTION OVERVIEW
+            {pickLang(
+              lang,
+              "نمای کلی اتصال‌ها",
+              "نظرة عامة على الاتصالات",
+              "CONNECTION OVERVIEW",
+            )}
           </p>
 
           <h2 className="mt-2 text-lg font-extrabold text-slate-900 dark:text-white">
-            نمای کلی اتصال‌ها
+            {pickLang(
+              lang,
+              "نمای کلی اتصال‌ها",
+              "نظرة عامة على الاتصالات",
+              "Connections Overview",
+            )}
           </h2>
 
           <p className="mt-1 text-xs leading-6 text-slate-500 dark:text-slate-400">
-            وضعیت اتصال حساب و منبع تأمین سرویس‌های پلتفرم
+            {pickLang(
+              lang,
+              "وضعیت اتصال حساب و منبع تأمین سرویس‌های پلتفرم",
+              "حالة ربط الحساب ومصدر تزويد خدمات المنصة",
+              "Account connection status and provider key sources",
+            )}
           </p>
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900">
           <span className="font-black tabular-nums text-slate-900 dark:text-white">
-            {connectedCount}
+            {formatLocalizedNumber(connectedCount, lang)}
           </span>
-          <span className="mx-1 text-slate-400">از</span>
+          <span className="mx-1 text-slate-400">
+            {pickLang(lang, "از", "من", "of")}
+          </span>
           <span className="font-semibold tabular-nums text-slate-600 dark:text-slate-300">
-            {allServices.length}
+            {formatLocalizedNumber(allServices.length, lang)}
           </span>
-          <span className="ms-1 text-slate-500">اتصال فعال یا آماده</span>
+          <span className="ms-1 text-slate-500">
+            {pickLang(
+              lang,
+              "اتصال فعال یا آماده",
+              "اتصالات نشطة أو جاهزة",
+              "active or ready",
+            )}
+          </span>
         </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {allServices.map((item) => (
-          <ServiceCard key={item.id} item={item} />
+          <ServiceCard key={item.id} item={item} lang={lang} />
         ))}
       </div>
 
       <p className="mt-3 text-[10px] leading-6 text-slate-400">
-        وضعیت «کلید ثبت شده» نشان‌دهنده ذخیره بودن اطلاعات اتصال است، نه
-        تأیید اعتبار یا موفقیت درخواست واقعی به سرویس خارجی. وضعیت عملیاتی
-        دیتابیس و پیکربندی سرور در بخش سلامت سیستم نمایش داده می‌شود.
+        {pickLang(
+          lang,
+          "وضعیت «کلید ثبت شده» نشان‌دهنده ذخیره بودن اطلاعات اتصال است، نه تأیید اعتبار یا موفقیت درخواست واقعی به سرویس خارجی. وضعیت عملیاتی دیتابیس و پیکربندی سرور در بخش سلامت سیستم نمایش داده می‌شود.",
+          "تعني حالة «مفتاح محفوظ» أن بيانات الاتصال مخزّنة فقط، ولا تعني التحقق الفعلي من صلاحيتها أو نجاح طلب خارجي. تظهر الحالة التشغيلية لقاعدة البيانات وتهيئة الخادم في قسم صحة النظام.",
+          "A saved-key status indicates credentials are stored, not that a live external API call succeeded. Operational database and server configuration checks appear in the System Health section.",
+        )}
       </p>
     </section>
   );

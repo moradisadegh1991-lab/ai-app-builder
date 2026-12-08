@@ -2,6 +2,8 @@
 
 import type { ReactNode } from "react";
 import { useCallback, useRef } from "react";
+import { useLanguage } from "@/components/LanguageProvider";
+import { pickLang } from "@/lib/i18n";
 import { Icon, type IconName } from "./Icon";
 
 /**
@@ -92,12 +94,17 @@ export interface JourneyStepItem {
 export function StepJourneyStrip({
   steps,
   onSelect,
+  ariaLabel,
 }: {
   steps: JourneyStepItem[];
   onSelect?: (id: string) => void;
+  ariaLabel?: string;
 }) {
+  const { lang } = useLanguage();
+  const resolvedAriaLabel =
+    ariaLabel ?? pickLang(lang, "مراحل ساخت محصول", "مراحل بناء المنتج", "Product build steps");
   return (
-    <ol className="journey-strip" aria-label="مراحل ساخت محصول">
+    <ol className="journey-strip" aria-label={resolvedAriaLabel}>
       {steps.map((step, idx) => {
         const isDone = step.state === "done";
         const isLive = step.state === "active" || step.state === "current";

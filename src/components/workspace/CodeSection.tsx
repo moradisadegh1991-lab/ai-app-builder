@@ -1,9 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AGENT_LABELS } from "@/lib/agents/contracts";
+import { useLanguage } from "@/components/LanguageProvider";
 import type { BusinessModuleId } from "@/lib/business-modules/catalog";
 import type { PreviewEditTarget } from "@/lib/edit-target";
+import {
+  agentRoleLabel,
+  formatLocalizedDateTime,
+  formatLocalizedNumber,
+  pickLang,
+  templateLabel,
+  type AppLanguage,
+} from "@/lib/i18n";
 import type { ProjectView } from "@/lib/projects";
 import type { ShowcaseCategory } from "@/lib/showcase-shared";
 import { Icon, type IconName } from "../ui/Icon";
@@ -19,24 +27,46 @@ import { estimateTokens } from "./token-estimate";
 type GeneratedFile = { path: string; content: string };
 type ViewMode = "product" | "source";
 
-const INLINE_EDIT_CHIPS = [
-  "ظاهر صفحات مدرن‌تر و خلوت‌تر شود",
-  "داده‌های نمونه واقعی فارسی بیشتر اضافه کن",
-  "جست‌وجو و فیلتر سریع به صفحه اصلی اضافه کن",
-  "دکمه‌ها و فرم‌ها خواناتر و لمسی‌تر شوند",
-];
+const INLINE_EDIT_CHIPS: Record<AppLanguage, string[]> = {
+  fa: [
+    "ظاهر صفحات مدرن‌تر و خلوت‌تر شود",
+    "داده‌های نمونه واقعی فارسی بیشتر اضافه کن",
+    "جست‌وجو و فیلتر سریع به صفحه اصلی اضافه کن",
+    "دکمه‌ها و فرم‌ها خواناتر و لمسی‌تر شوند",
+  ],
+  ar: [
+    "اجعل مظهر الصفحات أكثر عصرية وبساطة",
+    "أضف المزيد من البيانات التجريبية الواقعية باللغة العربية",
+    "أضف بحثاً وتصفية سريعة إلى الصفحة الرئيسية",
+    "اجعل الأزرار والنماذج أوضح وأسهل للمس",
+  ],
+  en: [
+    "Make the layout cleaner and more modern",
+    "Add more realistic sample data",
+    "Add quick search and filtering to the home page",
+    "Make buttons and forms more readable and touch-friendly",
+  ],
+};
 
-const TARGETED_EDIT_CHIPS = [
-  "متن این بخش را حرفه‌ای‌تر و جذاب‌تر کن",
-  "رنگ و ظاهر این بخش را برجسته‌تر کن",
-  "این بخش را ساده‌تر و خلوت‌تر کن",
-  "یک دکمه یا اقدام کاربردی به این بخش اضافه کن",
-];
-
-const TEMPLATE_LABELS: Record<string, string> = {
-  web: "وب‌سایت واکنش‌گرا (React + Tailwind)",
-  capacitor: "اپ اندروید (Capacitor + React)",
-  expo: "اپ بومی اندروید (Expo / React Native)",
+const TARGETED_EDIT_CHIPS: Record<AppLanguage, string[]> = {
+  fa: [
+    "متن این بخش را حرفه‌ای‌تر و جذاب‌تر کن",
+    "رنگ و ظاهر این بخش را برجسته‌تر کن",
+    "این بخش را ساده‌تر و خلوت‌تر کن",
+    "یک دکمه یا اقدام کاربردی به این بخش اضافه کن",
+  ],
+  ar: [
+    "اجعل نص هذا القسم أكثر احترافية وجاذبية",
+    "أبرز ألوان ومظهر هذا القسم بشكل أوضح",
+    "اجعل هذا القسم أبسط وأقل ازدحاماً",
+    "أضف زراً أو إجراءً عملياً إلى هذا القسم",
+  ],
+  en: [
+    "Make the copy in this section sharper and more engaging",
+    "Make the colors and styling of this section stand out more",
+    "Simplify and declutter this section",
+    "Add a useful button or action to this section",
+  ],
 };
 
 function groupByFolder(files: GeneratedFile[]) {
@@ -66,18 +96,27 @@ function isEditableSourcePath(path: string): boolean {
   );
 }
 
-function friendlyCheckLabel(name: string): string {
-  const map: Record<string, string> = {
-    typecheck: "ساختار و تایپ TypeScript",
-    "entry-exports": "فایل‌های ورودی اصلی",
-    "relative-imports": "ایمپورت‌ها و خروجی‌های داخلی",
-    "source-contract": "پکیج‌ها و استاندارد قالب",
-    "security-scan": "بررسی امنیتی کد",
-    "api-alignment": "هماهنگی API و دیتابیس",
-    "bundle-check": "بسته‌بندی زنده (esbuild + Tailwind)",
-    render: "آماده‌سازی فایل‌ها",
-  };
-  return map[name] ?? name;
+function friendlyCheckLabel(name: string, lang: AppLanguage): string {
+  switch (name) {
+    case "typecheck":
+      return pickLang(lang, "ساختار و تایپ TypeScript", "بنية وأنواع TypeScript", "TypeScript types & structure");
+    case "entry-exports":
+      return pickLang(lang, "فایل‌های ورودی اصلی", "ملفات الدخول الرئيسية", "Entry files & exports");
+    case "relative-imports":
+      return pickLang(lang, "ایمپورت‌ها و خروجی‌های داخلی", "الاستيرادات والروابط الداخلية", "Internal imports & exports");
+    case "source-contract":
+      return pickLang(lang, "پکیج‌ها و استاندارد قالب", "الحزم ومعيار القالب", "Packages & template contract");
+    case "security-scan":
+      return pickLang(lang, "بررسی امنیتی کد", "الفحص الأمني للكود", "Code security scan");
+    case "api-alignment":
+      return pickLang(lang, "هماهنگی API و دیتابیس", "توافق API وقاعدة البيانات", "API & database alignment");
+    case "bundle-check":
+      return pickLang(lang, "بسته‌بندی زنده (esbuild + Tailwind)", "التجميع المباشر (esbuild + Tailwind)", "Live bundle (esbuild + Tailwind)");
+    case "render":
+      return pickLang(lang, "آماده‌سازی فایل‌ها", "تجهيز الملفات", "File rendering");
+    default:
+      return name;
+  }
 }
 
 /**
@@ -86,19 +125,22 @@ function friendlyCheckLabel(name: string): string {
  * 2. During generation: Live progress view directly inside the Code Studio with active stage & checkpoint reassurance.
  * 3. Post-generation: Real TypeScript compiler verification badges, Interactive Product Preview, inline quick-edit bar, and full source explorer.
  */
-const GENERATION_KIND_LABELS: Record<string, string> = {
-  code: "ساخت اولیه",
-  edit: "ویرایش هوشمند",
-  fix: "اصلاح خطا",
-};
+function generationKindLabel(kind: string, lang: AppLanguage): string {
+  switch (kind) {
+    case "code":
+      return pickLang(lang, "ساخت اولیه", "بناء أولي", "Initial build");
+    case "edit":
+      return pickLang(lang, "ویرایش هوشمند", "تعديل ذكي", "AI edit");
+    case "fix":
+      return pickLang(lang, "اصلاح خطا", "إصلاح خطأ", "Error fix");
+    default:
+      return kind;
+  }
+}
 
-function formatVersionTime(iso: string): string {
+function formatVersionTime(iso: string, lang: AppLanguage): string {
   try {
-    return new Date(iso).toLocaleString("fa-IR", {
-      timeZone: "Asia/Tehran",
-      dateStyle: "short",
-      timeStyle: "short",
-    });
+    return formatLocalizedDateTime(iso, lang);
   } catch {
     return iso;
   }
@@ -135,6 +177,7 @@ export function CodeSection({
   onContinue?: () => void;
   providerLabel?: string;
 }) {
+  const { lang } = useLanguage();
   const files = useMemo(() => project.generation?.files ?? [], [project.generation?.files]);
   const generations = useMemo(() => project.generations ?? [], [project.generations]);
   const [viewMode, setViewMode] = useState<ViewMode>("product");
@@ -213,35 +256,65 @@ export function CodeSection({
     ? [
         {
           icon: "layers",
-          title: "۱. قرارداد یکپارچه API و دیتابیس",
-          detail: "مسیرهای دقیق سرور و جدول‌های PostgreSQL از روی نقشهٔ تأییدشده قفل می‌شوند",
+          title: pickLang(lang, "۱. قرارداد یکپارچه API و دیتابیس", "١. عقد موحّد للـ API وقاعدة البيانات", "1. Unified API & database contract"),
+          detail: pickLang(
+            lang,
+            "مسیرهای دقیق سرور و جدول‌های PostgreSQL از روی نقشهٔ تأییدشده قفل می‌شوند",
+            "تُحدَّد مسارات الخادم وجداول PostgreSQL بدقة انطلاقاً من الخطة المعتمدة",
+            "Exact server routes and PostgreSQL tables are locked directly from your approved blueprint",
+          ),
         },
         {
           icon: "code",
-          title: "۲. ساخت هم‌زمان فرانت‌اند و سرور",
-          detail: "رابط کاربری فارسی و سرور Hono به‌صورت موازی و هماهنگ نوشته می‌شوند",
+          title: pickLang(lang, "۲. ساخت هم‌زمان فرانت‌اند و سرور", "٢. بناء الواجهة والخادم بالتوازي", "2. Parallel frontend & backend build"),
+          detail: pickLang(
+            lang,
+            "رابط کاربری فارسی و سرور Hono به‌صورت موازی و هماهنگ نوشته می‌شوند",
+            "تُكتب واجهة المستخدم وخادم Hono بالتوازي وبتناغم تام",
+            "The responsive UI and Hono API server are generated together in full sync",
+          ),
         },
         {
           icon: "shield",
-          title: "۳. اعتبارسنجی کامپایلر و اصلاح خودکار",
-          detail: "بررسی TypeScript، ایمپورت‌ها، پکیج‌ها و هماهنگی API پیش از تحویل",
+          title: pickLang(lang, "۳. اعتبارسنجی کامپایلر و اصلاح خودکار", "٣. التحقّق بالمُصرّف والإصلاح التلقائي", "3. Compiler verification & auto-fix"),
+          detail: pickLang(
+            lang,
+            "بررسی TypeScript، ایمپورت‌ها، پکیج‌ها و هماهنگی API پیش از تحویل",
+            "فحص TypeScript والاستيرادات والحزم وتوافق الـ API قبل التسليم",
+            "TypeScript, imports, packages, and API alignment are verified before delivery",
+          ),
         },
       ]
     : [
         {
           icon: "layers",
-          title: "۱. تبدیل مستقیم نقشه به ساختار فنی",
-          detail: "تمام صفحات، امکانات و رنگ برند مرحلهٔ قبل بدون خطا و اتلاف زمان آماده می‌شوند",
+          title: pickLang(lang, "۱. تبدیل مستقیم نقشه به ساختار فنی", "١. تحويل الخطة مباشرةً إلى بنية تقنية", "1. Blueprint to technical structure"),
+          detail: pickLang(
+            lang,
+            "تمام صفحات، امکانات و رنگ برند مرحلهٔ قبل بدون خطا و اتلاف زمان آماده می‌شوند",
+            "تُجهَّز جميع الصفحات والمزايا وألوان العلامة من المرحلة السابقة بدقة وسرعة",
+            "Every screen, feature, and brand style from your blueprint is mapped cleanly",
+          ),
         },
         {
           icon: "sparkles",
-          title: "۲. کدنویسی کامل رابط کاربری",
-          detail: "صفحات تعاملی، داده‌های نمونه فارسی و طراحی واکنش‌گرا در یک گام دقیق ساخته می‌شوند",
+          title: pickLang(lang, "۲. کدنویسی کامل رابط کاربری", "٢. برمجة كاملة لواجهة المستخدم", "2. Complete interactive UI build"),
+          detail: pickLang(
+            lang,
+            "صفحات تعاملی، داده‌های نمونه فارسی و طراحی واکنش‌گرا در یک گام دقیق ساخته می‌شوند",
+            "تُبنى الصفحات التفاعلية والبيانات التجريبية والتصميم المتجاوب في خطوة واحدة متقنة",
+            "Interactive screens, realistic sample data, and responsive layouts built in one crisp pass",
+          ),
         },
         {
           icon: "shield",
-          title: "۳. اعتبارسنجی کامپایلر و رفع خودکار خطا",
-          detail: "بررسی خودکار TypeScript، ایمپورت‌ها و کتابخانه‌ها تا کد بدون خطا تحویل شود",
+          title: pickLang(lang, "۳. اعتبارسنجی کامپایلر و رفع خودکار خطا", "٣. التحقّق بالمُصرّف وإصلاح الأخطاء تلقائياً", "3. Compiler verification & auto-heal"),
+          detail: pickLang(
+            lang,
+            "بررسی خودکار TypeScript، ایمپورت‌ها و کتابخانه‌ها تا کد بدون خطا تحویل شود",
+            "فحص تلقائي لـ TypeScript والاستيرادات والمكتبات لتسليم كود خالٍ من الأخطاء",
+            "Automated TypeScript, import, and package checks ensure error-free code delivery",
+          ),
         },
       ];
 
@@ -250,14 +323,23 @@ export function CodeSection({
     const runningTask = wf.tasks.find((t) => t.status === "running");
     const completedCount = wf.tasks.filter((t) => t.status === "succeeded").length;
     const activeRoleName = runningTask
-      ? (AGENT_LABELS[runningTask.role as keyof typeof AGENT_LABELS] ?? runningTask.role)
-      : "آماده‌سازی موتور ساخت کد";
+      ? agentRoleLabel(runningTask.role, lang)
+      : pickLang(lang, "آماده‌سازی موتور ساخت کد", "تجهيز محرّك توليد الكود", "Preparing code generation engine");
 
     return (
       <Section
         icon="sparkles"
-        title={`در حال ساخت ${isWebsite ? "وب‌سایت" : "اپلیکیشن"} شما…`}
-        description="کد پروژه دقیقاً بر اساس نقشهٔ تأییدشده مرحلهٔ قبل در حال تولید و بررسی فنی است."
+        title={
+          isWebsite
+            ? pickLang(lang, "در حال ساخت وب‌سایت شما…", "جارٍ بناء موقعك الإلكتروني…", "Building your website…")
+            : pickLang(lang, "در حال ساخت اپلیکیشن شما…", "جارٍ بناء تطبيقك…", "Building your app…")
+        }
+        description={pickLang(
+          lang,
+          "کد پروژه دقیقاً بر اساس نقشهٔ تأییدشده مرحلهٔ قبل در حال تولید و بررسی فنی است.",
+          "جارٍ توليد كود المشروع وفحصه تقنياً وفق الخطة المعتمدة من المرحلة السابقة.",
+          "Your project code is being generated and verified directly from your approved blueprint.",
+        )}
       >
         <div className="flex flex-col gap-5">
           <div className="rounded-2xl border border-primary-line bg-primary-soft/50 p-5">
@@ -268,22 +350,39 @@ export function CodeSection({
                 </span>
                 <div>
                   <div className="text-xs font-bold text-primary-soft-fg">
-                    {wf.status === "queued" ? "در نوبت شروع فوری" : `مرحلهٔ فعال: ${activeRoleName}`}
+                    {wf.status === "queued"
+                      ? pickLang(lang, "در نوبت شروع فوری", "في طابور البدء الفوري", "Queued for immediate start")
+                      : pickLang(lang, `مرحلهٔ فعال: ${activeRoleName}`, `المرحلة النشطة: ${activeRoleName}`, `Active stage: ${activeRoleName}`)}
                   </div>
                   <h3 className="mt-0.5 text-base font-extrabold text-fg">
-                    {spec?.appName ?? project.name} در حال ساخت است
+                    {pickLang(
+                      lang,
+                      `${spec?.appName ?? project.name} در حال ساخت است`,
+                      `جارٍ بناء ${spec?.appName ?? project.name}`,
+                      `Building ${spec?.appName ?? project.name}`,
+                    )}
                   </h3>
                 </div>
               </div>
               <span className="badge badge-info">
                 {completedCount > 0
-                  ? `${completedCount.toLocaleString("fa-IR")} مرحله ذخیره‌شده`
-                  : "پردازش در پس‌زمینه"}
+                  ? pickLang(
+                      lang,
+                      `${formatLocalizedNumber(completedCount, lang)} مرحله ذخیره‌شده`,
+                      `${formatLocalizedNumber(completedCount, lang)} مراحل محفوظة`,
+                      `${formatLocalizedNumber(completedCount, lang)} checkpoints saved`,
+                    )
+                  : pickLang(lang, "پردازش در پس‌زمینه", "المعالجة في الخلفية", "Running in background")}
               </span>
             </div>
 
             <p className="mt-3 text-xs leading-6 text-fg-2">
-              موتور هوشمند پس از نوشتن کد، به‌صورت خودکار ساختار TypeScript، ایمپورت‌ها و کتابخانه‌ها را بررسی و در صورت نیاز اصلاح می‌کند تا خروجی بدون خطا تحویل شما شود. می‌توانید با خیال راحت صفحه را ببندید و بعداً برگردید.
+              {pickLang(
+                lang,
+                "موتور هوشمند پس از نوشتن کد، به‌صورت خودکار ساختار TypeScript، ایمپورت‌ها و کتابخانه‌ها را بررسی و در صورت نیاز اصلاح می‌کند تا خروجی بدون خطا تحویل شما شود. می‌توانید با خیال راحت صفحه را ببندید و بعداً برگردید.",
+                "بعد كتابة الكود، يفحص المحرّك الذكي تلقائياً بنية TypeScript والاستيرادات والمكتبات ويُصلح أي مشكلة لتسليمك نتيجة خالية من الأخطاء. يمكنك إغلاق الصفحة والعودة لاحقاً بأمان.",
+                "After writing the code, the engine automatically validates TypeScript types, imports, and packages and auto-fixes any issues before delivery. You can safely close this page and come back later.",
+              )}
             </p>
           </div>
 
@@ -308,13 +407,18 @@ export function CodeSection({
     return (
       <Section
         icon="sparkles"
-        title="ساخت هوشمند کد پروژه"
-        description="بر اساس نقشهٔ تأییدشدهٔ مرحله قبل، کد کامل و بررسی‌شدهٔ محصول شما به‌صورت خودکار ساخته می‌شود."
+        title={pickLang(lang, "ساخت هوشمند کد پروژه", "التوليد الذكي لكود المشروع", "AI Code Studio")}
+        description={pickLang(
+          lang,
+          "بر اساس نقشهٔ تأییدشدهٔ مرحله قبل، کد کامل و بررسی‌شدهٔ محصول شما به‌صورت خودکار ساخته می‌شود.",
+          "انطلاقاً من الخطة المعتمدة في المرحلة السابقة، يُولَّد كود منتجك الكامل والمفحوص تلقائياً.",
+          "Your complete, compiler-verified codebase is generated automatically from your approved blueprint.",
+        )}
         actions={
           onEditRequirements ? (
             <button type="button" className="btn-secondary btn-sm" onClick={onEditRequirements}>
               <Icon name="pencil" size={14} />
-              بازبینی نقشه مرحله قبل
+              {pickLang(lang, "بازبینی نقشه مرحله قبل", "مراجعة خطة المرحلة السابقة", "Review blueprint")}
             </button>
           ) : undefined
         }
@@ -335,17 +439,19 @@ export function CodeSection({
                   <div className="min-w-0">
                     <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-success-fg">
                       <Icon name="check-circle" size={13} />
-                      نقشهٔ مرحله قبل تأیید و آمادهٔ ساخت است
+                      {pickLang(lang, "نقشهٔ مرحله قبل تأیید و آمادهٔ ساخت است", "خطة المرحلة السابقة معتمدة وجاهزة للبناء", "Blueprint approved and ready to build")}
                     </div>
                     <h3 className="mt-0.5 text-base font-extrabold text-fg">{spec.appName}</h3>
                     <p className="mt-1 text-xs leading-6 text-fg-2">{spec.summary}</p>
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  <span className="badge">{TEMPLATE_LABELS[project.template] ?? project.template}</span>
+                  <span className="badge">{templateLabel(project.template, lang)}</span>
                   <span className={`badge ${needsBackend ? "badge-info" : "badge-success"}`}>
                     <Icon name={needsBackend ? "cloud" : "zap"} size={12} />
-                    {needsBackend ? "با سرور و دیتابیس ابری" : "سریع و مستقل (بدون نیاز به سرور)"}
+                    {needsBackend
+                      ? pickLang(lang, "با سرور و دیتابیس ابری", "مع خادم وقاعدة بيانات سحابية", "With cloud backend & DB")
+                      : pickLang(lang, "سریع و مستقل (بدون نیاز به سرور)", "سريع ومستقل (دون حاجة لخادم)", "Fast & standalone (no server needed)")}
                   </span>
                 </div>
               </div>
@@ -353,7 +459,12 @@ export function CodeSection({
               <div className="mt-4 grid gap-3 border-t border-line pt-3.5 sm:grid-cols-2">
                 <div>
                   <div className="mb-1.5 text-[11px] font-bold text-muted">
-                    صفحاتی که ساخته می‌شوند ({spec.screens.length.toLocaleString("fa-IR")}):
+                    {pickLang(
+                      lang,
+                      `صفحاتی که ساخته می‌شوند (${formatLocalizedNumber(spec.screens.length, lang)}):`,
+                      `الصفحات التي ستُبنى (${formatLocalizedNumber(spec.screens.length, lang)}):`,
+                      `Screens to be built (${formatLocalizedNumber(spec.screens.length, lang)}):`,
+                    )}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {spec.screens.map((screen) => (
@@ -368,7 +479,12 @@ export function CodeSection({
                 </div>
                 <div>
                   <div className="mb-1.5 text-[11px] font-bold text-muted">
-                    امکانات کلیدی ({spec.features.length.toLocaleString("fa-IR")}):
+                    {pickLang(
+                      lang,
+                      `امکانات کلیدی (${formatLocalizedNumber(spec.features.length, lang)}):`,
+                      `المزايا الأساسية (${formatLocalizedNumber(spec.features.length, lang)}):`,
+                      `Key features (${formatLocalizedNumber(spec.features.length, lang)}):`,
+                    )}
                   </div>
                   <ul className="space-y-1 text-xs text-fg-2">
                     {spec.features.slice(0, 4).map((feature) => (
@@ -379,7 +495,12 @@ export function CodeSection({
                     ))}
                     {spec.features.length > 4 && (
                       <li className="text-[11px] text-muted">
-                        و {(spec.features.length - 4).toLocaleString("fa-IR")} قابلیت دیگر…
+                        {pickLang(
+                          lang,
+                          `و ${formatLocalizedNumber(spec.features.length - 4, lang)} قابلیت دیگر…`,
+                          `و ${formatLocalizedNumber(spec.features.length - 4, lang)} مزايا أخرى…`,
+                          `and ${formatLocalizedNumber(spec.features.length - 4, lang)} more features…`,
+                        )}
                       </li>
                     )}
                   </ul>
@@ -412,20 +533,24 @@ export function CodeSection({
               onClick={onGenerate}
             >
               <Icon name="sparkles" size={18} />
-              ساخت خودکار کد {isWebsite ? "وب‌سایت" : "اپلیکیشن"}
+              {isWebsite
+                ? pickLang(lang, "ساخت خودکار کد وب‌سایت", "توليد كود الموقع تلقائياً", "Generate website code")
+                : pickLang(lang, "ساخت خودکار کد اپلیکیشن", "توليد كود التطبيق تلقائياً", "Generate app code")}
             </button>
             <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted">
               <span className="inline-flex items-center gap-1">
                 <Icon name="zap" size={13} className="text-primary" />
-                زمان تقریبی: {needsBackend ? "۱ تا ۲ دقیقه" : "۳۰ تا ۶۰ ثانیه"}
+                {needsBackend
+                  ? pickLang(lang, "زمان تقریبی: ۱ تا ۲ دقیقه", "الوقت التقريبي: ١ إلى ٢ دقيقة", "Est. time: 1–2 minutes")
+                  : pickLang(lang, "زمان تقریبی: ۳۰ تا ۶۰ ثانیه", "الوقت التقريبي: ٣٠ إلى ٦٠ ثانية", "Est. time: 30–60 seconds")}
               </span>
               <span className="inline-flex items-center gap-1">
                 <Icon name="shield" size={13} className="text-success" />
-                بررسی خودکار TypeScript و ایمپورت‌ها
+                {pickLang(lang, "بررسی خودکار TypeScript و ایمپورت‌ها", "فحص تلقائي لـ TypeScript والاستيرادات", "Auto TypeScript & import verification")}
               </span>
               <span className="inline-flex items-center gap-1">
                 <Icon name="check-circle" size={13} className="text-primary" />
-                ذخیره خودکار پیشرفت (Checkpoint)
+                {pickLang(lang, "ذخیره خودکار پیشرفت (Checkpoint)", "حفظ تلقائي للتقدّم (Checkpoint)", "Auto-saved progress (Checkpoints)")}
               </span>
             </div>
 
@@ -434,23 +559,32 @@ export function CodeSection({
               onClick={() => setShowTokenDetails((v) => !v)}
               className="mt-1 text-[11px] font-medium text-muted underline-offset-4 hover:text-fg hover:underline"
             >
-              {showTokenDetails ? "بستن جزئیات برآورد توکن" : "مشاهده برآورد تقریبی توکن (اختیاری)"}
+              {showTokenDetails
+                ? pickLang(lang, "بستن جزئیات برآورد توکن", "إغلاق تفاصيل تقدير الرموز", "Hide token estimate details")
+                : pickLang(lang, "مشاهده برآورد تقریبی توکن (اختیاری)", "عرض التقدير التقريبي للرموز (اختياري)", "View estimated token range (optional)")}
             </button>
 
             {showTokenDetails && (
               <div className="mt-1 w-full max-w-lg rounded-xl border border-line bg-surface p-3 text-start text-xs text-muted">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span>
-                    برآورد تقریبی مجموع توکن:{" "}
+                    {pickLang(lang, "برآورد تقریبی مجموع توکن:", "التقدير التقريبي لإجمالي الرموز:", "Estimated total tokens:")}{" "}
                     <strong className="text-fg">
-                      {(tokenRange.input[0] + tokenRange.output[0]).toLocaleString("fa-IR")} تا{" "}
-                      {(tokenRange.input[1] + tokenRange.output[1]).toLocaleString("fa-IR")} توکن
+                      {formatLocalizedNumber(tokenRange.input[0] + tokenRange.output[0], lang)}{" "}
+                      {pickLang(lang, "تا", "إلى", "to")}{" "}
+                      {formatLocalizedNumber(tokenRange.input[1] + tokenRange.output[1], lang)}{" "}
+                      {pickLang(lang, "توکن", "رمز", "tokens")}
                     </strong>
                   </span>
                   {providerLabel && <span className="badge">{providerLabel}</span>}
                 </div>
                 <p className="mt-1 text-[11px] leading-5">
-                  موتور جدید با حذف مراحل تکراری، مصرف توکن را نسبت به تیم کلاسیک به‌طور چشمگیری کاهش داده است.
+                  {pickLang(
+                    lang,
+                    "موتور جدید با حذف مراحل تکراری، مصرف توکن را نسبت به تیم کلاسیک به‌طور چشمگیری کاهش داده است.",
+                    "يقلّل المحرّك الجديد استهلاك الرموز بشكل ملحوظ عبر إزالة الخطوات المكررة.",
+                    "The streamlined engine eliminates redundant passes to significantly reduce token usage.",
+                  )}
                 </p>
               </div>
             )}
@@ -466,6 +600,7 @@ export function CodeSection({
   const screenshots = project.workflow?.screenshots ?? [];
   const projectBase = base ?? `/api/projects/${project.id}`;
   const aiFileCount = files.filter((f) => isEditableSourcePath(f.path)).length;
+  const chipSep = lang === "en" ? "; " : "؛ ";
 
   function downloadProjectBundle() {
     const payload = {
@@ -496,17 +631,30 @@ export function CodeSection({
   return (
     <Section
       icon="code"
-      title={viewMode === "product" ? "محصول ساخته‌شده و تأییدشده" : "مرورگر فایل‌های کد پروژه"}
+      title={
+        viewMode === "product"
+          ? pickLang(lang, "محصول ساخته‌شده و تأییدشده", "المنتج المبني والمعتمد", "Built & verified product")
+          : pickLang(lang, "مرورگر فایل‌های کد پروژه", "متصفّح ملفات كود المشروع", "Project source code explorer")
+      }
       description={
         <>
-          {files.length.toLocaleString("fa-IR")} فایل آماده ({aiFileCount.toLocaleString("fa-IR")} فایل کد اختصاصی)
+          {pickLang(
+            lang,
+            `${formatLocalizedNumber(files.length, lang)} فایل آماده (${formatLocalizedNumber(aiFileCount, lang)} فایل کد اختصاصی)`,
+            `${formatLocalizedNumber(files.length, lang)} ملفاً جاهزاً (${formatLocalizedNumber(aiFileCount, lang)} ملف كود مخصّص)`,
+            `${formatLocalizedNumber(files.length, lang)} files ready (${formatLocalizedNumber(aiFileCount, lang)} custom source files)`,
+          )}
           {generation?.model && (
             <>
               {" · "}
               {generation.model.startsWith("starter-kit:") ? (
-                <span className="font-semibold text-primary">تمپلیت آماده (ریمیکس)</span>
+                <span className="font-semibold text-primary">
+                  {pickLang(lang, "تمپلیت آماده (ریمیکس)", "قالب جاهز (ريمكس)", "Starter kit (Remix)")}
+                </span>
               ) : generation.model.startsWith("modules:") ? (
-                <span className="font-semibold text-primary">ماژول‌های کسب‌وکار</span>
+                <span className="font-semibold text-primary">
+                  {pickLang(lang, "ماژول‌های کسب‌وکار", "وحدات الأعمال", "Business modules")}
+                </span>
               ) : (
                 <span className="ltr">{generation.model}</span>
               )}
@@ -516,14 +664,18 @@ export function CodeSection({
       }
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          <div className="segmented" role="group" aria-label="حالت نمایش بخش کد">
+          <div
+            className="segmented"
+            role="group"
+            aria-label={pickLang(lang, "حالت نمایش بخش کد", "وضع عرض قسم الكود", "Code section view mode")}
+          >
             <button
               type="button"
               aria-pressed={viewMode === "product"}
               onClick={() => setViewMode("product")}
             >
               <Icon name="eye" size={14} />
-              نمای ساده محصول
+              {pickLang(lang, "نمای ساده محصول", "عرض المنتج", "Product view")}
             </button>
             <button
               type="button"
@@ -531,16 +683,21 @@ export function CodeSection({
               onClick={() => setViewMode("source")}
             >
               <Icon name="code" size={14} />
-              مشاهده کدها ({files.length.toLocaleString("fa-IR")})
+              {pickLang(
+                lang,
+                `مشاهده کدها (${formatLocalizedNumber(files.length, lang)})`,
+                `عرض الأكواد (${formatLocalizedNumber(files.length, lang)})`,
+                `Source files (${formatLocalizedNumber(files.length, lang)})`,
+              )}
             </button>
           </div>
           <button type="button" className="btn-secondary btn-sm" onClick={downloadProjectBundle}>
             <Icon name="download" size={14} />
-            دانلود سورس
+            {pickLang(lang, "دانلود سورس", "تنزيل الكود", "Download source")}
           </button>
           <button type="button" className="btn-secondary btn-sm" disabled={disabled} onClick={onGenerate}>
             <Icon name="refresh" size={14} />
-            ساخت مجدد از اول
+            {pickLang(lang, "ساخت مجدد از اول", "إعادة البناء من البداية", "Regenerate")}
           </button>
         </div>
       }
@@ -553,25 +710,47 @@ export function CodeSection({
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold text-success-fg">
                   <Icon name="check-circle" size={15} />
-                  ساخت کد و اعتبارسنجی فنی با موفقیت انجام شد
+                  {pickLang(
+                    lang,
+                    "ساخت کد و اعتبارسنجی فنی با موفقیت انجام شد",
+                    "تم توليد الكود والتحقّق التقني بنجاح",
+                    "Code generation & compiler verification succeeded",
+                  )}
                 </span>
                 {totalChecks > 0 && (
                   <span className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-bold text-success-fg ring-1 ring-success-line">
-                    {passedChecks.length.toLocaleString("fa-IR")} از {totalChecks.toLocaleString("fa-IR")} آزمون کامپایلر موفق
+                    {pickLang(
+                      lang,
+                      `${formatLocalizedNumber(passedChecks.length, lang)} از ${formatLocalizedNumber(totalChecks, lang)} آزمون کامپایلر موفق`,
+                      `نجح ${formatLocalizedNumber(passedChecks.length, lang)} من ${formatLocalizedNumber(totalChecks, lang)} فحوصات للمُصرّف`,
+                      `${formatLocalizedNumber(passedChecks.length, lang)} / ${formatLocalizedNumber(totalChecks, lang)} compiler checks passed`,
+                    )}
                   </span>
                 )}
               </div>
               <h3 className="mt-1.5 text-base font-extrabold text-fg">
-                {spec?.appName ?? project.name} آمادهٔ مرحلهٔ دریافت خروجی و انتشار است
+                {pickLang(
+                  lang,
+                  `${spec?.appName ?? project.name} آمادهٔ مرحلهٔ دریافت خروجی و انتشار است`,
+                  `${spec?.appName ?? project.name} جاهز الآن للبناء والنشر`,
+                  `${spec?.appName ?? project.name} is ready for build & launch`,
+                )}
               </h3>
               <p className="mt-1 text-xs leading-6 text-fg-2">
-                تمام فایل‌ها از نظر ساختار TypeScript، ایمپورت‌ها و کتابخانه‌های مجاز بررسی شده‌اند. می‌توانید همین‌جا درخواست تغییر بدهید یا مستقیم به مرحلهٔ بعد بروید.
+                {pickLang(
+                  lang,
+                  "تمام فایل‌ها از نظر ساختار TypeScript، ایمپورت‌ها و کتابخانه‌های مجاز بررسی شده‌اند. می‌توانید همین‌جا درخواست تغییر بدهید یا مستقیم به مرحلهٔ بعد بروید.",
+                  "تم فحص جميع الملفات من حيث بنية TypeScript والاستيرادات والمكتبات المعتمدة. يمكنك طلب أي تعديل هنا أو الانتقال مباشرة للمرحلة التالية.",
+                  "All files passed TypeScript, import, and package checks. Request quick edits right here or continue straight to the next step.",
+                )}
               </p>
             </div>
             {onContinue && (
               <button type="button" className="btn-primary shrink-0" onClick={onContinue}>
-                {isWebsite ? "مرحلهٔ بعد: ساخت و انتشار سایت" : "مرحلهٔ بعد: ساخت فایل نصب APK"}
-                <Icon name="arrow-left" size={16} />
+                {isWebsite
+                  ? pickLang(lang, "مرحلهٔ بعد: ساخت و انتشار سایت", "الخطوة التالية: بناء ونشر الموقع", "Next: Build & deploy site")
+                  : pickLang(lang, "مرحلهٔ بعد: ساخت فایل نصب APK", "الخطوة التالية: بناء ملف APK", "Next: Build Android APK")}
+                <Icon name={lang === "en" ? "arrow-right" : "arrow-left"} size={16} />
               </button>
             )}
           </div>
@@ -587,7 +766,7 @@ export function CodeSection({
                   <span className="grid size-5 shrink-0 place-items-center rounded-md bg-success-soft text-success-fg">
                     <Icon name="check" size={12} strokeWidth={3} />
                   </span>
-                  <span className="truncate font-semibold text-fg">{friendlyCheckLabel(check.name)}</span>
+                  <span className="truncate font-semibold text-fg">{friendlyCheckLabel(check.name, lang)}</span>
                 </div>
               ))}
             </div>
@@ -595,8 +774,15 @@ export function CodeSection({
 
           {autoFixes.length > 0 && (
             <div className="rounded-xl border border-primary-line/60 bg-primary-soft/35 px-3.5 py-2.5 text-xs text-fg-2">
-              <strong className="text-fg">بهینه‌سازی خودکار موتور ساخت:</strong>{" "}
-              {autoFixes.length.toLocaleString("fa-IR")} اصلاح پیشگیرانه (مانند تنظیم کتابخانه‌ها و مسیرهای ایمپورت) به‌صورت خودکار انجام شد تا در مرحلهٔ Build خطایی رخ ندهد.
+              <strong className="text-fg">
+                {pickLang(lang, "بهینه‌سازی خودکار موتور ساخت:", "تحسين تلقائي من محرّك البناء:", "Automatic engine optimization:")}
+              </strong>{" "}
+              {pickLang(
+                lang,
+                `${formatLocalizedNumber(autoFixes.length, lang)} اصلاح پیشگیرانه (مانند تنظیم کتابخانه‌ها و مسیرهای ایمپورت) به‌صورت خودکار انجام شد تا در مرحلهٔ Build خطایی رخ ندهد.`,
+                `تم تطبيق ${formatLocalizedNumber(autoFixes.length, lang)} إصلاحات استباقية تلقائياً (مثل ضبط المكتبات ومسارات الاستيراد) لمنع أي خطأ أثناء البناء.`,
+                `${formatLocalizedNumber(autoFixes.length, lang)} proactive fixes (such as package and import alignment) were applied automatically to prevent build errors.`,
+              )}
             </div>
           )}
 
@@ -631,7 +817,12 @@ export function CodeSection({
               onEdit
                 ? (detail) =>
                     onEdit(
-                      `خطای زمان اجرای زیر در پیش‌نمایش زنده رخ داده است. علت اصلی را پیدا و با حداقل تغییر جراحی برطرف کن تا برنامه بدون خطا اجرا شود:\n${detail}`,
+                      pickLang(
+                        lang,
+                        `خطای زمان اجرای زیر در پیش‌نمایش زنده رخ داده است. علت اصلی را پیدا و با حداقل تغییر جراحی برطرف کن تا برنامه بدون خطا اجرا شود:\n${detail}`,
+                        `حدث خطأ التشغيل التالي في المعاينة المباشرة. حدّد السبب الجذري وأصلحه بأقل تعديل دقيق ليعمل التطبيق دون أخطاء:\n${detail}`,
+                        `The following runtime error occurred in live preview. Find the root cause and fix it with minimal surgical changes so the app runs cleanly:\n${detail}`,
+                      ),
                       null,
                     )
                 : undefined
@@ -673,23 +864,27 @@ export function CodeSection({
                 <label htmlFor="code-studio-quick-edit" className="flex items-center gap-2 text-sm font-extrabold text-fg">
                   <Icon name={selectedTarget ? "pencil" : "sparkles"} size={16} className="text-primary" />
                   {selectedTarget
-                    ? "ویرایش نقطه‌ای بخش انتخاب‌شده از پیش‌نمایش"
-                    : "می‌خواهید تغییری در برنامه ایجاد کنید؟ (بدون نیاز به کدنویسی)"}
+                    ? pickLang(lang, "ویرایش نقطه‌ای بخش انتخاب‌شده از پیش‌نمایش", "تحرير دقيق للقسم المحدّد من المعاينة", "Targeted edit on selected preview element")
+                    : pickLang(lang, "می‌خواهید تغییری در برنامه ایجاد کنید؟ (بدون نیاز به کدنویسی)", "هل تريد تعديل شيء في التطبيق؟ (بدون برمجة)", "Want to tweak your app? (no coding required)")}
                 </label>
                 <span className="text-[11px] text-muted">
                   {selectedTarget
-                    ? "تغییر دقیقاً روی همین بخش اعمال می‌شود"
-                    : "فقط فایل‌های مرتبط ویرایش و دوباره اعتبارسنجی می‌شوند"}
+                    ? pickLang(lang, "تغییر دقیقاً روی همین بخش اعمال می‌شود", "يُطبَّق التعديل بدقة على هذا القسم فقط", "Changes apply strictly to this element")
+                    : pickLang(lang, "فقط فایل‌های مرتبط ویرایش و دوباره اعتبارسنجی می‌شوند", "تُعدَّل الملفات المرتبطة فقط ويُعاد فحصها", "Only relevant files are edited and re-verified")}
                 </span>
               </div>
 
               {selectedTarget && (
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary-line bg-surface px-3 py-2 text-xs">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="badge badge-brand !py-0 !text-[10px]">هدف انتخاب‌شده</span>
+                    <span className="badge badge-brand !py-0 !text-[10px]">
+                      {pickLang(lang, "هدف انتخاب‌شده", "العنصر المحدّد", "Selected target")}
+                    </span>
                     <strong className="truncate text-fg">{selectedTarget.label}</strong>
                     {selectedTarget.sectionHint && (
-                      <span className="truncate text-[11px] text-muted">در {selectedTarget.sectionHint}</span>
+                      <span className="truncate text-[11px] text-muted">
+                        {pickLang(lang, `در ${selectedTarget.sectionHint}`, `في ${selectedTarget.sectionHint}`, `in ${selectedTarget.sectionHint}`)}
+                      </span>
                     )}
                   </div>
                   <button
@@ -698,19 +893,19 @@ export function CodeSection({
                     className="btn-ghost btn-sm !min-h-6 !px-2 text-[11px]"
                   >
                     <Icon name="x" size={12} />
-                    لغو انتخاب
+                    {pickLang(lang, "لغو انتخاب", "إلغاء التحديد", "Clear selection")}
                   </button>
                 </div>
               )}
 
               <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {(selectedTarget ? TARGETED_EDIT_CHIPS : INLINE_EDIT_CHIPS).map((chip) => (
+                {(selectedTarget ? TARGETED_EDIT_CHIPS[lang] : INLINE_EDIT_CHIPS[lang]).map((chip) => (
                   <button
                     key={chip}
                     type="button"
                     disabled={disabled}
                     onClick={() =>
-                      setQuickEdit((cur) => (cur.includes(chip) ? cur : cur.trim() ? `${cur.trim()}؛ ${chip}` : chip))
+                      setQuickEdit((cur) => (cur.includes(chip) ? cur : cur.trim() ? `${cur.trim()}${chipSep}${chip}` : chip))
                     }
                     className="rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] text-fg-2 transition hover:border-primary-line hover:bg-primary-soft hover:text-primary-soft-fg"
                   >
@@ -727,8 +922,18 @@ export function CodeSection({
                   className="input flex-1 text-sm"
                   placeholder={
                     selectedTarget
-                      ? `چه تغییری روی ${selectedTarget.label} اعمال شود؟ مثلاً: رنگش را سبز کن یا متنش را کوتاه‌تر کن…`
-                      : "مثلاً: رنگ دکمه‌ها را آبی کن، یا بخش تخفیف به سبد خرید اضافه کن…"
+                      ? pickLang(
+                          lang,
+                          `چه تغییری روی ${selectedTarget.label} اعمال شود؟ مثلاً: رنگش را سبز کن یا متنش را کوتاه‌تر کن…`,
+                          `ما التعديل المطلوب على ${selectedTarget.label}؟ مثلاً: اجعل لونه أخضر أو اختصر نصّه…`,
+                          `What should change on ${selectedTarget.label}? e.g., make it green or shorten the text…`,
+                        )
+                      : pickLang(
+                          lang,
+                          "مثلاً: رنگ دکمه‌ها را آبی کن، یا بخش تخفیف به سبد خرید اضافه کن…",
+                          "مثلاً: اجعل لون الأزرار أزرق، أو أضف قسم خصومات إلى سلة التسوق…",
+                          "e.g., Make buttons blue, or add a promo code box to the checkout cart…",
+                        )
                   }
                   maxLength={3000}
                   disabled={disabled}
@@ -741,7 +946,9 @@ export function CodeSection({
                   disabled={disabled || quickEdit.trim().length < 5}
                 >
                   <Icon name="sparkles" size={15} />
-                  {selectedTarget ? "اعمال ویرایش نقطه‌ای" : "اعمال تغییر هوشمند"}
+                  {selectedTarget
+                    ? pickLang(lang, "اعمال ویرایش نقطه‌ای", "تطبيق التعديل الموضعي", "Apply targeted edit")
+                    : pickLang(lang, "اعمال تغییر هوشمند", "تطبيق التعديل الذكي", "Apply AI edit")}
                 </button>
               </div>
             </form>
@@ -790,16 +997,26 @@ export function CodeSection({
                   </span>
                   <div>
                     <div className="text-xs font-extrabold text-fg sm:text-sm">
-                      تاریخچهٔ نسخه‌ها و بازگشت ۱-کلیکی ({generations.length.toLocaleString("fa-IR")} نسخه)
+                      {pickLang(
+                        lang,
+                        `تاریخچهٔ نسخه‌ها و بازگشت ۱-کلیکی (${formatLocalizedNumber(generations.length, lang)} نسخه)`,
+                        `سجل الإصدارات والتراجع بنقرة واحدة (${formatLocalizedNumber(generations.length, lang)} إصدارات)`,
+                        `Version history & 1-click rollback (${formatLocalizedNumber(generations.length, lang)} versions)`,
+                      )}
                     </div>
                     <div className="text-[11px] text-muted">
-                      هر تغییر بدون ریسک ذخیره می‌شود؛ هر زمان بخواهید رایگان و فوری به نسخهٔ قبلی برگردید
+                      {pickLang(
+                        lang,
+                        "هر تغییر بدون ریسک ذخیره می‌شود؛ هر زمان بخواهید رایگان و فوری به نسخهٔ قبلی برگردید",
+                        "يُحفظ كل تعديل بأمان؛ يمكنك العودة مجاناً وفوراً لأي إصدار سابق متى شئت",
+                        "Every change is safely versioned — roll back to any previous snapshot instantly and free",
+                      )}
                     </div>
                   </div>
                 </div>
                 <span className="badge">
                   <Icon name="refresh" size={12} />
-                  بدون مصرف توکن
+                  {pickLang(lang, "بدون مصرف توکن", "دون استهلاك رموز", "Zero token cost")}
                 </span>
               </summary>
 
@@ -816,7 +1033,7 @@ export function CodeSection({
                     type="button"
                     className="btn-ghost btn-sm !min-h-6 !px-1.5 !text-success-fg"
                     onClick={() => setRestoredBanner(null)}
-                    aria-label="بستن اعلان"
+                    aria-label={pickLang(lang, "بستن اعلان", "إغلاق الإشعار", "Dismiss notice")}
                   >
                     <Icon name="x" size={13} />
                   </button>
@@ -839,30 +1056,46 @@ export function CodeSection({
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <strong className="text-fg">
-                            نسخهٔ {versionNumber.toLocaleString("fa-IR")}
+                            {pickLang(
+                              lang,
+                              `نسخهٔ ${formatLocalizedNumber(versionNumber, lang)}`,
+                              `الإصدار ${formatLocalizedNumber(versionNumber, lang)}`,
+                              `Version ${formatLocalizedNumber(versionNumber, lang)}`,
+                            )}
                           </strong>
                           <span className="badge !py-0 !text-[10px]">
-                            {GENERATION_KIND_LABELS[item.kind] ?? item.kind}
+                            {generationKindLabel(item.kind, lang)}
                           </span>
                           {item.isCurrent && (
                             <span className="badge badge-success !py-0 !text-[10px]">
-                              نسخهٔ فعال
+                              {pickLang(lang, "نسخهٔ فعال", "الإصدار النشط", "Active version")}
                             </span>
                           )}
                           <span className="text-[11px] text-muted">
-                            {formatVersionTime(item.createdAt)}
+                            {formatVersionTime(item.createdAt, lang)}
                           </span>
                         </div>
                         {item.notes && (
                           <p className="line-clamp-2 text-[11px] leading-5 text-fg-2">{item.notes}</p>
                         )}
                         <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted">
-                          <span>{item.fileCount.toLocaleString("fa-IR")} فایل</span>
+                          <span>
+                            {pickLang(
+                              lang,
+                              `${formatLocalizedNumber(item.fileCount, lang)} فایل`,
+                              `${formatLocalizedNumber(item.fileCount, lang)} ملفات`,
+                              `${formatLocalizedNumber(item.fileCount, lang)} files`,
+                            )}
+                          </span>
                           <span>·</span>
                           {item.model.startsWith("starter-kit:") ? (
-                            <span className="font-semibold text-primary">تمپلیت واقعی (ریمیکس)</span>
+                            <span className="font-semibold text-primary">
+                              {pickLang(lang, "تمپلیت واقعی (ریمیکس)", "قالب حقيقي (ريمكس)", "Starter kit (Remix)")}
+                            </span>
                           ) : item.model.startsWith("modules:") ? (
-                            <span className="font-semibold text-primary">ماژول‌های کسب‌وکار</span>
+                            <span className="font-semibold text-primary">
+                              {pickLang(lang, "ماژول‌های کسب‌وکار", "وحدات الأعمال", "Business modules")}
+                            </span>
                           ) : (
                             <span className="ltr font-mono">{item.model}</span>
                           )}
@@ -883,7 +1116,7 @@ export function CodeSection({
                           }}
                         >
                           <Icon name="git-branch" size={13} />
-                          تغییرات
+                          {pickLang(lang, "تغییرات", "التغييرات", "Diff")}
                         </button>
 
                         {!item.isCurrent && onRestoreGeneration && (
@@ -898,7 +1131,12 @@ export function CodeSection({
                                 const ok = await onRestoreGeneration(item.id);
                                 if (ok) {
                                   setRestoredBanner(
-                                    `نسخهٔ ${versionNumber.toLocaleString("fa-IR")} با موفقیت بازیابی و فعال شد.`,
+                                    pickLang(
+                                      lang,
+                                      `نسخهٔ ${formatLocalizedNumber(versionNumber, lang)} با موفقیت بازیابی و فعال شد.`,
+                                      `تمت استعادة وتفعيل الإصدار ${formatLocalizedNumber(versionNumber, lang)} بنجاح.`,
+                                      `Version ${formatLocalizedNumber(versionNumber, lang)} restored and activated.`,
+                                    ),
                                   );
                                 }
                               } finally {
@@ -907,7 +1145,9 @@ export function CodeSection({
                             }}
                           >
                             <Icon name="refresh" size={13} />
-                            {isRestoringThis ? "در حال بازیابی…" : "بازگشت به این نسخه"}
+                            {isRestoringThis
+                              ? pickLang(lang, "در حال بازیابی…", "جارٍ الاستعادة…", "Restoring…")
+                              : pickLang(lang, "بازگشت به این نسخه", "العودة لهذا الإصدار", "Restore version")}
                           </button>
                         )}
                       </div>
@@ -920,7 +1160,9 @@ export function CodeSection({
 
           {screenshots.length > 0 && (
             <div>
-              <h4 className="mb-2.5 text-sm font-bold text-fg">تصاویر واقعی برنامه از آزمایش خودکار</h4>
+              <h4 className="mb-2.5 text-sm font-bold text-fg">
+                {pickLang(lang, "تصاویر واقعی برنامه از آزمایش خودکار", "لقطات حقيقية للتطبيق من الفحص التلقائي", "Automated visual check screenshots")}
+              </h4>
               <div className="grid gap-3 sm:grid-cols-2">
                 {screenshots.map((s) => (
                   <a
@@ -932,17 +1174,23 @@ export function CodeSection({
                   >
                     <img
                       loading="lazy"
-                      alt={s.name === "mobile" ? "تصویر واقعی در نمای موبایل" : "تصویر واقعی در نمای دسکتاپ"}
+                      alt={
+                        s.name === "mobile"
+                          ? pickLang(lang, "تصویر واقعی در نمای موبایل", "لقطة حقيقية بعرض الجوال", "Real screenshot in mobile view")
+                          : pickLang(lang, "تصویر واقعی در نمای دسکتاپ", "لقطة حقيقية بعرض سطح المكتب", "Real screenshot in desktop view")
+                      }
                       src={`${projectBase}/workflow?task=${s.taskId}&screenshot=${encodeURIComponent(s.name)}`}
                       className="aspect-video w-full object-cover object-top"
                     />
                     <div className="flex items-center justify-between px-3 py-2 text-xs text-fg-2 group-hover:text-primary">
                       <span className="inline-flex items-center gap-1.5 font-medium">
                         <Icon name={s.name === "mobile" ? "smartphone" : "monitor"} size={14} />
-                        {s.name === "mobile" ? "نمای موبایل" : "نمای دسکتاپ"}
+                        {s.name === "mobile"
+                          ? pickLang(lang, "نمای موبایل", "عرض الجوال", "Mobile view")
+                          : pickLang(lang, "نمای دسکتاپ", "عرض سطح المكتب", "Desktop view")}
                       </span>
                       <span className="inline-flex items-center gap-1 text-[11px] text-muted">
-                        بزرگ‌نمایی
+                        {pickLang(lang, "بزرگ‌نمایی", "تكبير", "Open full size")}
                         <Icon name="external" size={12} />
                       </span>
                     </div>
@@ -957,7 +1205,12 @@ export function CodeSection({
               <div className="panel-muted p-4">
                 <h4 className="mb-2 flex items-center gap-2 text-xs font-bold text-fg">
                   <Icon name="layers" size={14} className="text-primary" />
-                  صفحات پیاده‌سازی‌شده ({spec.screens.length.toLocaleString("fa-IR")})
+                  {pickLang(
+                    lang,
+                    `صفحات پیاده‌سازی‌شده (${formatLocalizedNumber(spec.screens.length, lang)})`,
+                    `الصفحات المُنفَّذة (${formatLocalizedNumber(spec.screens.length, lang)})`,
+                    `Implemented screens (${formatLocalizedNumber(spec.screens.length, lang)})`,
+                  )}
                 </h4>
                 <ul className="space-y-1.5 text-xs text-fg-2">
                   {spec.screens.map((screen) => (
@@ -971,7 +1224,12 @@ export function CodeSection({
               <div className="panel-muted p-4">
                 <h4 className="mb-2 flex items-center gap-2 text-xs font-bold text-fg">
                   <Icon name="sparkles" size={14} className="text-primary" />
-                  امکانات اصلی ({spec.features.length.toLocaleString("fa-IR")})
+                  {pickLang(
+                    lang,
+                    `امکانات اصلی (${formatLocalizedNumber(spec.features.length, lang)})`,
+                    `المزايا الأساسية (${formatLocalizedNumber(spec.features.length, lang)})`,
+                    `Core features (${formatLocalizedNumber(spec.features.length, lang)})`,
+                  )}
                 </h4>
                 <ul className="space-y-1.5 text-xs text-fg-2">
                   {spec.features.slice(0, 6).map((feature) => (
@@ -988,7 +1246,7 @@ export function CodeSection({
       ) : (
         <div className="grid min-w-0 gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
           <nav
-            aria-label="فایل‌های پروژه"
+            aria-label={pickLang(lang, "فایل‌های پروژه", "ملفات المشروع", "Project files")}
             className="panel-muted flex max-h-64 min-w-0 flex-col overflow-hidden lg:max-h-[34rem]"
           >
             <div className="border-b border-line p-2">
@@ -1001,8 +1259,8 @@ export function CodeSection({
                 <input
                   type="search"
                   className="input !py-1.5 !ps-8 text-xs"
-                  placeholder="جست‌وجوی فایل"
-                  aria-label="جست‌وجوی فایل"
+                  placeholder={pickLang(lang, "جست‌وجوی فایل", "البحث عن ملف", "Search files")}
+                  aria-label={pickLang(lang, "جست‌وجوی فایل", "البحث عن ملف", "Search files")}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   dir="ltr"
@@ -1010,7 +1268,11 @@ export function CodeSection({
               </div>
             </div>
             <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-1.5" dir="ltr">
-              {filtered.length === 0 && <p className="p-3 text-center text-xs text-muted">فایلی پیدا نشد.</p>}
+              {filtered.length === 0 && (
+                <p className="p-3 text-center text-xs text-muted">
+                  {pickLang(lang, "فایلی پیدا نشد.", "لم يُعثر على أي ملف.", "No matching files.")}
+                </p>
+              )}
               {groupByFolder(filtered).map(([folder, items]) => (
                 <div key={folder || "/"} className="mb-1">
                   {folder && (
@@ -1056,7 +1318,10 @@ export function CodeSection({
                 {current.path}
               </span>
               <div className="flex shrink-0 items-center gap-3 text-[11px] text-code-fg/60">
-                <span>{lines.length.toLocaleString("en-US")} lines</span>
+                <span>
+                  {formatLocalizedNumber(lines.length, lang)}{" "}
+                  {pickLang(lang, "خط", "سطر", "lines")}
+                </span>
                 <button
                   type="button"
                   className="touch-target inline-flex items-center gap-1 rounded-md px-2 py-1 text-code-fg/80 transition hover:bg-white/10 hover:text-code-fg"
@@ -1068,7 +1333,7 @@ export function CodeSection({
                   }
                 >
                   <Icon name={copied ? "check" : "copy"} size={13} />
-                  {copied ? "Copied" : "Copy"}
+                  {copied ? pickLang(lang, "کپی شد", "تم النسخ", "Copied") : pickLang(lang, "کپی", "نسخ", "Copy")}
                 </button>
               </div>
             </div>

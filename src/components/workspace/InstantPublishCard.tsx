@@ -2,7 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useLanguage } from "@/components/LanguageProvider";
+import { formatLocalizedNumber, pickLang, type AppLanguage } from "@/lib/i18n";
 import {
+  RESERVED_SUBDOMAINS,
   managedHostingDomain,
   normalizeSubdomain,
   validateSubdomain,
@@ -10,6 +13,48 @@ import {
 import { SHOWCASE_CATEGORIES, type ShowcaseCategory } from "@/lib/showcase-shared";
 import type { ProjectView } from "@/lib/projects";
 import { Icon } from "../ui/Icon";
+
+function showcaseCategoryLabel(id: ShowcaseCategory, lang: AppLanguage): string {
+  switch (id) {
+    case "commerce":
+      return pickLang(lang, "فروشگاه و کافه", "متجر ومقهى", "Shop & Café");
+    case "booking":
+      return pickLang(lang, "نوبت‌دهی و خدمات", "حجز المواعيد والخدمات", "Booking & Services");
+    case "business":
+      return pickLang(lang, "شرکتی و CRM", "شركات و CRM", "Business & CRM");
+    case "mobile":
+      return pickLang(lang, "اپ اندروید (APK)", "تطبيق أندرويد (APK)", "Android App (APK)");
+    case "content":
+      return pickLang(lang, "آموزش و محتوا", "التعليم والمحتوى", "Education & Content");
+  }
+}
+
+function localizedSubdomainError(raw: string, fallback: string, lang: AppLanguage): string {
+  if (lang === "fa") return fallback;
+  const sub = normalizeSubdomain(raw);
+  if (sub.length < 3) {
+    return pickLang(
+      lang,
+      fallback,
+      "يجب أن يتكون اسم النطاق الفرعي من ٣ أحرف أو أرقام إنجليزية على الأقل.",
+      "Subdomain must be at least 3 English letters or digits.",
+    );
+  }
+  if (RESERVED_SUBDOMAINS.has(sub)) {
+    return pickLang(
+      lang,
+      fallback,
+      `الاسم «${sub}» محجوز؛ اختر اسماً آخر.`,
+      `"${sub}" is reserved; please choose another subdomain.`,
+    );
+  }
+  return pickLang(
+    lang,
+    fallback,
+    "يُسمح فقط بالأحرف الإنجليزية الصغيرة والأرقام والشرطة (-) دون أن يبدأ أو ينتهي بشرطة.",
+    "Use only lowercase letters, numbers, and hyphens (-) without leading or trailing hyphens.",
+  );
+}
 
 /**
  * 1-Click Managed Instant Subdomain Publisher (`*.idea2app.ir`, P3-1):
@@ -29,6 +74,7 @@ export function InstantPublishCard({
   onUnpublish: () => Promise<boolean>;
   onToggleShowcase?: (input: { enabled: boolean; category?: ShowcaseCategory; tagline?: string }) => Promise<boolean>;
 }) {
+  const { lang } = useLanguage();
   const publish = project.managedPublish ?? null;
   const domain = publish?.domain ?? managedHostingDomain();
   const isLive = publish?.status === "live";
@@ -57,7 +103,7 @@ export function InstantPublishCard({
   async function handlePublish() {
     if (disabled || busyAction) return;
     if (!check.ok) {
-      setLocalError(check.error);
+      setLocalError(localizedSubdomainError(subdomainInput, check.error, lang));
       return;
     }
     setLocalError(null);
@@ -112,21 +158,42 @@ export function InstantPublishCard({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h4 className="text-sm font-extrabold text-fg">
-                انتشار فوری ۱-کلیکی روی ساب‌دامین رایگان ({`*.${domain}`})
+                {pickLang(
+                  lang,
+                  `انتشار فوری ۱-کلیکی روی ساب‌دامین رایگان (*.${domain})`,
+                  `نشر فوري بنقرة واحدة على نطاق فرعي مجاني (*.${domain})`,
+                  `1-Click Instant Publish on Free Subdomain (*.${domain})`,
+                )}
               </h4>
               {isLive ? (
-                <span className="badge badge-success badge-dot !py-0 !text-[10px]">آنلاین و آمادهٔ اشتراک</span>
+                <span className="badge badge-success badge-dot !py-0 !text-[10px]">
+                  {pickLang(lang, "آنلاین و آمادهٔ اشتراک", "متصل وجاهز للمشاركة", "Live & Shareable")}
+                </span>
               ) : (
-                <span className="badge badge-brand !py-0 !text-[10px]">بدون نیاز به GitHub و سرور</span>
+                <span className="badge badge-brand !py-0 !text-[10px]">
+                  {pickLang(lang, "بدون نیاز به GitHub و سرور", "دون الحاجة إلى GitHub أو خادم", "No GitHub or Server Needed")}
+                </span>
               )}
               {isLive && publish.isOutdated && (
-                <span className="badge badge-warning !py-0 !text-[10px]">نسخهٔ جدیدتری آماده است</span>
+                <span className="badge badge-warning !py-0 !text-[10px]">
+                  {pickLang(lang, "نسخهٔ جدیدتری آماده است", "تتوفر نسخة أحدث", "Newer version ready")}
+                </span>
               )}
             </div>
             <p className="mt-1 text-xs leading-6 text-fg-2">
               {isLive
-                ? "لینک زندهٔ پروژهٔ شما فعال است و می‌توانید همین الان برای مشتریان یا تیم خود ارسال کنید."
-                : "بدون درگیری با GitHub، Vercel یا تنظیمات سرور، همین الان یک لینک زنده و قابل اشتراک دریافت کنید."}
+                ? pickLang(
+                    lang,
+                    "لینک زندهٔ پروژهٔ شما فعال است و می‌توانید همین الان برای مشتریان یا تیم خود ارسال کنید.",
+                    "الرابط المباشر لمشروعك نشط ويمكنك مشاركته الآن مع عملائك أو فريقك.",
+                    "Your live project URL is active and ready to share with customers or teammates right now.",
+                  )
+                : pickLang(
+                    lang,
+                    "بدون درگیری با GitHub، Vercel یا تنظیمات سرور، همین الان یک لینک زنده و قابل اشتراک دریافت کنید.",
+                    "احصل الآن على رابط مباشر وقابل للمشاركة دون أي تعقيد مع GitHub أو Vercel أو إعدادات الخوادم.",
+                    "Get an instant shareable live URL without configuring GitHub, Vercel, or a VPS.",
+                  )}
             </p>
           </div>
         </div>
@@ -134,10 +201,15 @@ export function InstantPublishCard({
         {isLive && (
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-muted">
             <span className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-fg-2">
-              {publish.viewsCount.toLocaleString("fa-IR")} بازدید
+              {pickLang(
+                lang,
+                `${formatLocalizedNumber(publish.viewsCount, lang)} بازدید`,
+                `${formatLocalizedNumber(publish.viewsCount, lang)} زيارة`,
+                `${formatLocalizedNumber(publish.viewsCount, lang)} views`,
+              )}
             </span>
             <span className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-fg-2">
-              {Math.max(1, Math.round(publish.bundledBytes / 1024)).toLocaleString("fa-IR")} KB
+              {formatLocalizedNumber(Math.max(1, Math.round(publish.bundledBytes / 1024)), lang)} KB
             </span>
           </div>
         )}
@@ -145,11 +217,14 @@ export function InstantPublishCard({
 
       {/* Subdomain input + Publish CTA */}
       <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center">
-        <div className="flex min-w-0 flex-1 items-center overflow-hidden rounded-xl border border-line bg-surface focus-within:border-primary focus-within:ring-2 focus-within:ring-primary-line/40" dir="ltr">
+        <div
+          className="flex min-w-0 flex-1 items-center overflow-hidden rounded-xl border border-line bg-surface focus-within:border-primary focus-within:ring-2 focus-within:ring-primary-line/40"
+          dir="ltr"
+        >
           <span className="shrink-0 bg-surface-2 px-2.5 py-2.5 font-mono text-xs text-muted">https://</span>
           <input
             type="text"
-            aria-label="نام ساب‌دامین"
+            aria-label={pickLang(lang, "نام ساب‌دامین", "اسم النطاق الفرعي", "Subdomain name")}
             disabled={disabled || busyAction !== null}
             value={subdomainInput}
             onChange={(e) => {
@@ -174,14 +249,14 @@ export function InstantPublishCard({
           >
             <Icon name={isLive ? "refresh" : "rocket"} size={15} />
             {busyAction === "publish"
-              ? "در حال انتشار فوری…"
+              ? pickLang(lang, "در حال انتشار فوری…", "جارٍ النشر الفوري…", "Publishing…")
               : isLive
                 ? subdomainChanged
-                  ? "تغییر ساب‌دامین و انتشار"
+                  ? pickLang(lang, "تغییر ساب‌دامین و انتشار", "تغيير النطاق الفرعي والنشر", "Update subdomain & publish")
                   : publish.isOutdated
-                    ? "به‌روزرسانی به آخرین نسخه"
-                    : "انتشار مجدد"
-                : "انتشار فوری ۱-کلیکی"}
+                    ? pickLang(lang, "به‌روزرسانی به آخرین نسخه", "التحديث إلى أحدث نسخة", "Update to latest version")
+                    : pickLang(lang, "انتشار مجدد", "إعادة النشر", "Republish")
+                : pickLang(lang, "انتشار فوری ۱-کلیکی", "نشر فوري بنقرة واحدة", "Publish in 1 Click")}
           </button>
 
           {isLive && (
@@ -192,7 +267,9 @@ export function InstantPublishCard({
               className="btn-secondary btn-sm shrink-0"
             >
               <Icon name="x" size={13} />
-              {busyAction === "unpublish" ? "در حال توقف…" : "توقف انتشار"}
+              {busyAction === "unpublish"
+                ? pickLang(lang, "در حال توقف…", "جارٍ الإيقاف…", "Unpublishing…")
+                : pickLang(lang, "توقف انتشار", "إيقاف النشر", "Unpublish")}
             </button>
           )}
         </div>
@@ -208,7 +285,9 @@ export function InstantPublishCard({
       {isLive && (
         <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-xs">
           <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-[11px] font-semibold text-muted">لینک زندهٔ قابل اشتراک:</span>
+            <span className="text-[11px] font-semibold text-muted">
+              {pickLang(lang, "لینک زندهٔ قابل اشتراک:", "الرابط المباشر للمشاركة:", "Shareable live link:")}
+            </span>
             <div className="flex flex-wrap items-center gap-2">
               <a
                 href={publish.previewPath}
@@ -229,7 +308,9 @@ export function InstantPublishCard({
               className="btn-secondary btn-sm !min-h-8 text-xs"
             >
               <Icon name={copied ? "check" : "copy"} size={13} />
-              {copied ? "کپی شد" : "کپی لینک"}
+              {copied
+                ? pickLang(lang, "کپی شد", "تم النسخ", "Copied")
+                : pickLang(lang, "کپی لینک", "نسخ الرابط", "Copy link")}
             </button>
             <a
               href={publish.previewPath}
@@ -238,7 +319,7 @@ export function InstantPublishCard({
               className="btn-primary btn-sm !min-h-8 text-xs"
             >
               <Icon name="external" size={13} />
-              مشاهدهٔ سایت زنده
+              {pickLang(lang, "مشاهدهٔ سایت زنده", "فتح الموقع المباشر", "Open live site")}
             </a>
           </div>
         </div>
@@ -254,22 +335,50 @@ export function InstantPublishCard({
               </span>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5 font-bold text-fg">
-                  <span>نمایش در گالری عمومی نمونه‌کارها</span>
+                  <span>
+                    {pickLang(lang, "نمایش در گالری عمومی نمونه‌کارها", "العرض في معرض النماذج العام", "Feature in Public Showcase Gallery")}
+                  </span>
                   {publish.showcaseEnabled && (
-                    <span className="badge badge-success !py-0 !text-[10px]">فعال در گالری</span>
+                    <span className="badge badge-success !py-0 !text-[10px]">
+                      {pickLang(lang, "فعال در گالری", "منشور في المعرض", "Listed in Showcase")}
+                    </span>
                   )}
                   {(publish.remixCount ?? 0) > 0 && (
                     <span className="badge badge-brand !py-0 !text-[10px]">
-                      {(publish.remixCount ?? 0).toLocaleString("fa-IR")} ریمیکس
+                      {pickLang(
+                        lang,
+                        `${formatLocalizedNumber(publish.remixCount ?? 0, lang)} ریمیکس`,
+                        `${formatLocalizedNumber(publish.remixCount ?? 0, lang)} ريمكس`,
+                        `${formatLocalizedNumber(publish.remixCount ?? 0, lang)} remixes`,
+                      )}
                     </span>
                   )}
                 </div>
                 <p className="text-[11px] text-muted">
-                  اجازه دهید سایر کاربران این پروژه را در{" "}
-                  <Link href="/showcase" className="text-primary hover:underline">
-                    گالری عمومی
-                  </Link>{" "}
-                  ببینند و نسخهٔ مشابه آن را ریمیکس کنند.
+                  {pickLang(
+                    lang,
+                    <>
+                      اجازه دهید سایر کاربران این پروژه را در{" "}
+                      <Link href="/showcase" className="text-primary hover:underline">
+                        گالری عمومی
+                      </Link>{" "}
+                      ببینند و نسخهٔ مشابه آن را ریمیکس کنند.
+                    </>,
+                    <>
+                      اسمح للمستخدمين الآخرين بمشاهدة هذا المشروع في{" "}
+                      <Link href="/showcase" className="text-primary hover:underline">
+                        المعرض العام
+                      </Link>{" "}
+                      وعمل ريمكس مشابه له.
+                    </>,
+                    <>
+                      Let others discover this project in the{" "}
+                      <Link href="/showcase" className="text-primary hover:underline">
+                        Public Showcase
+                      </Link>{" "}
+                      and remix their own version.
+                    </>,
+                  )}
                 </p>
               </div>
             </div>
@@ -277,7 +386,7 @@ export function InstantPublishCard({
             <div className="flex flex-wrap items-center gap-2">
               {publish.showcaseEnabled && (
                 <select
-                  aria-label="دسته‌بندی گالری"
+                  aria-label={pickLang(lang, "دسته‌بندی گالری", "فئة المعرض", "Showcase category")}
                   disabled={disabled || busyAction !== null}
                   value={publish.showcaseCategory ?? "business"}
                   onChange={async (e) => {
@@ -295,7 +404,7 @@ export function InstantPublishCard({
                 >
                   {SHOWCASE_CATEGORIES.filter((c) => c.id !== "all").map((cat) => (
                     <option key={cat.id} value={cat.id}>
-                      {cat.label}
+                      {showcaseCategoryLabel(cat.id as ShowcaseCategory, lang)}
                     </option>
                   ))}
                 </select>
@@ -321,10 +430,10 @@ export function InstantPublishCard({
                 }`}
               >
                 {busyAction === "showcase"
-                  ? "در حال ذخیره…"
+                  ? pickLang(lang, "در حال ذخیره…", "جارٍ الحفظ…", "Saving…")
                   : publish.showcaseEnabled
-                    ? "حذف از گالری عمومی"
-                    : "افزودن به گالری عمومی"}
+                    ? pickLang(lang, "حذف از گالری عمومی", "إزالة من المعرض العام", "Remove from Showcase")
+                    : pickLang(lang, "افزودن به گالری عمومی", "إضافة إلى المعرض العام", "Add to Showcase")}
               </button>
             </div>
           </div>
@@ -351,8 +460,13 @@ export function InstantPublishCard({
                 maxLength={180}
                 value={taglineInput}
                 onChange={(e) => setTaglineInput(e.target.value)}
-                placeholder="توضیح کوتاه برای کارت گالری (اختیاری)…"
-                aria-label="توضیح کوتاه برای کارت گالری"
+                placeholder={pickLang(
+                  lang,
+                  "توضیح کوتاه برای کارت گالری (اختیاری)…",
+                  "وصف مختصر لبطاقة المعرض (اختياري)…",
+                  "Short tagline for the showcase card (optional)…",
+                )}
+                aria-label={pickLang(lang, "توضیح کوتاه برای کارت گالری", "وصف مختصر لبطاقة المعرض", "Showcase card tagline")}
                 disabled={disabled || busyAction !== null}
                 className="input !min-h-8 flex-1 !py-1 text-xs"
               />
@@ -361,7 +475,7 @@ export function InstantPublishCard({
                 disabled={disabled || busyAction !== null}
                 className="btn-secondary btn-sm !min-h-8 shrink-0 text-xs"
               >
-                ذخیره توضیح
+                {pickLang(lang, "ذخیره توضیح", "حفظ الوصف", "Save tagline")}
               </button>
             </form>
           )}

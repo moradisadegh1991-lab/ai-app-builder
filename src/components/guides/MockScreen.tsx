@@ -2,6 +2,8 @@
 // terminal) with the element to use highlighted and numbered, so each guide
 // step shows *where* to click without relying on third-party screenshots.
 
+import { formatLocalizedNumber, type AppLanguage } from "@/lib/i18n";
+
 export type MockElement =
   | { t: "heading"; label: string }
   | { t: "text"; label: string; muted?: boolean }
@@ -20,19 +22,19 @@ export type Mock =
   | { kind: "phone"; title: string; body: MockElement[] }
   | { kind: "terminal"; title?: string; lines: { text: string; style?: "cmd" | "out" | "ok" | "warn" | "hl" }[] };
 
-function Badge({ n }: { n: number }) {
+function Badge({ n, lang = "fa" }: { n: number; lang?: AppLanguage }) {
   return (
     <span className="absolute -top-2.5 -left-2.5 z-10 flex size-6 items-center justify-center rounded-full bg-rose-500 text-xs font-bold text-white shadow ring-2 ring-white">
-      {n.toLocaleString("fa-IR")}
+      {formatLocalizedNumber(n, lang)}
     </span>
   );
 }
 
-function Highlight({ n, children, className = "" }: { n?: number; children: React.ReactNode; className?: string }) {
+function Highlight({ n, lang = "fa", children, className = "" }: { n?: number; lang?: AppLanguage; children: React.ReactNode; className?: string }) {
   if (!n) return <div className={className}>{children}</div>;
   return (
     <div className={`relative ${className}`}>
-      <Badge n={n} />
+      <Badge n={n} lang={lang} />
       {/* Only the ring pulses, so the highlighted element stays fully readable. */}
       <span aria-hidden className="pointer-events-none absolute -inset-1 rounded-lg ring-2 ring-rose-500 motion-safe:animate-pulse" />
       {children}
@@ -40,7 +42,7 @@ function Highlight({ n, children, className = "" }: { n?: number; children: Reac
   );
 }
 
-function Element({ el }: { el: MockElement }) {
+function Element({ el, lang = "fa" }: { el: MockElement; lang?: AppLanguage }) {
   switch (el.t) {
     case "heading":
       return <div className="text-sm font-bold">{el.label}</div>;
@@ -53,14 +55,14 @@ function Element({ el }: { el: MockElement }) {
         danger: "bg-rose-600 text-white",
       }[el.variant ?? "primary"];
       return (
-        <Highlight n={el.hl} className="inline-block">
+        <Highlight n={el.hl} lang={lang} className="inline-block">
           <div className={`rounded-md px-3 py-1.5 text-xs font-medium ${styles}`}>{el.label}</div>
         </Highlight>
       );
     }
     case "input":
       return (
-        <Highlight n={el.hl}>
+        <Highlight n={el.hl} lang={lang}>
           <div className="text-[11px] text-slate-500">{el.label}</div>
           <div
             dir={el.mono ? "ltr" : undefined}
@@ -72,7 +74,7 @@ function Element({ el }: { el: MockElement }) {
       );
     case "select":
       return (
-        <Highlight n={el.hl}>
+        <Highlight n={el.hl} lang={lang}>
           <div className="text-[11px] text-slate-500">{el.label}</div>
           <div className="mt-0.5 flex items-center justify-between rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-slate-600 dark:bg-slate-800">
             <span dir="auto">{el.value}</span>
@@ -82,7 +84,7 @@ function Element({ el }: { el: MockElement }) {
       );
     case "toggle":
       return (
-        <Highlight n={el.hl}>
+        <Highlight n={el.hl} lang={lang}>
           <div className="flex items-center justify-between gap-2 rounded-md px-1 py-1 text-xs">
             <span>{el.label}</span>
             <span className={`flex h-4 w-7 items-center rounded-full px-0.5 ${el.on ? "justify-end bg-emerald-500" : "bg-slate-300"}`}>
@@ -93,7 +95,7 @@ function Element({ el }: { el: MockElement }) {
       );
     case "check":
       return (
-        <Highlight n={el.hl} className="inline-block">
+        <Highlight n={el.hl} lang={lang} className="inline-block">
           <div className="flex items-center gap-2 px-1 py-0.5 text-xs">
             <span
               className={`flex size-3.5 items-center justify-center rounded-sm border ${el.on ? "border-sky-600 bg-sky-600 text-[9px] text-white" : "border-slate-400"}`}
@@ -106,7 +108,7 @@ function Element({ el }: { el: MockElement }) {
       );
     case "code":
       return (
-        <Highlight n={el.hl}>
+        <Highlight n={el.hl} lang={lang}>
           {el.label && <div className="text-[11px] text-slate-500">{el.label}</div>}
           <pre
             dir="ltr"
@@ -118,7 +120,7 @@ function Element({ el }: { el: MockElement }) {
       );
     case "tabs":
       return (
-        <Highlight n={el.hl}>
+        <Highlight n={el.hl} lang={lang}>
           <div className="flex gap-1 border-b border-slate-200 text-[11px] dark:border-slate-700">
             {el.items.map((item, i) => (
               <span
@@ -133,7 +135,7 @@ function Element({ el }: { el: MockElement }) {
       );
     case "card":
       return (
-        <Highlight n={el.hl}>
+        <Highlight n={el.hl} lang={lang}>
           <div className="rounded-md border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-800">
             <div className="flex items-center justify-between gap-2 text-xs font-medium">
               <span dir="auto">{el.title}</span>
@@ -156,7 +158,7 @@ function Element({ el }: { el: MockElement }) {
         <div className="flex flex-wrap items-end gap-2">
           {el.items.map((item, i) => (
             <div key={i} className="min-w-0 flex-1">
-              <Element el={item} />
+              <Element el={item} lang={lang} />
             </div>
           ))}
         </div>
@@ -172,7 +174,7 @@ const TERMINAL_COLORS = {
   hl: "rounded bg-rose-600/40 px-1 text-white",
 };
 
-export function MockScreen({ mock }: { mock: Mock }) {
+export function MockScreen({ mock, lang = "fa" }: { mock: Mock; lang?: AppLanguage }) {
   if (mock.kind === "terminal") {
     return (
       <div className="overflow-hidden rounded-xl border border-slate-700 bg-slate-950 shadow-lg" dir="ltr">
@@ -204,7 +206,7 @@ export function MockScreen({ mock }: { mock: Mock }) {
           <div className="border-b border-slate-200 px-3 pb-2 text-xs font-bold dark:border-slate-700">{mock.title}</div>
           <div className="space-y-2.5 p-3">
             {mock.body.map((el, i) => (
-              <Element key={i} el={el} />
+              <Element key={i} el={el} lang={lang} />
             ))}
           </div>
         </div>

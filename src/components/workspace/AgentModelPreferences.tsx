@@ -2,7 +2,15 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { AGENT_LABELS, AGENT_ROLES, type AgentRole } from "@/lib/agents/contracts";
+import { useLanguage } from "@/components/LanguageProvider";
+import type { AgentRole } from "@/lib/agents/contracts";
+import {
+  agentRoleLabel,
+  formatLocalizedNumber,
+  formatLocalizedToman,
+  pickLang,
+  type AppLanguage,
+} from "@/lib/i18n";
 import { estimateStageAndProject, type AgentPairChoice } from "@/lib/platform/shared";
 import { Icon } from "@/components/ui/Icon";
 
@@ -13,14 +21,19 @@ interface UserModelsResponse {
   pairs: Record<AgentRole, AgentPairChoice>;
 }
 
-function formatRangeSec(minSec: number, maxSec: number) {
+function formatRangeSec(minSec: number, maxSec: number, lang: AppLanguage) {
   if (maxSec >= 120) {
-    return `${Math.round(minSec / 60).toLocaleString("fa-IR")} تا ${Math.ceil(maxSec / 60).toLocaleString("fa-IR")} دقیقه`;
+    const minM = formatLocalizedNumber(Math.round(minSec / 60), lang);
+    const maxM = formatLocalizedNumber(Math.ceil(maxSec / 60), lang);
+    return pickLang(lang, `${minM} تا ${maxM} دقیقه`, `${minM} إلى ${maxM} دقيقة`, `${minM}–${maxM} min`);
   }
-  return `${minSec.toLocaleString("fa-IR")} تا ${maxSec.toLocaleString("fa-IR")} ثانیه`;
+  const minS = formatLocalizedNumber(minSec, lang);
+  const maxS = formatLocalizedNumber(maxSec, lang);
+  return pickLang(lang, `${minS} تا ${maxS} ثانیه`, `${minS} إلى ${maxS} ثانية`, `${minS}–${maxS}s`);
 }
 
 export function AgentModelPreferences({ needsBackend = true }: { needsBackend?: boolean }) {
+  const { lang } = useLanguage();
   const [data, setData] = useState<UserModelsResponse | null>(null);
   const [pairs, setPairs] = useState<Record<AgentRole, AgentPairChoice> | null>(null);
   const [saving, setSaving] = useState(false);
@@ -56,8 +69,21 @@ export function AgentModelPreferences({ needsBackend = true }: { needsBackend?: 
         body: JSON.stringify({ pairs }),
       });
       const json = (await res.json()) as { error?: string };
-      if (!res.ok) throw new Error(json.error ?? "ذخیره انتخاب مدل‌ها ناموفق بود.");
-      setNotice({ ok: true, text: "مدل اصلی و پشتیبان هر ایجنت ذخیره شد و در اجرای بعدی اعمال می‌شود." });
+      if (!res.ok) {
+        throw new Error(
+          json.error ??
+            pickLang(lang, "ذخیره انتخاب مدل‌ها ناموفق بود.", "فشل حفظ اختيار النماذج.", "Failed to save model preferences."),
+        );
+      }
+      setNotice({
+        ok: true,
+        text: pickLang(
+          lang,
+          "مدل اصلی و پشتیبان هر ایجنت ذخیره شد و در اجرای بعدی اعمال می‌شود.",
+          "تم حفظ النموذج الأساسي والاحتياطي لكل وكيل وسيُطبّق في التشغيل القادم.",
+          "Primary and fallback models saved for each agent and will apply on the next run.",
+        ),
+      });
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message });
     } finally {
@@ -74,19 +100,32 @@ export function AgentModelPreferences({ needsBackend = true }: { needsBackend?: 
           </span>
           <div>
             <div className="text-xs font-extrabold text-fg sm:text-sm">
-              مدل اصلی و پشتیبان هر ایجنت + برآورد زمان و هزینه کل پروژه
+              {pickLang(
+                lang,
+                "مدل اصلی و پشتیبان هر ایجنت + برآورد زمان و هزینه کل پروژه",
+                "النموذج الأساسي والاحتياطي لكل وكيل + تقدير الوقت والتكلفة",
+                "Per-Agent Primary & Fallback Models + Time & Cost Estimate",
+              )}
             </div>
             <div className="text-[11px] text-muted">
-              زمان تقریبی کل: <strong>{formatRangeSec(estimate.totalMinSec, estimate.totalMaxSec)}</strong> · هزینه
-              تقریبی:{" "}
+              {pickLang(lang, "زمان تقریبی کل:", "الوقت الإجمالي التقريبي:", "Est. total time:")}{" "}
+              <strong>{formatRangeSec(estimate.totalMinSec, estimate.totalMaxSec, lang)}</strong> ·{" "}
+              {pickLang(lang, "هزینه تقریبی:", "التكلفة التقديرية:", "Est. cost:")}{" "}
               <strong>
-                {estimate.totalMinToman.toLocaleString("fa-IR")} تا {estimate.totalMaxToman.toLocaleString("fa-IR")} تومان
+                {pickLang(
+                  lang,
+                  `${formatLocalizedNumber(estimate.totalMinToman, lang)} تا ${formatLocalizedToman(estimate.totalMaxToman, lang)}`,
+                  `${formatLocalizedNumber(estimate.totalMinToman, lang)} إلى ${formatLocalizedToman(estimate.totalMaxToman, lang)}`,
+                  `${formatLocalizedNumber(estimate.totalMinToman, lang)}–${formatLocalizedToman(estimate.totalMaxToman, lang)}`,
+                )}
               </strong>
             </div>
           </div>
         </div>
         <span className="badge badge-brand">
-          {data.canCustomize ? "قابل شخصی‌سازی (پلاس / حرفه‌ای)" : "پیش‌فرض هوشمند رایگان"}
+          {data.canCustomize
+            ? pickLang(lang, "قابل شخصی‌سازی (پلاس / حرفه‌ای)", "قابل للتخصيص (بلس / احترافي)", "Customizable (Plus / Pro)")
+            : pickLang(lang, "پیش‌فرض هوشمند رایگان", "الافتراضي الذكي المجاني", "Smart Free Defaults")}
         </span>
       </summary>
 
@@ -94,10 +133,21 @@ export function AgentModelPreferences({ needsBackend = true }: { needsBackend?: 
         {!data.canCustomize && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary-line bg-primary-soft/50 px-3.5 py-2.5 text-xs">
             <span>
-              انتخاب دستی مدل اصلی و پشتیبان برای هر ایجنت ویژه کاربران <strong>پلاس</strong> و <strong>حرفه‌ای</strong> است.
+              {pickLang(
+                lang,
+                <>
+                  انتخاب دستی مدل اصلی و پشتیبان برای هر ایجنت ویژه کاربران <strong>پلاس</strong> و <strong>حرفه‌ای</strong> است.
+                </>,
+                <>
+                  الاختيار اليدوي للنموذج الأساسي والاحتياطي لكل وكيل متاح لمشتركي <strong>بلس</strong> و <strong>الاحترافي</strong>.
+                </>,
+                <>
+                  Customizing primary and fallback models per agent is available on <strong>Plus</strong> and <strong>Pro</strong> plans.
+                </>,
+              )}
             </span>
             <Link href="/pricing" className="font-bold text-primary hover:underline">
-              ارتقا طرح ←
+              {pickLang(lang, "ارتقا طرح ←", "ترقية الباقة ←", "Upgrade plan →")}
             </Link>
           </div>
         )}
@@ -106,13 +156,15 @@ export function AgentModelPreferences({ needsBackend = true }: { needsBackend?: 
           {estimate.stages.map((st) => (
             <div key={st.role} className="rounded-xl border border-line bg-surface-2 p-3 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <strong className="text-fg">{AGENT_LABELS[st.role]}</strong>
-                <span className="text-[10px] text-muted">{formatRangeSec(st.minSec, st.maxSec)}</span>
+                <strong className="text-fg">{agentRoleLabel(st.role, lang)}</strong>
+                <span className="text-[10px] text-muted">{formatRangeSec(st.minSec, st.maxSec, lang)}</span>
               </div>
 
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <label className="flex flex-col gap-1">
-                  <span className="text-[10px] text-muted">مدل اصلی</span>
+                  <span className="text-[10px] text-muted">
+                    {pickLang(lang, "مدل اصلی", "النموذج الأساسي", "Primary model")}
+                  </span>
                   <select
                     dir="ltr"
                     disabled={!data.canCustomize || saving}
@@ -133,7 +185,9 @@ export function AgentModelPreferences({ needsBackend = true }: { needsBackend?: 
                 </label>
 
                 <label className="flex flex-col gap-1">
-                  <span className="text-[10px] text-muted">مدل پشتیبان</span>
+                  <span className="text-[10px] text-muted">
+                    {pickLang(lang, "مدل پشتیبان", "النموذج الاحتياطي", "Fallback model")}
+                  </span>
                   <select
                     dir="ltr"
                     disabled={!data.canCustomize || saving}
@@ -155,9 +209,9 @@ export function AgentModelPreferences({ needsBackend = true }: { needsBackend?: 
               </div>
 
               <div className="mt-2 flex items-center justify-between border-t border-line pt-2 text-[10px] text-muted">
-                <span>حداقل تا حداکثر هزینه مرحله:</span>
+                <span>{pickLang(lang, "حداقل تا حداکثر هزینه مرحله:", "تكلفة المرحلة (الأدنى – الأقصى):", "Stage cost range:")}</span>
                 <strong className="text-fg">
-                  {st.minToman.toLocaleString("fa-IR")} – {st.maxToman.toLocaleString("fa-IR")} ت
+                  {formatLocalizedNumber(st.minToman, lang)} – {formatLocalizedToman(st.maxToman, lang)}
                 </strong>
               </div>
             </div>
@@ -181,7 +235,9 @@ export function AgentModelPreferences({ needsBackend = true }: { needsBackend?: 
           <div className="flex justify-end">
             <button type="button" className="btn-primary btn-sm" disabled={saving} onClick={() => void save()}>
               <Icon name="check" size={14} />
-              {saving ? "در حال ذخیره…" : "ذخیره مدل‌های اصلی و پشتیبان"}
+              {saving
+                ? pickLang(lang, "در حال ذخیره…", "جارٍ الحفظ…", "Saving…")
+                : pickLang(lang, "ذخیره مدل‌های اصلی و پشتیبان", "حفظ النماذج الأساسية والاحتياطية", "Save model preferences")}
             </button>
           </div>
         )}

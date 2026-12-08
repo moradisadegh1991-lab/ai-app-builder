@@ -1,11 +1,130 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useLanguage } from "@/components/LanguageProvider";
 import {
   BUSINESS_MODULE_CATALOG,
   type BusinessModuleId,
+  type BusinessModuleMeta,
 } from "@/lib/business-modules/catalog";
+import { formatLocalizedNumber, pickLang, type AppLanguage } from "@/lib/i18n";
 import { Icon } from "../ui/Icon";
+
+function localizedModuleMeta(
+  mod: BusinessModuleMeta,
+  lang: AppLanguage,
+): { title: string; subtitle: string; badge: string; deliverables: string[] } {
+  if (lang === "fa") {
+    return {
+      title: mod.title,
+      subtitle: mod.subtitle,
+      badge: mod.badge,
+      deliverables: mod.deliverables,
+    };
+  }
+  switch (mod.id) {
+    case "telegram-bale-alerts":
+      return pickLang(
+        lang,
+        { title: mod.title, subtitle: mod.subtitle, badge: mod.badge, deliverables: mod.deliverables },
+        {
+          title: "إشعارات تيليغرام وبله التلقائية",
+          subtitle: "إرسال فوري لإشعارات الطلبات والحجوزات ونماذج التواصل إلى بوت المدير على Telegram أو Bale",
+          badge: "أتمتة",
+          deliverables: [
+            "قوالب رسائل جاهزة ومنسّقة للطلبات والمواعيد",
+            "دعم متزامن لـ Telegram Bot API وتطبيق Bale",
+            "وضع معاينة واختبار آمن قبل ربط رمز البوت",
+          ],
+        },
+        {
+          title: "Telegram & Bale Instant Alerts",
+          subtitle: "Send instant order, booking, and contact notifications to your admin Telegram or Bale bot",
+          badge: "Automation",
+          deliverables: [
+            "Ready-made formatted message templates for orders & bookings",
+            "Dual support for Telegram Bot API and Bale messenger",
+            "Safe preview & test mode before connecting bot tokens",
+          ],
+        },
+      );
+    case "payment-gateway":
+      return pickLang(
+        lang,
+        { title: mod.title, subtitle: mod.subtitle, badge: mod.badge, deliverables: mod.deliverables },
+        {
+          title: "هيكل بوابة الدفع الجاهز (زرين‌بال / Stripe)",
+          subtitle: "تدفق قياسي للدفع عبر زرين‌بال و Stripe مع وضع تجريبي (Sandbox) للاختبار الكامل",
+          badge: "مبيعات وإيرادات",
+          deliverables: [
+            "عميل قياسي لطلب والتحقق من دفعات Zarinpal v4",
+            "هيكل جاهز لـ Stripe Checkout للمدفوعات الدولية",
+            "وضع Sandbox لاختبار تجربة الدفع بالكامل في المعاينة الحية",
+          ],
+        },
+        {
+          title: "Payment Gateway Starter (Zarinpal / Stripe)",
+          subtitle: "Standard Zarinpal & Stripe Checkout flow with a built-in sandbox simulator for testing",
+          badge: "Monetization",
+          deliverables: [
+            "Standard Zarinpal v4 payment request & verification client",
+            "Ready-to-wire Stripe Checkout skeleton for international cards",
+            "Sandbox mode to test full checkout flow inside live preview",
+          ],
+        },
+      );
+    case "otp-admin":
+      return pickLang(
+        lang,
+        { title: mod.title, subtitle: mod.subtitle, badge: mod.badge, deliverables: mod.deliverables },
+        {
+          title: "تسجيل الدخول برمز الجوال (OTP) ولوحة الإدارة",
+          subtitle: "مصادقة برقم الجوال ورمز تحقق مؤقت مع لوحة إدارة جاهزة للطلبات والعناصر (Admin CRUD)",
+          badge: "إدارة وأمان",
+          deliverables: [
+            "التحقق من رقم الجوال ورمز التأكيد المكوّن من ٦ أرقام",
+            "لوحة إدارة جانبية جاهزة (Admin CRUD) مع البحث والتعديل والحذف",
+            "تخزين آمن لجلسة المدير وجاهزية للربط بمزوّد الرسائل",
+          ],
+        },
+        {
+          title: "Mobile OTP Login & Admin CRUD Panel",
+          subtitle: "Phone number OTP authentication with countdown timer and a ready-to-use Admin CRUD drawer",
+          badge: "Admin & Auth",
+          deliverables: [
+            "Phone number validation and 6-digit OTP verification flow",
+            "Slide-over Admin CRUD drawer with search, edit, and delete",
+            "Secure admin session handling ready for SMS provider keys",
+          ],
+        },
+      );
+    case "seo-pack":
+      return pickLang(
+        lang,
+        { title: mod.title, subtitle: mod.subtitle, badge: mod.badge, deliverables: mod.deliverables },
+        {
+          title: "حزمة السيو التلقائية (Meta و OpenGraph و Schema)",
+          subtitle: "تحسين شامل لمحركات البحث والمشاركة الاجتماعية مع robots.txt و sitemap.xml",
+          badge: "نمو وسيو",
+          deliverables: [
+            "وسوم OpenGraph و Twitter Card و Canonical كاملة في index.html",
+            "بيانات منظّمة JSON-LD (Schema.org) مخصصة لاسم ووصف علامتك",
+            "ملفات robots.txt و sitemap.xml جاهزة مع تحديث ديناميكي لعناوين الصفحات",
+          ],
+        },
+        {
+          title: "Auto SEO Pack (Meta, OpenGraph, Schema)",
+          subtitle: "Full search engine & social sharing optimization with robots.txt and sitemap.xml",
+          badge: "Growth & SEO",
+          deliverables: [
+            "Complete OpenGraph, Twitter Card & Canonical tags in index.html",
+            "Structured JSON-LD (Schema.org) tailored to your brand metadata",
+            "Ready robots.txt, sitemap.xml & dynamic per-page SEO titles",
+          ],
+        },
+      );
+  }
+}
 
 /**
  * Reusable Plug-and-Play Business Modules Selector (P2-3):
@@ -25,6 +144,7 @@ export function BusinessModulesPicker({
   onChange?: (next: BusinessModuleId[]) => void;
   onApply?: (modules: BusinessModuleId[], applyWithAi: boolean) => Promise<boolean>;
 }) {
+  const { lang } = useLanguage();
   const [draft, setDraft] = useState<BusinessModuleId[]>([...selected]);
   const [busyMode, setBusyMode] = useState<"instant" | "ai" | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -59,10 +179,25 @@ export function BusinessModulesPicker({
       if (ok) {
         setStatusMessage(
           applyWithAi
-            ? "ماژول‌ها نصب شدند و اتصال هوشمند به صفحات در صف اجرا قرار گرفت."
+            ? pickLang(
+                lang,
+                "ماژول‌ها نصب شدند و اتصال هوشمند به صفحات در صف اجرا قرار گرفت.",
+                "تم تثبيت الوحدات وجدولة ربطها الذكي بالصفحات.",
+                "Modules installed and AI UI wiring has been queued.",
+              )
             : draft.length > 0
-              ? `${draft.length.toLocaleString("fa-IR")} ماژول کسب‌وکار با موفقیت نصب و تأیید شد.`
-              : "ماژول‌های کسب‌وکار غیرفعال شدند.",
+              ? pickLang(
+                  lang,
+                  `${formatLocalizedNumber(draft.length, lang)} ماژول کسب‌وکار با موفقیت نصب و تأیید شد.`,
+                  `تم تثبيت واعتماد ${formatLocalizedNumber(draft.length, lang)} وحدة أعمال بنجاح.`,
+                  `${formatLocalizedNumber(draft.length, lang)} business module(s) installed and verified.`,
+                )
+              : pickLang(
+                  lang,
+                  "ماژول‌های کسب‌وکار غیرفعال شدند.",
+                  "تم تعطيل وحدات الأعمال.",
+                  "Business modules have been disabled.",
+                ),
         );
       }
     } finally {
@@ -80,18 +215,38 @@ export function BusinessModulesPicker({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h4 className="text-xs font-extrabold text-fg sm:text-sm">
-                ماژول‌های آمادهٔ کسب‌وکار (Plug-and-Play)
+                {pickLang(
+                  lang,
+                  "ماژول‌های آمادهٔ کسب‌وکار (Plug-and-Play)",
+                  "وحدات الأعمال الجاهزة (Plug-and-Play)",
+                  "Plug-and-Play Business Modules",
+                )}
               </h4>
               {activeList.length > 0 && (
                 <span className="badge badge-success !py-0 !text-[10px]">
-                  {activeList.length.toLocaleString("fa-IR")} ماژول فعال
+                  {pickLang(
+                    lang,
+                    `${formatLocalizedNumber(activeList.length, lang)} ماژول فعال`,
+                    `${formatLocalizedNumber(activeList.length, lang)} وحدة مفعّلة`,
+                    `${formatLocalizedNumber(activeList.length, lang)} active`,
+                  )}
                 </span>
               )}
             </div>
             <p className="mt-0.5 text-[11px] leading-5 text-muted">
               {mode === "spec"
-                ? "قابلیت‌های پول‌ساز آماده را همین‌جا انتخاب کنید تا با کد استاندارد و تأییدشده در پروژه قرار بگیرند."
-                : "با ۱ کلیک ماژول‌های آمادهٔ فروش، اطلاع‌رسانی، ورود OTP و سئو را به پروژه اضافه کنید (نصب فوری ۰ توکن یا اتصال کامل با AI)."}
+                ? pickLang(
+                    lang,
+                    "قابلیت‌های پول‌ساز آماده را همین‌جا انتخاب کنید تا با کد استاندارد و تأییدشده در پروژه قرار بگیرند.",
+                    "اختر ميزات الأعمال الجاهزة هنا لتُضاف بكود قياسي ومعتمد داخل مشروعك.",
+                    "Select ready-made revenue & growth capabilities here so they are generated with clean, verified code.",
+                  )
+                : pickLang(
+                    lang,
+                    "با ۱ کلیک ماژول‌های آمادهٔ فروش، اطلاع‌رسانی، ورود OTP و سئو را به پروژه اضافه کنید (نصب فوری ۰ توکن یا اتصال کامل با AI).",
+                    "أضف وحدات الدفع والإشعارات وتسجيل الدخول OTP والسيو بنقرة واحدة (تثبيت فوري بـ ٠ رمز أو ربط كامل عبر AI).",
+                    "Add payments, bot alerts, OTP admin, and SEO modules in 1 click (0-token instant install or full AI UI wiring).",
+                  )}
             </p>
           </div>
         </div>
@@ -100,6 +255,7 @@ export function BusinessModulesPicker({
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         {BUSINESS_MODULE_CATALOG.map((mod) => {
           const isEnabled = activeList.includes(mod.id);
+          const localized = localizedModuleMeta(mod, lang);
           return (
             <button
               key={mod.id}
@@ -123,21 +279,21 @@ export function BusinessModulesPicker({
                     >
                       <Icon name={mod.icon} size={14} />
                     </span>
-                    <span className="text-xs font-extrabold text-fg">{mod.title}</span>
+                    <span className="text-xs font-extrabold text-fg">{localized.title}</span>
                   </div>
                   <span
                     className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
                       isEnabled ? "bg-primary text-primary-fg" : "bg-surface text-muted border border-line"
                     }`}
                   >
-                    {isEnabled ? "فعال" : mod.badge}
+                    {isEnabled ? pickLang(lang, "فعال", "مفعّل", "Active") : localized.badge}
                   </span>
                 </div>
 
-                <p className="text-[11px] leading-5 text-muted">{mod.subtitle}</p>
+                <p className="text-[11px] leading-5 text-muted">{localized.subtitle}</p>
 
                 <ul className="space-y-1 text-[11px] text-fg-2">
-                  {mod.deliverables.map((item) => (
+                  {localized.deliverables.map((item) => (
                     <li key={item} className="flex items-start gap-1.5">
                       <Icon
                         name="check"
@@ -166,7 +322,7 @@ export function BusinessModulesPicker({
           <button
             type="button"
             onClick={() => setStatusMessage(null)}
-            aria-label="بستن پیام"
+            aria-label={pickLang(lang, "بستن پیام", "إغلاق الرسالة", "Dismiss message")}
             className="btn-ghost btn-sm !min-h-6 !px-1.5 !text-success-fg"
           >
             <Icon name="x" size={13} />
@@ -178,10 +334,25 @@ export function BusinessModulesPicker({
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 border-t border-line pt-3.5">
           <span className="text-[11px] text-muted">
             {hasUnsaved
-              ? "تغییرات انتخاب ماژول‌ها آمادهٔ اعمال است — نصب فوری رایگان (۰ توکن) است."
+              ? pickLang(
+                  lang,
+                  "تغییرات انتخاب ماژول‌ها آمادهٔ اعمال است — نصب فوری رایگان (۰ توکن) است.",
+                  "تغييرات الوحدات جاهزة للتطبيق — التثبيت الفوري مجاني (٠ رمز).",
+                  "Module selection changes are ready — instant install is free (0 tokens).",
+                )
               : draft.length > 0
-                ? "می‌توانید ماژول‌های فعال را با AI به دکمه‌ها و فرم‌های صفحات متصل کنید."
-                : "برای شروع، یک یا چند ماژول بالا را انتخاب کنید."}
+                ? pickLang(
+                    lang,
+                    "می‌توانید ماژول‌های فعال را با AI به دکمه‌ها و فرم‌های صفحات متصل کنید.",
+                    "يمكنك ربط الوحدات المفعّلة بأزرار ونماذج الصفحات باستخدام الذكاء الاصطناعي.",
+                    "You can wire active modules into your page buttons and forms with AI.",
+                  )
+                : pickLang(
+                    lang,
+                    "برای شروع، یک یا چند ماژول بالا را انتخاب کنید.",
+                    "للبدء، اختر وحدة أو أكثر من الأعلى.",
+                    "Select one or more modules above to get started.",
+                  )}
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -191,7 +362,9 @@ export function BusinessModulesPicker({
               className="btn-secondary btn-sm"
             >
               <Icon name="zap" size={13} />
-              {busyMode === "instant" ? "در حال نصب فوری…" : "نصب فوری ماژول‌ها (۰ توکن)"}
+              {busyMode === "instant"
+                ? pickLang(lang, "در حال نصب فوری…", "جارٍ التثبيت الفوري…", "Installing…")
+                : pickLang(lang, "نصب فوری ماژول‌ها (۰ توکن)", "تثبيت فوري للوحدات (٠ رمز)", "Instant Install (0 tokens)")}
             </button>
             <button
               type="button"
@@ -200,7 +373,9 @@ export function BusinessModulesPicker({
               className="btn-primary btn-sm"
             >
               <Icon name="sparkles" size={13} />
-              {busyMode === "ai" ? "در حال اتصال هوشمند…" : "نصب و اتصال به صفحات با AI"}
+              {busyMode === "ai"
+                ? pickLang(lang, "در حال اتصال هوشمند…", "جارٍ الربط الذكي…", "Wiring with AI…")
+                : pickLang(lang, "نصب و اتصال به صفحات با AI", "تثبيت وربط بالصفحات عبر AI", "Install & Wire UI with AI")}
             </button>
           </div>
         </div>
