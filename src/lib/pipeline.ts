@@ -40,33 +40,97 @@ export async function approveSpec(project: schema.Project, edited?: AppSpec) {
 
 // ---------------------------------------------------------------- github
 
-/** Creates the repository on first push, then commits the current snapshot. */
+const STUCK_WAITING_NUDGE_MS = 25_000;
+
+async function resolveLiveBackendUrl(projectId: string): Promise<string | null> {
+  const [[deployment], [agent]] = await Promise.all([
+    db().select().from(schema.deployments).where(eq(schema.deployments.projectId, projectId)).limit(1),
+    db().select().from(schema.vpsAgents).where(eq(schema.vpsAgents.projectId, projectId)).limit(1),
+  ]);
+  return (
+    (deployment?.status === "ready" && deployment.url && /^https?:\/\//.test(deployment.url) ? deployment.url : null) ??
+    (agent?.status === "online" && agent.url && /^https?:\/\//.test(agent.url) ? agent.url : null)
+  );
+}
+
+/** Creates the repository on first push (or recreates if deleted on GitHub), then commits the current snapshot. */
 export async function pushToGitHub(user: schema.User, project: schema.Project, message?: string) {
   const generation = await currentGeneration(project);
   if (!generation?.files?.length) throw new HttpError(400, "ابتدا کد اپلیکیشن را تولید کنید.");
   const token = await requireGitHubToken(user.id);
 
+  // Prevent accidental double-clicks from creating duplicate repos or wasting quota for the same version.
+  const latest = await latestBuild(project.id);
+  if (latest && latest.provider !== "managed" && latest.status !== "completed" && latest.generationId === generation.id) {
+    throw new HttpError(409, "یک بیلد GitHub برای همین نسخه هم‌اکنون در حال اجرا است؛ لطفاً تا پایان آن صبر کنید.");
+  }
+
   const admission = await admitBuild(user.id, project.id, project.template, "push");
 
-  let owner = project.githubOwner;
-  let repoName = project.githubRepo;
-  if (!owner || !repoName) {
+  const createAndSaveRepo = async () => {
     const repo = await github.createRepository(token, project.slug, project.spec?.summary ?? project.idea);
-    owner = repo.owner;
-    repoName = repo.name;
     project = await updateProject(project.id, {
       githubOwner: repo.owner,
       githubRepo: repo.name,
       githubRepoId: repo.id,
     });
+    return repo;
+  };
+
+  let owner = project.githubOwner;
+  let repoName = project.githubRepo;
+  let branch = "main";
+  const isFirstRepo = !owner || !repoName;
+  if (isFirstRepo) {
+    const repo = await createAndSaveRepo();
+    owner = repo.owner;
+    repoName = repo.name;
+    branch = repo.defaultBranch;
   }
 
-  const commitSha = await github.commitSnapshot(
-    token,
-    { owner, name: repoName, branch: "main" },
-    generation.files,
-    message ?? `feat: ${generation.kind === "fix" ? "AI build fix" : "AI generated app"} (${generation.provider})`,
-  );
+  // Keep Android builds wired to an already-live Vercel/VPS backend automatically.
+  if (project.kind === "app" && project.spec?.needsBackend) {
+    const backendUrl = await resolveLiveBackendUrl(project.id);
+    if (backendUrl) {
+      await github.setRepositoryVariable(token, owner!, repoName!, "API_URL", backendUrl).catch(() => undefined);
+    }
+  }
+
+  const commitMessage =
+    message ?? `feat: ${generation.kind === "fix" ? "AI build fix" : "AI generated app"} (${generation.provider})`;
+
+  let commitSha: string;
+  try {
+    commitSha = await github.commitSnapshot(
+      token,
+      { owner: owner!, name: repoName!, branch },
+      generation.files,
+      commitMessage,
+    );
+  } catch (error) {
+    // If the user previously deleted the repo on GitHub, recreate it transparently instead of failing permanently.
+    if (!isFirstRepo && error instanceof github.GitHubRepoNotFoundError) {
+      const recreated = await createAndSaveRepo();
+      owner = recreated.owner;
+      repoName = recreated.name;
+      branch = recreated.defaultBranch;
+      if (project.kind === "app" && project.spec?.needsBackend) {
+        const backendUrl = await resolveLiveBackendUrl(project.id);
+        if (backendUrl) {
+          await github.setRepositoryVariable(token, owner, repoName, "API_URL", backendUrl).catch(() => undefined);
+        }
+      }
+      commitSha = await github.commitSnapshot(
+        token,
+        { owner, name: repoName, branch },
+        generation.files,
+        commitMessage,
+      );
+    } else {
+      throw error;
+    }
+  }
+
   const [job] = await db()
     .insert(schema.buildJobs)
     .values({
@@ -107,7 +171,21 @@ export async function syncBuild(user: schema.User, project: schema.Project) {
         build.commitSha,
         build.createdAt,
       );
-  if (!run) return build;
+  if (!run) {
+    // Self-healing nudge: GitHub occasionally drops the push trigger on a brand-new repository's first commit.
+    // If the build is still waiting with no runId after 25s, dispatch the workflow once automatically.
+    const now = Date.now();
+    const waitedMs = now - build.createdAt.getTime();
+    const sinceUpdateMs = now - (build.updatedAt?.getTime() ?? build.createdAt.getTime());
+    if (build.status === "waiting" && !build.runId && waitedMs >= STUCK_WAITING_NUDGE_MS && sinceUpdateMs >= STUCK_WAITING_NUDGE_MS) {
+      await db()
+        .update(schema.buildJobs)
+        .set({ updatedAt: new Date() })
+        .where(eq(schema.buildJobs.id, build.id));
+      await github.dispatchWorkflow(token, owner, repo, workflowFile(project.template), "main").catch(() => undefined);
+    }
+    return build;
+  }
 
   const update: Partial<schema.BuildJob> = {
     runId: run.id,
@@ -144,6 +222,9 @@ export async function rebuild(user: schema.User, project: schema.Project) {
   if (latest?.provider === "managed") {
     await startManagedApkBuild(user, project, "rebuild: managed cloud APK");
     return;
+  }
+  if (latest && latest.status !== "completed") {
+    throw new HttpError(409, "یک بیلد هم‌اکنون در حال اجرا است؛ لطفاً تا پایان آن صبر کنید.");
   }
   const { owner, repo } = requireRepo(project);
   if (!project.lastCommitSha) throw new HttpError(400, "هنوز کدی در GitHub ثبت نشده است.");

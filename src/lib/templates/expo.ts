@@ -7,7 +7,10 @@ const BUILD_SCRIPT = `#!/usr/bin/env bash
 # Builds a release APK (signed with the debug keystore) into dist-apk/app.apk.
 set -euo pipefail
 
-npm install --no-audit --no-fund
+export GRADLE_OPTS="\${GRADLE_OPTS:-} -Xmx3072m -Dorg.gradle.daemon=false -Dfile.encoding=UTF-8"
+
+npm install --no-audit --no-fund --prefer-offline --fetch-retries=3 --fetch-retry-mintimeout=5000 \\
+  || npm install --no-audit --no-fund --legacy-peer-deps --fetch-retries=3 --fetch-retry-mintimeout=5000
 if [ -f scripts/generate-expo-assets.mjs ]; then
   node scripts/generate-expo-assets.mjs
 fi

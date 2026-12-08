@@ -55,7 +55,7 @@ const WEB_WORKFLOW = `name: Build website
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   workflow_dispatch:
 
 permissions:
@@ -78,6 +78,14 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Cache npm packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: \${{ runner.os }}-npm-\${{ hashFiles('package.json') }}
+          restore-keys: |
+            \${{ runner.os }}-npm-
+
       - name: Build website
         run: bash ${BUILD_SCRIPT_PATH}
 
@@ -94,7 +102,7 @@ jobs:
 
 /**
  * GitHub Actions workflow committed to every generated repository. The build
- * logic itself lives in scripts/ci-build-android.sh so the platform's own
+ * logic itself lives in scripts/ci-build.sh so the platform's own
  * smoke test can run exactly the same steps.
  */
 export function buildWorkflow(template: AppTemplate, slug: string): string {
@@ -103,7 +111,7 @@ export function buildWorkflow(template: AppTemplate, slug: string): string {
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   workflow_dispatch:
 
 permissions:
@@ -118,7 +126,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      # Set by Idea2App when a Vercel backend is connected (repository variable API_URL).
+      # Set by Idea2App when a Vercel or VPS backend is connected (repository variable API_URL).
       VITE_API_URL: \${{ vars.API_URL }}
       EXPO_PUBLIC_API_URL: \${{ vars.API_URL }}
     steps:
@@ -135,6 +143,17 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Cache npm and Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: \${{ runner.os }}-android-${template}-\${{ hashFiles('package.json') }}
+          restore-keys: |
+            \${{ runner.os }}-android-${template}-
 
       - name: Build APK (${template})
         run: bash ${BUILD_SCRIPT_PATH}
@@ -153,12 +172,14 @@ jobs:
         env:
           GH_TOKEN: \${{ github.token }}
         run: |
+          TAG="build-\${{ github.run_number }}"
           APK="${slug}-build-\${{ github.run_number }}.apk"
           cp dist-apk/app.apk "$APK"
-          gh release create "build-\${{ github.run_number }}" "$APK" \\
+          gh release create "$TAG" "$APK" \\
             --title "Build #\${{ github.run_number }}" \\
             --notes "Debug-signed APK built from \${{ github.sha }} by Idea2App AI." \\
-            --target "\${{ github.sha }}"
+            --target "\${{ github.sha }}" \\
+          || gh release upload "$TAG" "$APK" --clobber
 `;
 }
 

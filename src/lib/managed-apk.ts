@@ -217,10 +217,7 @@ export async function startManagedApkBuild(
   // Reserve quota atomically only after all pre-flight checks succeed.
   const admissionId = await admitManagedApkBuild(user.id, project.id);
 
-  let owner = project.managedBuildOwner;
-  let repoName = project.managedBuildRepo;
-
-  if (!owner || !repoName) {
+  const createManagedRepo = async () => {
     const baseName = `i2a-apk-${project.id.slice(0, 8)}-${slugify(project.slug, "app").slice(0, 18)}`;
     const created = await github.createRepository(
       token,
@@ -228,20 +225,31 @@ export async function startManagedApkBuild(
       `Managed Android APK build workspace (${project.id.slice(0, 8)})`,
       env.managedApkGithubOrg(),
     );
-    owner = created.owner;
-    repoName = created.name;
     await db()
       .update(schema.projects)
       .set({
-        managedBuildOwner: owner,
-        managedBuildRepo: repoName,
+        managedBuildOwner: created.owner,
+        managedBuildRepo: created.name,
         updatedAt: new Date(),
       })
       .where(eq(schema.projects.id, project.id));
+    return created;
+  };
+
+  let owner = project.managedBuildOwner;
+  let repoName = project.managedBuildRepo;
+  let branch = "main";
+  const isFirstManagedRepo = !owner || !repoName;
+
+  if (isFirstManagedRepo) {
+    const created = await createManagedRepo();
+    owner = created.owner;
+    repoName = created.name;
+    branch = created.defaultBranch;
   }
 
-  // If this Android app has a live backend URL (Vercel or VPS), automatically inject API_URL into the managed builder repo.
-  if (project.spec?.needsBackend) {
+  const syncManagedBackendVar = async (targetOwner: string, targetRepo: string) => {
+    if (!project.spec?.needsBackend) return;
     const [[deployment], [agent]] = await Promise.all([
       db().select().from(schema.deployments).where(eq(schema.deployments.projectId, project.id)).limit(1),
       db().select().from(schema.vpsAgents).where(eq(schema.vpsAgents.projectId, project.id)).limit(1),
@@ -250,16 +258,39 @@ export async function startManagedApkBuild(
       (deployment?.status === "ready" && deployment.url && /^https?:\/\//.test(deployment.url) ? deployment.url : null) ??
       (agent?.status === "online" && agent.url && /^https?:\/\//.test(agent.url) ? agent.url : null);
     if (backendUrl) {
-      await github.setRepositoryVariable(token, owner, repoName, "API_URL", backendUrl).catch(() => undefined);
+      await github.setRepositoryVariable(token, targetOwner, targetRepo, "API_URL", backendUrl).catch(() => undefined);
+    }
+  };
+
+  // If this Android app has a live backend URL (Vercel or VPS), automatically inject API_URL into the managed builder repo.
+  await syncManagedBackendVar(owner!, repoName!);
+
+  const commitMessage = message ?? `build: managed cloud APK (${generation.id.slice(0, 8)})`;
+  let commitSha: string;
+  try {
+    commitSha = await github.commitSnapshot(
+      token,
+      { owner: owner!, name: repoName!, branch },
+      generation.files,
+      commitMessage,
+    );
+  } catch (error) {
+    if (!isFirstManagedRepo && error instanceof github.GitHubRepoNotFoundError) {
+      const recreated = await createManagedRepo();
+      owner = recreated.owner;
+      repoName = recreated.name;
+      branch = recreated.defaultBranch;
+      await syncManagedBackendVar(owner, repoName);
+      commitSha = await github.commitSnapshot(
+        token,
+        { owner, name: repoName, branch },
+        generation.files,
+        commitMessage,
+      );
+    } else {
+      throw error;
     }
   }
-
-  const commitSha = await github.commitSnapshot(
-    token,
-    { owner, name: repoName, branch: "main" },
-    generation.files,
-    message ?? `build: managed cloud APK (${generation.id.slice(0, 8)})`,
-  );
 
   const [job] = await db()
     .insert(schema.buildJobs)

@@ -20,6 +20,7 @@ export interface AutoFixControl {
 
 function runningHint(status: string, isWebsite: boolean) {
   if (status === "in_progress") return isWebsite ? "معمولاً ۱ تا ۳ دقیقه" : "معمولاً ۵ تا ۱۵ دقیقه";
+  if (status === "waiting") return "در انتظار شروع GitHub Actions (راه‌اندازی خودکار در صورت تأخیر)";
   return "وضعیت هر چند ثانیه خودکار به‌روز می‌شود";
 }
 
@@ -46,7 +47,7 @@ export function BuildSection({
   const build = project.build;
   const personalBuild = build && build.provider !== "managed" ? build : null;
   const isWebsite = project.kind === "website";
-  const pushedCurrent = project.status === "pushed";
+  const pushedCurrent = Boolean(project.repo && project.status === "pushed" && !personalBuild?.isOutdated);
   const deploy = deployInfo(project);
   // Only a really deployed site has an address worth showing.
   const liveUrl = deploy.phase === "ready" && project.deployment?.url && /^https?:\/\//.test(project.deployment.url) ? project.deployment.url : null;
@@ -87,7 +88,18 @@ export function BuildSection({
       title={isWebsite ? "GitHub و Build سایت" : "مخزن GitHub شخصی و Build (اختیاری)"}
       description="هر ارسال به GitHub یک Build جدید در GitHub Actions اجرا می‌کند."
       actions={
-        <button className="btn-primary btn-sm" disabled={disabled || pushedCurrent} onClick={onPush} title={pushedCurrent ? "آخرین نسخهٔ کد در GitHub است" : undefined}>
+        <button
+          className="btn-primary btn-sm"
+          disabled={disabled || pushedCurrent || running}
+          onClick={onPush}
+          title={
+            running
+              ? "یک Build هم‌اکنون در حال اجرا است"
+              : pushedCurrent
+                ? "آخرین نسخهٔ کد در GitHub است"
+                : undefined
+          }
+        >
           <Icon name="upload" size={14} />
           {project.repo ? "ارسال نسخهٔ جدید" : "ساخت مخزن و شروع Build"}
         </button>
