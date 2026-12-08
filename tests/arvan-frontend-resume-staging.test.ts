@@ -330,7 +330,10 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
       throw new Error(`Unexpected gateway step: ${step}`);
     }));
 
-    const runId = await enqueueWorkflow(devUser!, project!, { kind: "code", provider: "openai" });
+    const runId = await enqueueWorkflow(devUser!, project!, {
+      kind: "code", provider: "openai",
+      runOverrides: { maxGatewayCalls: 4, disableAutoRetry: true, disableAutoFallback: true },
+    });
     expect(await workOne(undefined, { runId })).toBe(true);
     const [run] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
     expect(run?.error).toBeNull();
@@ -389,7 +392,7 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
     }
   });
 
-  it("recovers after stopping the worker mid-run once backend-schema is checkpointed: never replays healthy steps and runs only incomplete backend-logic + dependent backend-integration", async () => {
+  it.each([true, false])("counts only replayable checkpoints after a restart (schema hash valid: %s)", async (validSchemaHash) => {
     vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
     vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,Kimi-K2.6,Gemini-2.5-Pro");
     const classSpec = appSpecSchema.parse({
@@ -506,7 +509,10 @@ app.post("/classes/:id/enroll", async (c) => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     try {
-      const runId = await enqueueWorkflow(devUser!, project!, { kind: "code", provider: "openai" });
+      const runId = await enqueueWorkflow(devUser!, project!, {
+        kind: "code", provider: "openai",
+        runOverrides: { maxGatewayCalls: 5, disableAutoRetry: true, disableAutoFallback: true },
+      });
 
       // Worker 1 executes architecture + frontend + backend-schema, then stops mid-backend-logic!
       expect(await workOne(worker1Shutdown.signal, { runId })).toBe(true);
@@ -521,12 +527,24 @@ app.post("/classes/:id/enroll", async (c) => {
 
       // Simulate worker restart after lease expires (real crash/stop recovery path in claimRun).
       await client.query("UPDATE workflow_runs SET lease_expires_at = now() - interval '1 second' WHERE id = $1", [runId]);
+      if (!validSchemaHash) {
+        await client.query("UPDATE agent_tasks SET input_hash = $2 WHERE run_id = $1 AND key = 'backend-schema'", [runId, "stale"]);
+      }
+      const reservationsBefore = await database.select().from(schema.usageReservations).where(eq(schema.usageReservations.runId, runId));
+      expect(reservationsBefore).toHaveLength(4);
       currentPhase = "worker2";
 
       expect(await workOne(undefined, { runId })).toBe(true);
 
       // Worker 2 MUST NOT re-execute architecture, frontend, or backend-schema — ONLY backend-logic!
       const worker2Calls = callHistory.filter((c) => c.phase === "worker2");
+      if (!validSchemaHash) {
+        expect(worker2Calls).toEqual([]);
+        const [blocked] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
+        expect(blocked).toMatchObject({ status: "failed", error: expect.stringContaining("۲ تماس پایه لازم است؛ ۱ تماس") });
+        expect(await database.select().from(schema.usageReservations).where(eq(schema.usageReservations.runId, runId))).toHaveLength(4);
+        return;
+      }
       expect(worker2Calls).toEqual([{ phase: "worker2", step: "backend-logic", model: "Kimi-K2.6" }]);
 
       const [doneRun] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
@@ -714,7 +732,7 @@ app.post("/classes/:id/enroll", (c) => {
     }
   });
 
-  it("enforces maxGatewayCalls and runHardCapToman across staged adaptive backend sub-steps", async () => {
+  it("rejects an insufficient staged call budget before the first fetch or reservation", async () => {
     vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
     vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,Kimi-K2.6,Gemini-2.5-Pro");
     const classSpec = appSpecSchema.parse({
@@ -739,41 +757,25 @@ app.post("/classes/:id/enroll", (c) => {
       specApprovedAt: new Date("2026-12-05T10:00:00Z"),
     }).returning();
 
-    const calls: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
-      const body = JSON.parse(String(init?.body ?? "{}"));
-      const step = classifyCall(body);
-      calls.push(step);
-      const canonical = canonicalArvanId(body.model);
-      if (step === "architecture") {
-        return arvanJsonResponse(canonical, {
-          summary: "Class registration",
-          modules: [{ name: "enrollment", responsibility: "Seats" }],
-          api: [{ method: "GET", path: "/api/classes", request: "", response: { id: "number" } }],
-          tables: [{ name: "classes", columns: ["id integer primary key"] }],
-          acceptance: ["ok"],
-          journeys: [],
-        }, 700, 300);
-      }
-      if (step === "frontend") return arvanJsonResponse(canonical, { files: [{ path: "src/App.tsx", content: CLASS_UI }], libraries: [], notes: "ui" }, 1000, 800);
-      if (step === "backend-schema") return arvanJsonResponse(canonical, { files: [{ path: "db/schema.sql", content: CLASS_SCHEMA }], libraries: [], notes: "sql" }, 600, 400);
-      throw new Error(`Call budget must block 4th step (${step}) before hitting fetch!`);
-    }));
+    const fetchMock = vi.fn(async () => { throw new Error("No fetch should reach the gateway"); });
+    vi.stubGlobal("fetch", fetchMock);
 
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       // Staged full-stack needs 4 LLM calls (architecture, frontend, backend-schema, backend-logic);
-      // maxGatewayCalls=3 must stop the 4th call BEFORE reaching the gateway.
+      // maxGatewayCalls=3 must stop the entire run before any reservation or fetch.
       const runId = await enqueueWorkflow(devUser!, project!, {
         kind: "code",
         provider: "openai",
         runOverrides: { maxGatewayCalls: 3, runHardCapToman: 300_000, disableAutoRetry: true, disableAutoFallback: true },
       });
       expect(await workOne(undefined, { runId })).toBe(true);
-      expect(calls).toHaveLength(3);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(await database.select().from(schema.usageReservations).where(eq(schema.usageReservations.runId, runId))).toEqual([]);
+      expect(await database.select().from(schema.agentTasks).where(eq(schema.agentTasks.runId, runId))).toEqual([]);
       const [run] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
       expect(run?.status).toBe("failed");
-      expect(run?.error).toContain("سقف تعداد تماس با مدل");
+      expect(run?.error).toContain("۴ تماس پایه لازم است؛ ۳ تماس");
     } finally {
       errSpy.mockRestore();
     }
@@ -832,7 +834,10 @@ app.post("/classes/:id/enroll", (c) => {
 
     let runId: string;
     try {
-      runId = await enqueueWorkflow(devUser!, project!, { kind: "code", provider: "openai" });
+      vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "0");
+      runId = await enqueueWorkflow(devUser!, project!, {
+        kind: "code", provider: "openai", runOverrides: { maxGatewayCalls: 4 },
+      });
       expect(await workOne(undefined, { runId })).toBe(true);
 
       // Run 1 assertions: frontend-foundation ran deterministically (0 gateway calls);

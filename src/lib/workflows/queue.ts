@@ -163,22 +163,38 @@ export function inputHash(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
+type Replay<T> = { hit: true; output: T } | { hit: false };
 export interface TaskStore {
   step<T>(key: string, role: string, input: unknown, action: () => Promise<T>): Promise<T>;
   evaluation(round: number, report: unknown, passed: boolean): Promise<void>;
+  replay?<T>(key: string, input: unknown): Promise<Replay<T>>;
+  usedGatewayCalls?(): Promise<number>;
 }
 export function taskStore(run: ClaimedRun, signal: AbortSignal, slice = false): TaskStore {
   let phase: string | undefined;
+  async function replay<T>(key: string, input: unknown): Promise<Replay<T>> {
+    signal.throwIfAborted();
+    const [existing] = await queryRows<{ status: string; input_hash: string; output: T }>(
+      sql`select status,input_hash,output from agent_tasks where run_id=${run.id} and key=${key}`,
+    );
+    return existing?.status === "succeeded" && existing.input_hash === inputHash(input)
+      ? { hit: true, output: existing.output }
+      : { hit: false };
+  }
   return {
-    async step<T>(key: string, role: string, input: unknown, action: () => Promise<T>) {
+    replay,
+    async usedGatewayCalls() {
       signal.throwIfAborted();
+      // Same run-wide count as reserveUsage, including held and released rows.
+      const [row] = await queryRows<{ total: string | number }>(
+        sql`select count(*)::bigint as total from usage_reservations where run_id=${run.id}::uuid`,
+      );
+      return Number(row?.total);
+    },
+    async step<T>(key: string, role: string, input: unknown, action: () => Promise<T>) {
+      const existing = await replay<T>(key, input);
+      if (existing.hit) return existing.output;
       const hash = inputHash(input);
-      const existing = await queryRows<{
-        status: string;
-        input_hash: string;
-        output: T;
-      }>(sql`select status,input_hash,output from agent_tasks where run_id=${run.id} and key=${key}`);
-      if (existing[0]?.status === "succeeded" && existing[0].input_hash === hash) return existing[0].output;
       // Keep deterministic frontend-foundation + frontend/backend sub-steps in the implementation phase,
       // moving each subsequent phase to a new invocation when slicing is enabled.
       const group =
