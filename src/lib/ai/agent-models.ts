@@ -1,4 +1,9 @@
-import { selectAdaptiveArvanModel, type ModelWorkload } from "./adaptive-routing";
+import {
+  isAdaptiveModelRoutingEnabled,
+  parseAdaptiveModelAllowlist,
+  selectAdaptiveArvanModel,
+  type ModelWorkload,
+} from "./adaptive-routing";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -108,11 +113,14 @@ export function resolveRoleModelOverride(
   if (saved) return saved;
   const suffix = opts.economy ? "ECONOMY_MODEL" : "MODEL";
   if (opts.arvanEnabled) {
-    const configured = process.env[`ARVAN_AGENT_${role.toUpperCase()}_${suffix}`];
+    const adaptive = isAdaptiveModelRoutingEnabled();
+    const configured =
+      process.env[`ARVAN_AGENT_${role.toUpperCase()}_${suffix}`] ??
+      (adaptive ? process.env[`ARVAN_AGENT_${role.toUpperCase()}_MODEL`] : undefined);
     if (configured !== undefined) return configured;
-    if (opts.workload?.role === role && /^(1|true)$/i.test(process.env.AI_ADAPTIVE_MODEL_ROUTING?.trim() ?? "")) {
-      const verifiedModelIds = (process.env.AI_ADAPTIVE_ARVAN_MODELS ?? "").split(",").map((id) => id.trim());
-      const choice = selectAdaptiveArvanModel(opts.workload, { economy: opts.economy, verifiedModelIds });
+    if (opts.workload?.role === role && adaptive) {
+      const verifiedModelIds = parseAdaptiveModelAllowlist();
+      const choice = selectAdaptiveArvanModel(opts.workload, { verifiedModelIds });
       if (choice) {
         console.info("Adaptive model selected", { step: opts.workload.step, ...choice });
         return choice.model;

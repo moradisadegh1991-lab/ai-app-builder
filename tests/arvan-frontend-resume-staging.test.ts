@@ -150,11 +150,20 @@ const offlineScreensOutput = {
 function classifyCall(body: { model: string; max_tokens: number; messages: { role: string; content: string }[] }) {
   const sys = body.messages.find((m) => m.role === "system")?.content ?? "";
   if (sys.includes("API & Database Contract Architect")) return "architecture";
+  if (sys.includes("BACKEND STAGE 1 OF 2 (DATA & SCHEMA ONLY)")) return "backend-schema";
+  if (sys.includes("BACKEND STAGE 2 OF 2 (SERVER LOGIC ONLY)")) return "backend-logic";
   if (sys.includes("Lead Backend Engineer")) return "backend";
   if (sys.includes("PHASE 1 OF 2 (FOUNDATION ONLY)")) return "frontend-foundation";
   if (sys.includes("PHASE 2 OF 2 (SCREENS & ENTRY)")) return "frontend";
   if (sys.includes("Lead Frontend Engineer")) return "frontend";
   return "other";
+}
+
+function canonicalArvanId(model: string): string {
+  if (model === "Gemini-2.5-Pro") return "google/gemini-2.5-pro";
+  if (model === "Kimi-K2.6") return "moonshotai/kimi-k2.6";
+  if (model === "Gemini-2.5-Flash") return "google/gemini-2.5-flash";
+  return model;
 }
 
 beforeAll(async () => {
@@ -197,9 +206,10 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
   it.each([
     { domain: "salon", name: "نوبت‌دهی آزمایشی", features: ["رزرو هم‌زمان"] },
     { domain: "education", name: "ثبت‌نام کلاس", features: ["ثبت‌نام دوره", "ظرفیت محدود کلاس"] },
-  ])("chooses models per step for $domain rather than per project", async ({ domain, name, features }) => {
+  ])("chooses non-GPT/non-Claude models per staged step for $domain and splits backend into validated checkpoints", async ({ domain, name, features }) => {
     vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
-    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,GPT-5.4");
+    // Even if GPT/Claude appear in the allowlist, adaptive routing must exclude them.
+    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,GPT-5.4,Claude-Sonnet-4.6,Kimi-K2.6,Gemini-2.5-Pro");
     const [project] = await database.insert(schema.projects).values({
       userId: devUser!.id,
       name,
@@ -219,23 +229,46 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
       const step = classifyCall(body);
       if (seen[step]) throw new Error(`Unexpected repeated step: ${step}`);
       seen[step] = body.model;
-      const canonical = body.model === "GPT-5.4" ? "openai/gpt-5.4" : "google/gemini-2.5-flash";
+      const canonical = canonicalArvanId(body.model);
       if (step === "architecture") return arvanJsonResponse(canonical, archOutput, 900, 450);
-      if (step === "backend") return arvanJsonResponse(canonical, backendOutput, 1400, 1200);
+      if (step === "backend-schema") return arvanJsonResponse(canonical, {
+        files: [{ path: "db/schema.sql", content: backendOutput.files[1]!.content }],
+        libraries: [],
+        notes: "اسکیما آماده شد",
+      }, 800, 400);
+      if (step === "backend-logic") return arvanJsonResponse(canonical, {
+        files: [{ path: "server/app.ts", content: backendOutput.files[0]!.content }],
+        libraries: [],
+        notes: "منطق سرور آماده شد",
+      }, 1200, 900);
       if (step === "frontend") return arvanJsonResponse(canonical, fullstackScreensOutput, 2500, 2200);
       throw new Error(`Unexpected gateway step: ${step}`);
     }));
 
     const runId = await enqueueWorkflow(devUser!, project!, { kind: "code", provider: "openai" });
     expect(await workOne(undefined, { runId })).toBe(true);
-    expect(seen).toEqual({ architecture: "GPT-5.4", frontend: "Gemini-2.5-Flash", backend: "GPT-5.4" });
+    expect(seen).toEqual({
+      architecture: "Gemini-2.5-Pro",
+      frontend: "Gemini-2.5-Flash",
+      "backend-schema": "Gemini-2.5-Pro",
+      "backend-logic": "Kimi-K2.6",
+    });
+    expect(Object.values(seen).every((m) => !/gpt|claude/i.test(m))).toBe(true);
     const [run] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
     expect(run?.status).toBe("succeeded");
+    const tasks = await database.select().from(schema.agentTasks).where(eq(schema.agentTasks.runId, runId));
+    expect(Object.fromEntries(tasks.map((t) => [t.key, t.status]))).toMatchObject({
+      architecture: "succeeded",
+      "backend-schema": "succeeded",
+      "backend-logic": "succeeded",
+      "backend-integration": "succeeded",
+      frontend: "succeeded",
+    });
   });
 
-  it("builds the class sample and its generated SQL admits only one claimant for the last seat", async () => {
+  it("builds the class sample with staged non-GPT/non-Claude routing, verifies form/API contract, and admits only one claimant for the last seat", async () => {
     vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
-    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,GPT-5.4");
+    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,Kimi-K2.6,Gemini-2.5-Pro");
     const classSpec = appSpecSchema.parse({
       appName: "کلاس نمونه",
       summary: "معرفی مدرس و ثبت‌نام کارگاه",
@@ -263,23 +296,34 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
       const step = classifyCall(body);
       if (seen[step]) throw new Error(`Unexpected repeated step: ${step}`);
       seen[step] = body.model;
-      const canonical = body.model === "GPT-5.4" ? "openai/gpt-5.4" : "google/gemini-2.5-flash";
+      const canonical = canonicalArvanId(body.model);
       if (step === "architecture") return arvanJsonResponse(canonical, {
         summary: "Class registration with capacity",
         modules: [{ name: "enrollment", responsibility: "Atomically claim available seats" }],
         api: [
-          { method: "GET", path: "/api/classes", request: "", response: "Class[]" },
-          { method: "POST", path: "/api/classes/:id/enroll", request: "name and contact", response: "201 or 409" },
+          { method: "GET", path: "/api/classes", request: "", response: { id: "number", title: "string", remaining: "number" } },
+          {
+            method: "POST",
+            path: "/api/classes/:id/enroll",
+            request: { name: "string", contact: "string" },
+            response: { "201": { code: "ENROLLED", id: "string" }, "409": { code: "CLASS_FULL" } },
+          },
         ],
-        tables: [{ name: "classes", columns: ["id integer primary key", "capacity integer", "enrolled integer"] },
-          { name: "registrations", columns: ["id bigint primary key", "class_id integer"] }],
+        tables: [
+          { name: "classes", columns: ["id integer primary key", "capacity integer", "enrolled integer"] },
+          { name: "registrations", columns: ["id bigint primary key", "class_id integer"] },
+        ],
         acceptance: ["Exactly one last-seat claim succeeds"],
         journeys: [],
       }, 900, 450);
-      if (step === "backend") return arvanJsonResponse(canonical, {
-        files: [{ path: "server/app.ts", content: CLASS_API }, { path: "server/enrollment.ts", content: CLASS_BACKEND },
-          { path: "db/schema.sql", content: CLASS_SCHEMA }], libraries: [], notes: "ثبت‌نام آماده شد",
-      }, 1400, 1200);
+      if (step === "backend-schema") return arvanJsonResponse(canonical, {
+        files: [{ path: "db/schema.sql", content: CLASS_SCHEMA }], libraries: [], notes: "اسکیما آماده شد",
+      }, 700, 500);
+      if (step === "backend-logic") return arvanJsonResponse(canonical, {
+        files: [{ path: "server/app.ts", content: CLASS_API }, { path: "server/enrollment.ts", content: CLASS_BACKEND }],
+        libraries: [],
+        notes: "ثبت‌نام آماده شد",
+      }, 1200, 1000);
       if (step === "frontend") return arvanJsonResponse(canonical, {
         files: [{ path: "src/App.tsx", content: CLASS_UI }], libraries: [], notes: "صفحهٔ کلاس آماده شد",
       }, 2500, 2200);
@@ -291,7 +335,12 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
     const [run] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
     expect(run?.error).toBeNull();
     expect(run?.status).toBe("succeeded");
-    expect(seen).toEqual({ architecture: "GPT-5.4", frontend: "Gemini-2.5-Flash", backend: "GPT-5.4" });
+    expect(seen).toEqual({
+      architecture: "Gemini-2.5-Pro",
+      frontend: "Gemini-2.5-Flash",
+      "backend-schema": "Gemini-2.5-Pro",
+      "backend-logic": "Kimi-K2.6",
+    });
     const [job] = await database.select().from(schema.generationJobs).where(eq(schema.generationJobs.id, runId));
     const files = Object.fromEntries((job?.aiFiles ?? []).map((file) => [file.path, file.content]));
     expect(files["src/App.tsx"]).toContain("ثبت‌نام");
@@ -337,6 +386,396 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
       expect(await enroll(1, "ثبت‌نام بعدی", "09000000003")).toMatchObject({ status: 201 });
     } finally {
       await sampleDb.close();
+    }
+  });
+
+  it("recovers after stopping the worker mid-run once backend-schema is checkpointed: never replays healthy steps and runs only incomplete backend-logic + dependent backend-integration", async () => {
+    vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
+    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,Kimi-K2.6,Gemini-2.5-Pro");
+    const classSpec = appSpecSchema.parse({
+      appName: "کلاس نمونه",
+      summary: "معرفی مدرس و ثبت‌نام کارگاه",
+      language: "fa",
+      features: ["ثبت‌نام دوره", "ظرفیت محدود کلاس"],
+      screens: [{ name: "ثبت‌نام کلاس", purpose: "معرفی کارگاه و ثبت‌نام", elements: ["نام مدرس", "فرم ثبت‌نام"] }],
+      needsBackend: true,
+    });
+    const [project] = await database.insert(schema.projects).values({
+      userId: devUser!.id,
+      name: classSpec.appName,
+      slug: "class-worker-restart",
+      idea: "ثبت‌نام کلاس با ظرفیت محدود",
+      aiProvider: "openai",
+      kind: "website",
+      template: "web",
+      needsCloud: true,
+      status: "spec_approved",
+      spec: classSpec,
+      specApprovedAt: new Date("2026-12-05T10:00:00Z"),
+    }).returning();
+
+    const worker1Shutdown = new AbortController();
+    const callHistory: { phase: "worker1" | "worker2"; step: string; model: string }[] = [];
+    let currentPhase: "worker1" | "worker2" = "worker1";
+
+    const alignedFrontend = `import { useState } from "react";
+export default function App() {
+  const [status, setStatus] = useState("");
+  async function submit() {
+    const response = await fetch("/api/classes/1/enroll", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "آزمایشی", contact: "09000000001" }),
+    });
+    const data = await response.json();
+    if (response.status !== 201) {
+      if (response.status === 409 && data.code === "CLASS_FULL") {
+        setStatus("ظرفیت کلاس تکمیل است");
+        return;
+      }
+      setStatus(data.error || "خطا");
+      return;
+    }
+    setStatus("ثبت‌نام شد: " + data.id);
+  }
+  return <main dir="rtl"><button type="button" onClick={() => void submit()}>ثبت‌نام</button><p>{status}</p></main>;
+}`;
+
+    const alignedServer = `import { createApi } from "./base";
+import { sql } from "./db";
+import { createEnrollment } from "./enrollment";
+export const app = createApi();
+const enroll = createEnrollment(async (id, name, contact) =>
+  sql<{ id: string }[]>\`WITH seat AS (
+    UPDATE classes SET enrolled = enrolled + 1 WHERE id = \${id} AND enrolled < capacity RETURNING id
+  )
+  INSERT INTO registrations (class_id, name, contact) SELECT id, \${name}, \${contact} FROM seat RETURNING id::text\`);
+app.get("/classes", async (c) => c.json(await sql\`SELECT id, title, capacity - enrolled AS remaining FROM classes ORDER BY id\`));
+app.post("/classes/:id/enroll", async (c) => {
+  const request = await c.req.json().catch(() => null);
+  const result = await enroll(Number(c.req.param("id")), request?.name, request?.contact);
+  if (result.status === 409) return c.json({ code: result.body.code, error: "ظرفیت کلاس تکمیل است" }, 409);
+  if (result.status === 400) return c.json({ code: result.body.code, error: "اطلاعات نامعتبر است" }, 400);
+  return c.json({ code: result.body.code, id: result.body.id }, 201);
+});`;
+
+    const fetchMock = vi.fn(async (_url: unknown, init?: { body?: unknown; signal?: AbortSignal }) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      const step = classifyCall(body);
+      callHistory.push({ phase: currentPhase, step, model: body.model });
+      const canonical = canonicalArvanId(body.model);
+
+      if (step === "architecture") {
+        return arvanJsonResponse(canonical, {
+          summary: "Class registration",
+          modules: [{ name: "enrollment", responsibility: "Atomic last seat" }],
+          api: [
+            { method: "GET", path: "/api/classes", request: "", response: { id: "number", remaining: "number" } },
+            { method: "POST", path: "/api/classes/:id/enroll", request: { name: "string", contact: "string" }, response: { "201": { code: "ENROLLED", id: "string" }, "409": { code: "CLASS_FULL", error: "string" } } },
+          ],
+          tables: [
+            { name: "classes", columns: ["id integer primary key", "capacity integer", "enrolled integer"] },
+            { name: "registrations", columns: ["id bigint primary key", "class_id integer"] },
+          ],
+          acceptance: ["One winner for last seat"],
+          journeys: [],
+        }, 900, 450);
+      }
+      if (step === "frontend") {
+        return arvanJsonResponse(canonical, { files: [{ path: "src/App.tsx", content: alignedFrontend }], libraries: [], notes: "فرانت‌اند آماده" }, 1800, 1500);
+      }
+      if (step === "backend-schema") {
+        return arvanJsonResponse(canonical, { files: [{ path: "db/schema.sql", content: CLASS_SCHEMA }], libraries: [], notes: "اسکیما آماده" }, 700, 500);
+      }
+      if (step === "backend-logic") {
+        if (currentPhase === "worker1") {
+          // Simulate stopping the worker immediately after backend-schema checkpoint is persisted!
+          worker1Shutdown.abort(new Error("worker shutdown mid-run"));
+          throw new DOMException("The operation was aborted", "AbortError");
+        }
+        return arvanJsonResponse(canonical, {
+          files: [{ path: "server/app.ts", content: alignedServer }, { path: "server/enrollment.ts", content: CLASS_BACKEND }],
+          libraries: [],
+          notes: "منطق سرور آماده",
+        }, 1200, 1000);
+      }
+      throw new Error(`Unexpected step: ${step}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      const runId = await enqueueWorkflow(devUser!, project!, { kind: "code", provider: "openai" });
+
+      // Worker 1 executes architecture + frontend + backend-schema, then stops mid-backend-logic!
+      expect(await workOne(worker1Shutdown.signal, { runId })).toBe(true);
+
+      const tasksAfterStop = await database.select().from(schema.agentTasks).where(eq(schema.agentTasks.runId, runId));
+      const statusAfterStop = Object.fromEntries(tasksAfterStop.map((t) => [t.key, t.status]));
+      expect(statusAfterStop["architecture"]).toBe("succeeded");
+      expect(statusAfterStop["frontend"]).toBe("succeeded");
+      expect(statusAfterStop["backend-schema"]).toBe("succeeded");
+      expect(statusAfterStop["backend-logic"]).not.toBe("succeeded");
+      expect(statusAfterStop["backend-integration"]).toBeUndefined();
+
+      // Simulate worker restart after lease expires (real crash/stop recovery path in claimRun).
+      await client.query("UPDATE workflow_runs SET lease_expires_at = now() - interval '1 second' WHERE id = $1", [runId]);
+      currentPhase = "worker2";
+
+      expect(await workOne(undefined, { runId })).toBe(true);
+
+      // Worker 2 MUST NOT re-execute architecture, frontend, or backend-schema — ONLY backend-logic!
+      const worker2Calls = callHistory.filter((c) => c.phase === "worker2");
+      expect(worker2Calls).toEqual([{ phase: "worker2", step: "backend-logic", model: "Kimi-K2.6" }]);
+
+      const [doneRun] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
+      expect(doneRun?.status).toBe("succeeded");
+      const finalTasks = await database.select().from(schema.agentTasks).where(eq(schema.agentTasks.runId, runId));
+      expect(Object.fromEntries(finalTasks.map((t) => [t.key, t.status]))).toEqual({
+        architecture: "succeeded",
+        frontend: "succeeded",
+        "backend-schema": "succeeded",
+        "backend-logic": "succeeded",
+        "backend-integration": "succeeded",
+      });
+    } finally {
+      errSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("refuses to checkpoint invalid sub-step outputs (bad schema, bad logic, or form/API response mismatch) and keeps experimental 424 fallback free of GPT/Claude", async () => {
+    vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
+    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,GPT-5.4,Claude-Sonnet-4.6,Kimi-K2.6,Gemini-2.5-Pro");
+    vi.stubEnv("ARVAN_FALLBACK_MODEL", "GPT-5.4");
+    const classSpec = appSpecSchema.parse({
+      appName: "کلاس نمونه",
+      summary: "معرفی مدرس و ثبت‌نام کارگاه",
+      language: "fa",
+      features: ["ثبت‌نام دوره", "ظرفیت محدود کلاس"],
+      screens: [{ name: "ثبت‌نام کلاس", purpose: "معرفی کارگاه و ثبت‌نام", elements: ["نام مدرس", "فرم ثبت‌نام"] }],
+      needsBackend: true,
+    });
+    const [project] = await database.insert(schema.projects).values({
+      userId: devUser!.id,
+      name: classSpec.appName,
+      slug: "class-validation-gate",
+      idea: "ثبت‌نام کلاس با ظرفیت محدود",
+      aiProvider: "openai",
+      kind: "website",
+      template: "web",
+      needsCloud: true,
+      status: "spec_approved",
+      spec: classSpec,
+      specApprovedAt: new Date("2026-12-05T10:00:00Z"),
+    }).returning();
+
+    let schemaMode: "invalid" | "valid" = "invalid";
+    let logicMode: "424-then-ok" | "ok" = "424-then-ok";
+    let integrationFrontendMode: "mismatched" | "aligned" = "mismatched";
+    const modelsUsed: { step: string; model: string }[] = [];
+
+    const mismatchedUi = `export default function App() {
+  async function submit() {
+    const response = await fetch("/api/classes/1/enroll", { method: "POST", body: JSON.stringify({ name: "A", contact: "09000000001" }) });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.message || "خطا");
+    return data.id;
+  }
+  return <button onClick={() => void submit()}>ثبت‌نام</button>;
+}`;
+    const alignedUi = `export default function App() {
+  async function submit() {
+    const response = await fetch("/api/classes/1/enroll", { method: "POST", body: JSON.stringify({ name: "A", contact: "09000000001" }) });
+    const data = await response.json();
+    if (!response.ok) {
+      if (response.status === 409 && data.code === "CLASS_FULL") throw new Error(data.error || "تکمیل");
+      throw new Error(data.error || "خطا");
+    }
+    return data.id;
+  }
+  return <button onClick={() => void submit()}>ثبت‌نام</button>;
+}`;
+    const validServer = `import { createApi } from "./base";
+export const app = createApi();
+app.get("/classes", (c) => c.json([]));
+app.post("/classes/:id/enroll", (c) => {
+  const full = false;
+  if (full) return c.json({ code: "CLASS_FULL", error: "ظرفیت تکمیل است" }, 409);
+  return c.json({ code: "ENROLLED", id: "1" }, 201);
+});`;
+
+    vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      const step = classifyCall(body);
+      modelsUsed.push({ step, model: body.model });
+      const canonical = canonicalArvanId(body.model);
+
+      if (step === "architecture") {
+        return arvanJsonResponse(canonical, {
+          summary: "Class registration",
+          modules: [{ name: "enrollment", responsibility: "Atomic last seat" }],
+          api: [
+            { method: "GET", path: "/api/classes", request: "", response: { id: "number" } },
+            { method: "POST", path: "/api/classes/:id/enroll", request: { name: "string", contact: "string" }, response: { "201": { code: "ENROLLED", id: "string" }, "409": { code: "CLASS_FULL", error: "string" } } },
+          ],
+          tables: [
+            { name: "classes", columns: ["id integer primary key", "capacity integer"] },
+            { name: "registrations", columns: ["id bigint primary key", "class_id integer"] },
+          ],
+          acceptance: ["One winner for last seat"],
+          journeys: [],
+        }, 800, 400);
+      }
+      if (step === "frontend") {
+        return arvanJsonResponse(canonical, {
+          files: [{ path: "src/App.tsx", content: integrationFrontendMode === "mismatched" ? mismatchedUi : alignedUi }],
+          libraries: [],
+          notes: "UI",
+        }, 1200, 900);
+      }
+      if (step === "backend-schema") {
+        if (schemaMode === "invalid") {
+          // Missing required registrations table -> MUST fail validation BEFORE saving checkpoint!
+          return arvanJsonResponse(canonical, {
+            files: [{ path: "db/schema.sql", content: "CREATE TABLE classes (id integer primary key);" }],
+            libraries: [],
+            notes: "broken schema",
+          }, 500, 300);
+        }
+        return arvanJsonResponse(canonical, {
+          files: [{ path: "db/schema.sql", content: CLASS_SCHEMA }],
+          libraries: [],
+          notes: "valid schema",
+        }, 700, 500);
+      }
+      if (step === "backend-logic") {
+        if (logicMode === "424-then-ok") {
+          logicMode = "ok";
+          return new Response('{"error":"upstream 424"}', { status: 424, headers: { "content-type": "application/json" } });
+        }
+        return arvanJsonResponse(canonical, {
+          files: [{ path: "server/app.ts", content: validServer }],
+          libraries: [],
+          notes: "valid server",
+        }, 900, 700);
+      }
+      throw new Error(`Unexpected step: ${step}`);
+    }));
+
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      // Attempt 1: backend-schema returns incomplete DDL -> fails BEFORE checkpointing!
+      const runId = await enqueueWorkflow(devUser!, project!, { kind: "code", provider: "openai" });
+      expect(await workOne(undefined, { runId })).toBe(true);
+      const tasks1 = await database.select().from(schema.agentTasks).where(eq(schema.agentTasks.runId, runId));
+      const map1 = Object.fromEntries(tasks1.map((t) => [t.key, t]));
+      expect(map1["architecture"]?.status).toBe("succeeded");
+      expect(map1["frontend"]?.status).toBe("succeeded");
+      expect(map1["backend-schema"]?.status).toBe("failed");
+      expect(map1["backend-schema"]?.output).toBeNull();
+      expect(map1["backend-logic"]).toBeUndefined();
+
+      // Attempt 2 (Resume): schema now valid; backend-logic hits 424 -> experimental fallback uses Gemini-2.5-Pro (NOT GPT-5.4!);
+      // then backend-integration catches mismatched frontend (!data.success / data.message) and refuses to save succeeded!
+      schemaMode = "valid";
+      const [p2] = await database.select().from(schema.projects).where(eq(schema.projects.id, project!.id));
+      await resumeWorkflow(devUser!, p2!);
+      expect(await workOne(undefined, { runId })).toBe(true);
+
+      const logicCalls = modelsUsed.filter((m) => m.step === "backend-logic");
+      expect(logicCalls).toEqual([
+        { step: "backend-logic", model: "Kimi-K2.6" },
+        { step: "backend-logic", model: "Gemini-2.5-Pro" },
+      ]);
+      expect(modelsUsed.every((m) => !/gpt|claude/i.test(m.model))).toBe(true);
+
+      const tasks2 = await database.select().from(schema.agentTasks).where(eq(schema.agentTasks.runId, runId));
+      const map2 = Object.fromEntries(tasks2.map((t) => [t.key, t]));
+      expect(map2["backend-schema"]?.status).toBe("succeeded");
+      expect(map2["backend-logic"]?.status).toBe("succeeded");
+      expect(map2["backend-integration"]?.status).toBe("failed");
+      expect(map2["backend-integration"]?.output).toBeNull();
+      expect(map2["backend-integration"]?.error).toContain("success");
+
+      // Attempt 3: fresh aligned run passes backend-integration cleanly with zero GPT/Claude calls.
+      integrationFrontendMode = "aligned";
+      const [p3] = await database.select().from(schema.projects).where(eq(schema.projects.id, project!.id));
+      const runId2 = await enqueueWorkflow(devUser!, p3!, { kind: "code", provider: "openai" });
+      expect(await workOne(undefined, { runId: runId2 })).toBe(true);
+      const [run2] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId2));
+      expect(run2?.status).toBe("succeeded");
+      expect(modelsUsed.every((m) => !/gpt|claude/i.test(m.model))).toBe(true);
+    } finally {
+      errSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("enforces maxGatewayCalls and runHardCapToman across staged adaptive backend sub-steps", async () => {
+    vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
+    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,Kimi-K2.6,Gemini-2.5-Pro");
+    const classSpec = appSpecSchema.parse({
+      appName: "کلاس نمونه",
+      summary: "معرفی مدرس و ثبت‌نام کارگاه",
+      language: "fa",
+      features: ["ثبت‌نام دوره", "ظرفیت محدود کلاس"],
+      screens: [{ name: "ثبت‌نام کلاس", purpose: "معرفی کارگاه و ثبت‌نام", elements: ["نام مدرس", "فرم ثبت‌نام"] }],
+      needsBackend: true,
+    });
+    const [project] = await database.insert(schema.projects).values({
+      userId: devUser!.id,
+      name: classSpec.appName,
+      slug: "class-staged-budget-guard",
+      idea: "ثبت‌نام کلاس با ظرفیت محدود",
+      aiProvider: "openai",
+      kind: "website",
+      template: "web",
+      needsCloud: true,
+      status: "spec_approved",
+      spec: classSpec,
+      specApprovedAt: new Date("2026-12-05T10:00:00Z"),
+    }).returning();
+
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      const step = classifyCall(body);
+      calls.push(step);
+      const canonical = canonicalArvanId(body.model);
+      if (step === "architecture") {
+        return arvanJsonResponse(canonical, {
+          summary: "Class registration",
+          modules: [{ name: "enrollment", responsibility: "Seats" }],
+          api: [{ method: "GET", path: "/api/classes", request: "", response: { id: "number" } }],
+          tables: [{ name: "classes", columns: ["id integer primary key"] }],
+          acceptance: ["ok"],
+          journeys: [],
+        }, 700, 300);
+      }
+      if (step === "frontend") return arvanJsonResponse(canonical, { files: [{ path: "src/App.tsx", content: CLASS_UI }], libraries: [], notes: "ui" }, 1000, 800);
+      if (step === "backend-schema") return arvanJsonResponse(canonical, { files: [{ path: "db/schema.sql", content: CLASS_SCHEMA }], libraries: [], notes: "sql" }, 600, 400);
+      throw new Error(`Call budget must block 4th step (${step}) before hitting fetch!`);
+    }));
+
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      // Staged full-stack needs 4 LLM calls (architecture, frontend, backend-schema, backend-logic);
+      // maxGatewayCalls=3 must stop the 4th call BEFORE reaching the gateway.
+      const runId = await enqueueWorkflow(devUser!, project!, {
+        kind: "code",
+        provider: "openai",
+        runOverrides: { maxGatewayCalls: 3, runHardCapToman: 300_000, disableAutoRetry: true, disableAutoFallback: true },
+      });
+      expect(await workOne(undefined, { runId })).toBe(true);
+      expect(calls).toHaveLength(3);
+      const [run] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
+      expect(run?.status).toBe("failed");
+      expect(run?.error).toContain("سقف تعداد تماس با مدل");
+    } finally {
+      errSpy.mockRestore();
     }
   });
 

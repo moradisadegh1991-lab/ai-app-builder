@@ -179,10 +179,16 @@ export function taskStore(run: ClaimedRun, signal: AbortSignal, slice = false): 
         output: T;
       }>(sql`select status,input_hash,output from agent_tasks where run_id=${run.id} and key=${key}`);
       if (existing[0]?.status === "succeeded" && existing[0].input_hash === hash) return existing[0].output;
-      // Keep deterministic frontend-foundation + frontend/backend parallel, moving each
-      // subsequent phase to a new invocation when slicing is enabled.
+      // Keep deterministic frontend-foundation + frontend/backend sub-steps in the implementation phase,
+      // moving each subsequent phase to a new invocation when slicing is enabled.
       const group =
-        key === "frontend-foundation" || key === "frontend" || key === "backend" ? "implementation" : key;
+        key === "frontend-foundation" ||
+        key === "frontend" ||
+        key === "backend" ||
+        key === "backend-schema" ||
+        key === "backend-logic"
+          ? "implementation"
+          : key;
       if (slice && phase && phase !== group) throw new WorkflowYield();
       phase = group;
       const rows = await queryRows(sql`insert into agent_tasks (run_id,key,role,input_hash)

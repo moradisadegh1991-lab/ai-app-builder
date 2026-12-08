@@ -361,7 +361,7 @@ function resolveRelativeTarget(fromFile: string, specifier: string, fileSet: Set
   return candidates.some((candidate) => fileSet.has(candidate));
 }
 
-function checkTypeScriptSyntax(filePath: string, content: string): VerificationIssue[] {
+export function checkTypeScriptSyntax(filePath: string, content: string): VerificationIssue[] {
   const ts = loadTypeScript();
   if (!ts) return [];
   const scriptKind = filePath.endsWith(".tsx")
@@ -419,7 +419,7 @@ function hasDefaultExport(filePath: string, content: string): boolean {
   return /\bexport\s+default\b/.test(content) || /\bexport\s*\{[^}]*\bas\s+default\b/.test(content);
 }
 
-function hasNamedExport(filePath: string, content: string, exportName: string): boolean {
+export function hasNamedExport(filePath: string, content: string, exportName: string): boolean {
   const ts = loadTypeScript();
   if (ts) {
     const sf = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
@@ -686,11 +686,19 @@ function conditionChecksHttpFailure(ts: typeof tsTypes, expr: tsTypes.Expression
         ts.isIdentifier(left.expression) &&
         left.expression.text === respVar &&
         left.name.text === "status" &&
-        ts.isNumericLiteral(right) &&
-        Number(right.text) >= 400
+        ts.isNumericLiteral(right)
       ) {
-        found = true;
-        return;
+        const statusCode = Number(right.text);
+        const op = node.operatorToken.kind;
+        if (
+          statusCode >= 400 ||
+          (statusCode >= 200 &&
+            statusCode < 300 &&
+            (op === ts.SyntaxKind.ExclamationEqualsToken || op === ts.SyntaxKind.ExclamationEqualsEqualsToken))
+        ) {
+          found = true;
+          return;
+        }
       }
       if (
         ts.isPropertyAccessExpression(left) &&
@@ -976,7 +984,7 @@ function checkApiResponseBodyAlignment(files: GeneratedFile[]): VerificationIssu
   return issues;
 }
 
-function extractBackendRoutePrefixes(files: GeneratedFile[]): string[] {
+export function extractBackendRoutePrefixes(files: GeneratedFile[]): string[] {
   const routes = new Set<string>();
   const re = /\.(?:get|post|put|patch|delete|all|route)\s*\(\s*["'](\/[^"']*)["']/g;
   for (const file of files) {
@@ -990,7 +998,7 @@ function extractBackendRoutePrefixes(files: GeneratedFile[]): string[] {
   return [...routes];
 }
 
-function routeMatches(clientPath: string, serverRoutes: string[]): boolean {
+export function routeMatches(clientPath: string, serverRoutes: string[]): boolean {
   const cParts = clientPath.split("/").filter(Boolean);
   for (const server of serverRoutes) {
     const sParts = server.split("/").filter(Boolean);

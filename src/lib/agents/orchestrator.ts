@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { generateStructured } from "../ai";
+import { isAdaptiveModelRoutingEnabled } from "../ai/adaptive-routing";
 import { SPEC_SYSTEM, specPrompt, codeOutputSchema, codeSystemPrompt } from "../ai/prompts";
 import { imagesOf, textFilesOf } from "../attachments";
 import { buildBusinessModulesBlueprint } from "../business-modules";
@@ -24,6 +25,14 @@ import {
   type AgentTaskInput,
   type Verification,
 } from "./contracts";
+import {
+  BACKEND_LOGIC_MAX_OUTPUT_TOKENS,
+  BACKEND_SCHEMA_MAX_OUTPUT_TOKENS,
+  validateArchitectureContract,
+  validateBackendIntegrationStep,
+  validateBackendLogicStep,
+  validateBackendSchemaStep,
+} from "./backend-stages";
 import { buildDeterministicFrontendFoundation } from "./frontend-foundation";
 import { ROLE_PROMPTS } from "./prompts";
 import { healAndVerifyProject, type StaticVerificationResult } from "./verifier";
@@ -225,6 +234,7 @@ function summarizeVerification(result: StaticVerificationResult, notesFromModel:
 export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
   const { project, input, store } = ctx;
   const runOverrides = parseRunOverrides(input.runOverrides);
+  const stagedBackend = isAdaptiveModelRoutingEnabled();
   let architectureData: z.infer<typeof architectureSchema> | null = null;
 
   async function call<T>(
@@ -235,10 +245,11 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
     maxOutputTokens: number,
     system?: string,
     images?: { mime: string; data: string }[],
+    validate?: (res: { data: T; model: string }) => { data: T; model: string },
   ) {
     const provider = roleProvider(role, input.provider);
-    const result = await store.step(key, role, { provider, prompt, system, images, schemaVersion: 2 }, () =>
-      generateStructured({
+    const result = await store.step(key, role, { provider, prompt, system, images, schemaVersion: 2 }, async () => {
+      const generated = await generateStructured({
         userId: ctx.userId,
         projectId: project.id,
         runId: ctx.runId,
@@ -265,8 +276,9 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
           tables: architectureData?.tables?.length ?? 0,
           hasImages: Boolean(images?.length),
         },
-      }),
-    );
+      });
+      return validate ? validate(generated) : generated;
+    });
     // Normalize replayed PostgreSQL jsonb outputs back through the Zod schema so
     // downstream JSON.stringify prompts keep identical key order and input_hash on Resume.
     return { ...result, data: output.parse(result.data) };
@@ -399,7 +411,18 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
         instruction: input.instruction,
         ...(existingSummary ?? {}),
       });
-      const architecture = await call("architecture", "architect", architectureSchema, archContext, 3500);
+      const architecture = await call(
+        "architecture",
+        "architect",
+        architectureSchema,
+        archContext,
+        3500,
+        undefined,
+        undefined,
+        stagedBackend
+          ? (res) => ({ ...res, data: validateArchitectureContract(res.data, spec.needsBackend) })
+          : undefined,
+      );
       architectureData = architecture.data;
     }
 
@@ -535,29 +558,93 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
         };
       };
 
+      const backendBaseSystem = `${codeSystemPrompt(project.template, spec.needsBackend, "backend")}\n${ROLE_PROMPTS.backend}`;
+      const existingBackendFiles = aiFiles.filter((f) => f.path.startsWith("server/") || f.path.startsWith("db/"));
+
+      const runBackendSteps = async () => {
+        if (!runBackend) return null;
+
+        if (!stagedBackend) {
+          const res = await call(
+            "backend",
+            "backend",
+            codeOutputSchema,
+            JSON.stringify({
+              ...sharedContract,
+              existingFiles: existingBackendFiles,
+            }),
+            16000,
+            backendBaseSystem,
+          );
+          return {
+            fileBatches: [res.data.files],
+            libraries: res.data.libraries,
+            notes: res.data.notes,
+            model: res.model,
+          };
+        }
+
+        // Dependent, validated, checkpointed backend sub-steps behind AI_ADAPTIVE_MODEL_ROUTING=1:
+        // 1) architecture (already checkpointed above) -> 2) backend-schema -> 3) backend-logic -> 4) backend-integration
+        const existingSchemaFiles = existingBackendFiles.filter((f) => f.path === "db/schema.sql");
+        const schemaStep = await call(
+          "backend-schema",
+          "backend",
+          codeOutputSchema,
+          JSON.stringify({
+            ...sharedContract,
+            backendPhase: {
+              phase: "schema",
+              goal: "Generate ONLY db/schema.sql with idempotent PostgreSQL DDL (CREATE TABLE IF NOT EXISTS, constraints, indexes, and minimal seed data) matching architecture.tables. Do NOT output server/*.ts or frontend files.",
+            },
+            existingFiles: existingSchemaFiles,
+          }),
+          BACKEND_SCHEMA_MAX_OUTPUT_TOKENS,
+          `${backendBaseSystem}\nBACKEND STAGE 1 OF 2 (DATA & SCHEMA ONLY): Output ONLY db/schema.sql with valid, idempotent PostgreSQL DDL implementing every table in architecture.tables. Do NOT output server/app.ts or frontend files yet.`,
+          undefined,
+          (res) => ({ ...res, data: validateBackendSchemaStep(res.data, architectureData) }),
+        );
+
+        const validatedSchemaFile = schemaStep.data.files.find((f) => f.path === "db/schema.sql")!;
+        const existingServerFiles = existingBackendFiles.filter((f) => f.path.startsWith("server/"));
+        const logicStep = await call(
+          "backend-logic",
+          "backend",
+          codeOutputSchema,
+          JSON.stringify({
+            ...sharedContract,
+            backendPhase: {
+              phase: "logic",
+              validatedSchemaPath: validatedSchemaFile.path,
+              validatedSchemaSql: validatedSchemaFile.content,
+              goal: "db/schema.sql is already validated and checkpointed. Generate ONLY server/app.ts (exporting `export const app = createApi()`) and optional server/*.ts helpers implementing every route and exact JSON response shape in architecture.api against validatedSchemaSql. Do NOT repeat db/schema.sql.",
+            },
+            existingFiles: [...existingServerFiles, validatedSchemaFile],
+          }),
+          BACKEND_LOGIC_MAX_OUTPUT_TOKENS,
+          `${backendBaseSystem}\nBACKEND STAGE 2 OF 2 (SERVER LOGIC ONLY): db/schema.sql is already validated in backendPhase.validatedSchemaSql. Output ONLY server/app.ts (with \`export const app = createApi()\`) and optional server/*.ts helpers implementing every route and exact JSON request/response shape from architecture.api. Do NOT repeat db/schema.sql.`,
+          undefined,
+          (res) => ({
+            ...res,
+            data: validateBackendLogicStep(res.data, {
+              template: project.template,
+              architecture: architectureData,
+              readOnlyPaths,
+            }),
+          }),
+        );
+
+        return {
+          fileBatches: [schemaStep.data.files, logicStep.data.files],
+          libraries: [...schemaStep.data.libraries, ...logicStep.data.libraries],
+          notes: logicStep.data.notes || schemaStep.data.notes,
+          model: logicStep.model,
+        };
+      };
+
       // Run frontend and (when needed) backend specialists in parallel with strict path ownership.
       // Promise.allSettled ensures both settle cleanly before propagating any error.
-      const results = await Promise.allSettled([
-        runFrontend(),
-        runBackend
-          ? call(
-              "backend",
-              "backend",
-              codeOutputSchema,
-              JSON.stringify({
-                ...sharedContract,
-                existingFiles: aiFiles.filter((f) => f.path.startsWith("server/") || f.path.startsWith("db/")),
-              }),
-              16000,
-              `${codeSystemPrompt(project.template, spec.needsBackend, "backend")}\n${ROLE_PROMPTS.backend}`,
-            ).then((res) => ({
-              fileBatches: [res.data.files],
-              libraries: res.data.libraries,
-              notes: res.data.notes,
-              model: res.model,
-            }))
-          : Promise.resolve(null),
-      ]);
+      const results = await Promise.allSettled([runFrontend(), runBackendSteps()]);
 
       for (let i = 0; i < results.length; i++) {
         const res = results[i]!;
@@ -573,6 +660,32 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
           model = res.value.model;
           if (res.value.notes) modelNotes = res.value.notes;
         }
+      }
+
+      if (stagedBackend && runBackend) {
+        const lockedSet = new Set(templateLockedPaths(project.template, project.slug, spec, libraries));
+        await store.step(
+          "backend-integration",
+          "reviewer",
+          {
+            schemaVersion: 1,
+            architecture: architectureData,
+            libraries,
+            files: aiFiles.map(({ path, content }) => ({ path, content })),
+          },
+          async () => {
+            const { checkpoint } = validateBackendIntegrationStep({
+              template: project.template,
+              slug: project.slug,
+              spec,
+              architecture: architectureData,
+              aiFiles,
+              libraries,
+              lockedPaths: lockedSet,
+            });
+            return checkpoint;
+          },
+        );
       }
     }
   }
