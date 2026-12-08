@@ -266,9 +266,11 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
     });
   });
 
-  it.each(["valid", "bad-jsx-then-resume"] as const)("builds the class sample (%s) and admits only one claimant for the last seat", async (scenario) => {
+  it.each(["valid", "bad-jsx-then-resume", "capacity-gate-pass", "capacity-gate-fail"] as const)("builds the class sample (%s) and admits only one claimant for the last seat", async (scenario) => {
     vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
     vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,Kimi-K2.6,Gemini-2.5-Pro");
+    const useCapacityGate = scenario.startsWith("capacity-gate-");
+    if (useCapacityGate) vi.stubEnv("AI_CAPACITY_ACCEPTANCE", "1");
     const classSpec = appSpecSchema.parse({
       appName: "کلاس نمونه",
       summary: "معرفی مدرس و ثبت‌نام کارگاه",
@@ -290,6 +292,13 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
       spec: classSpec,
       specApprovedAt: new Date("2026-12-05T10:00:00Z"),
     }).returning();
+    const probe = {
+      readPath: "/api/classes",
+      remainingPath: ["0", "remaining"],
+      writePath: "/api/classes/1/enroll",
+      setup: [],
+      contenders: [{ name: "الف", contact: "09000000001" }, { name: "ب", contact: "09000000002" }],
+    };
     const seen: Record<string, string> = {};
     let malformed = scenario === "bad-jsx-then-resume";
     const badComponent = { path: "src/components/RegistrationForm.tsx", content: "export default function Form() { return <span>ثبت‌نام</div>; }" };
@@ -319,6 +328,7 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
         ],
         acceptance: ["Exactly one last-seat claim succeeds"],
         journeys: [],
+        ...(useCapacityGate ? { capacityProbe: probe } : {}),
       }, 900, 450);
       if (step === "backend-schema") return arvanJsonResponse(canonical, {
         files: [{ path: "db/schema.sql", content: CLASS_SCHEMA }], libraries: [], notes: "اسکیما آماده شد",
@@ -338,7 +348,29 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
       kind: "code", provider: "openai",
       runOverrides: { maxGatewayCalls: malformed ? 5 : 4, disableAutoRetry: true, disableAutoFallback: true },
     });
-    expect(await workOne(undefined, { runId })).toBe(true);
+    const verify = vi.fn(async () => ({
+      status: scenario === "capacity-gate-fail" ? "failed" as const : "passed" as const,
+      checks: [{ name: "last-seat-capacity", status: scenario === "capacity-gate-fail" ? "failed" as const : "passed" as const, detail: "capacity fixture" }],
+      log: "", screenshots: [],
+    }));
+    expect(await workOne(undefined, { runId, verify })).toBe(true);
+    if (useCapacityGate) {
+      expect(verify).toHaveBeenCalledOnce();
+      expect(verify).toHaveBeenCalledWith(expect.any(Array), "web", true, expect.any(AbortSignal), [], probe);
+    } else {
+      expect(verify).not.toHaveBeenCalled();
+    }
+    if (scenario === "capacity-gate-fail") {
+      const byKey = Object.fromEntries((await database.select().from(schema.agentTasks).where(eq(schema.agentTasks.runId, runId))).map((task) => [task.key, task]));
+      expect(byKey["backend-integration"]?.status).toBe("succeeded");
+      expect(byKey["capacity-acceptance"]?.status).toBe("failed");
+      const [run] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
+      expect(run).toMatchObject({ status: "failed" });
+      expect(run?.error).toContain("آزمون ظرفیت پاس نشد");
+      expect(await database.select().from(schema.generationJobs).where(eq(schema.generationJobs.id, runId))).toEqual([]);
+      expect(calls).toHaveLength(4);
+      return;
+    }
     if (malformed) {
       const tasks = await database.select().from(schema.agentTasks).where(eq(schema.agentTasks.runId, runId));
       const byKey = Object.fromEntries(tasks.map(task => [task.key, task]));

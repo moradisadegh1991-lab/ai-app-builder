@@ -88,7 +88,7 @@ export function parseAdaptiveModelAllowlist(raw = process.env.AI_ADAPTIVE_ARVAN_
 const sensitiveLogic =
   /رزرو|هم[‌ -]?زمان|موجودی|محاسب|پرداخت|سطح دسترسی|تراکنش|\b(?:bookings?|reservations?|concurren\w*|inventory|calculat\w*|payments?|permissions?|transactions?)\b/i;
 
-function hasCapacityConstraint(features: readonly string[]): boolean {
+export function hasCapacityConstraint(features: readonly string[]): boolean {
   const text = features.join(" ");
   const enrolls = /ثبت[‌\s-]*نام|پذیرش|\b(?:enrol\w*|registration|sign[ -]?up|admission)\b/i.test(text);
   const limits = /ظرفیت|سهمیه|تعداد جا|صندلی|\b(?:capacity|seats?|spots?|quota)\b/i.test(text);

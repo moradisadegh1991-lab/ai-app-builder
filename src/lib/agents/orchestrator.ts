@@ -24,6 +24,7 @@ import {
   roleProvider,
   type AgentRole,
   type AgentTaskInput,
+  type CapacityProbe,
   type Verification,
 } from "./contracts";
 import {
@@ -36,7 +37,18 @@ import {
 } from "./backend-stages";
 import { buildDeterministicFrontendFoundation } from "./frontend-foundation";
 import { ROLE_PROMPTS } from "./prompts";
-import { checkTypeScriptSyntax, healAndVerifyProject, type StaticVerificationResult } from "./verifier";
+import { checkTypeScriptSyntax, healAndVerifyProject, routeMatches, type StaticVerificationResult } from "./verifier";
+import { hasCapacityConstraint } from "../ai/adaptive-routing";
+
+const CAPACITY_CONTRACT = `
+For this enrollment project also return capacityProbe: {readPath,remainingPath,writePath,setup,contenders}.
+Paths are concrete same-origin /api/ paths with no query or parameters (use an existing sample class ID).
+remainingPath is an array of JSON keys (e.g. ["0","remaining"] for the first class); it must point to an integer.
+Use only fresh synthetic identities. Set setup to [] if the seeded class already has one place left, or include up to five registration bodies to leave exactly one place.
+contenders is an array of exactly two different valid registration bodies for that same class. The same POST endpoint serves setup and contenders.
+Require a guarded atomic capacity claim and a registration insert in one PostgreSQL transaction (including rollback) and a database invariant against exceeding capacity.
+Contract: contenders competing for the last place must yield exactly one HTTP 201 and one HTTP 409, and the same GET must then show zero remaining.
+`;
 
 export interface AgentContext {
   runId: string;
@@ -53,6 +65,7 @@ export interface AgentContext {
     needsBackend: boolean,
     signal: AbortSignal,
     journeys: z.infer<typeof architectureSchema>["journeys"],
+    capacityProbe?: CapacityProbe,
   ) => Promise<Verification>;
 }
 
@@ -352,6 +365,9 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
   }
 
   const spec = project.spec;
+  const requireCapacityProbe = stagedBackend && input.kind === "code" && project.template === "web" && spec.needsBackend &&
+    /^(1|true)$/i.test(process.env.AI_CAPACITY_ACCEPTANCE?.trim() ?? "") &&
+    hasCapacityConstraint([spec.appName, spec.summary, ...spec.features]);
   const blueprint = buildSpecBlueprint(project, spec);
   const codingRules = codeSystemPrompt(project.template, spec.needsBackend);
 
@@ -457,7 +473,7 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
         architectureSchema,
         archContext,
         3500,
-        undefined,
+        requireCapacityProbe ? ROLE_PROMPTS.architect + CAPACITY_CONTRACT : undefined,
         undefined,
         stagedBackend
           ? (res) => ({ ...res, data: validateArchitectureContract(res.data, spec.needsBackend) })
@@ -866,6 +882,29 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
     );
 
     if (passed && checkResult.rendered) {
+      if (requireCapacityProbe) {
+        const { files } = checkResult.rendered;
+        await store.step("capacity-acceptance", "reviewer", {
+          schemaVersion: 1,
+          probe: architectureData?.capacityProbe,
+          files,
+        }, async () => {
+          const probe = architectureData?.capacityProbe;
+          if (!probe) throw new Error("آزمون ظرفیت اجرا نشد: قرارداد سناریوی آخرین صندلی ندارد.");
+          const routes = architectureData?.api ?? [];
+          for (const [method, path] of [["GET", probe.readPath], ["POST", probe.writePath]] as const) {
+            if (!routeMatches(path, routes.filter((route) => route.method === method && route.path.split("/").length === path.split("/").length).map((route) => route.path))) {
+              throw new Error(`آزمون ظرفیت اجرا نشد: مسیر ${method} در قرارداد API نیست.`);
+            }
+          }
+          const result = await ctx.verify(files, project.template, true, ctx.signal, [], probe);
+          const check = result.checks.find((entry) => entry.name === "last-seat-capacity");
+          if (result.status !== "passed" || check?.status !== "passed") {
+            throw new Error(`آزمون ظرفیت پاس نشد: ${(check?.detail || result.log || "آزمون روی محیط ایزوله اجرا نشد").slice(0, 1000)}`);
+          }
+          return { check };
+        });
+      }
       return {
         code: {
           aiFiles,
