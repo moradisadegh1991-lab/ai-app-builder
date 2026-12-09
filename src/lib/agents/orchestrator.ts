@@ -3,10 +3,12 @@ import { z } from "zod";
 import { generateStructured } from "../ai";
 import { CompletionTruncatedError } from "../ai/errors";
 import { salvageCompletedFilesFromTruncatedJson } from "../ai/json";
+import { hasCapacityConstraint, isAdaptiveModelRoutingEnabled } from "../ai/adaptive-routing";
 import { SPEC_SYSTEM, specPrompt, codeOutputSchema, codeSystemPrompt } from "../ai/prompts";
 import { imagesOf, textFilesOf } from "../attachments";
 import { buildBusinessModulesBlueprint, businessModuleFiles } from "../business-modules";
 import type { schema } from "../db";
+import { HttpError } from "../http";
 import { resolveDesignTokens } from "../design-presets";
 import { buildTargetElementContract } from "../edit-target";
 import { buildSitemapGraph } from "../sitemap";
@@ -25,17 +27,38 @@ import {
   roleProvider,
   type AgentRole,
   type AgentTaskInput,
+  type CapacityProbe,
   type Verification,
 } from "./contracts";
+import {
+  BACKEND_LOGIC_MAX_OUTPUT_TOKENS,
+  BACKEND_SCHEMA_MAX_OUTPUT_TOKENS,
+  validateArchitectureContract,
+  validateBackendIntegrationStep,
+  validateBackendLogicStep,
+  validateBackendSchemaStep,
+} from "./backend-stages";
 import { buildDeterministicFrontendFoundation } from "./frontend-foundation";
 import { ROLE_PROMPTS } from "./prompts";
 import {
   buildProjectSymbolManifest,
+  checkTypeScriptSyntax,
+  routeMatches,
   extractErrorSnippets,
   healAndVerifyProject,
   verifyWebBundle,
   type StaticVerificationResult,
 } from "./verifier";
+
+const CAPACITY_CONTRACT = `
+For this enrollment project also return capacityProbe: {readPath,remainingPath,writePath,setup,contenders}.
+Paths are concrete same-origin /api/ paths with no query or parameters (use an existing sample class ID).
+remainingPath is an array of JSON keys (e.g. ["0","remaining"] for the first class); it must point to an integer.
+Use only fresh synthetic identities. Set setup to [] if the seeded class already has one place left, or include up to five registration bodies to leave exactly one place.
+contenders is an array of exactly two different valid registration bodies for that same class. The same POST endpoint serves setup and contenders.
+Require a guarded atomic capacity claim and a registration insert in one PostgreSQL transaction (including rollback) and a database invariant against exceeding capacity.
+Contract: contenders competing for the last place must yield exactly one HTTP 201 and one HTTP 409, and the same GET must then show zero remaining.
+`;
 
 export interface AgentContext {
   runId: string;
@@ -52,6 +75,7 @@ export interface AgentContext {
     needsBackend: boolean,
     signal: AbortSignal,
     journeys: z.infer<typeof architectureSchema>["journeys"],
+    capacityProbe?: CapacityProbe,
   ) => Promise<Verification>;
 }
 
@@ -278,9 +302,41 @@ function summarizeVerification(result: StaticVerificationResult, notesFromModel:
  *     * Full-stack apps/websites (needsBackend=true): Compact API/DB Contract Architect -> Parallel Frontend + Backend Builders -> Auto-Heal & In-Process TS Compiler + API Alignment Verification -> Surgical Debugger only if compiler finds real errors.
  * - Repair ("fix"): Direct Surgical Debugger -> Auto-Heal & In-Process TS Compiler Verification.
  */
+// Planning walks the same prompts/checkpoint keys as execution. If a parent
+// misses, descendants with unknown inputs cannot be credited as reusable.
+class MissingBaseCall extends Error {
+  constructor(readonly remaining = 1) { super("Base call not replayable"); }
+}
+class BasePlanComplete extends Error {}
+
 export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
+  const maxCalls = parseRunOverrides(ctx.input.runOverrides)?.maxGatewayCalls;
+  if (isAdaptiveModelRoutingEnabled() && maxCalls !== undefined) {
+    if (!ctx.store.replay || !ctx.store.usedGatewayCalls) {
+      throw new Error("پیش‌بررسی سقف تماس برای این اجرا در دسترس نیست.");
+    }
+    let required = 0;
+    try {
+      await executeAgents(ctx, true);
+    } catch (error) {
+      if (error instanceof MissingBaseCall) required = error.remaining;
+      else if (!(error instanceof BasePlanComplete)) throw error;
+    }
+    const used = await ctx.store.usedGatewayCalls();
+    if (!Number.isSafeInteger(used) || used < 0) throw new Error("تعداد تماس‌های قبلی قابل تأیید نیست.");
+    const remaining = Math.max(0, maxCalls - used);
+    if (required > remaining) {
+      throw new HttpError(429, `برای ادامهٔ این اجرا ${required.toLocaleString("fa-IR")} تماس پایه لازم است؛ ${remaining.toLocaleString("fa-IR")} تماس از سقف باقی مانده است.`);
+    }
+  }
+  return executeAgents(ctx, false);
+}
+
+async function executeAgents(ctx: AgentContext, planning: boolean): Promise<AgentResult> {
   const { project, input, store } = ctx;
   const runOverrides = parseRunOverrides(input.runOverrides);
+  const stagedBackend = isAdaptiveModelRoutingEnabled();
+  let architectureData: z.infer<typeof architectureSchema> | null = null;
 
   async function call<T>(
     key: string,
@@ -290,10 +346,18 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
     maxOutputTokens: number,
     system?: string,
     images?: { mime: string; data: string }[],
+    validate?: (res: { data: T; model: string }) => { data: T; model: string },
+    canReplay?: (res: { data: unknown; model: string }) => boolean,
   ) {
     const provider = roleProvider(role, input.provider);
-    const result = await store.step(key, role, { provider, prompt, system, images, schemaVersion: 2 }, () =>
-      generateStructured({
+    const stepInput = { provider, prompt, system, images, schemaVersion: 2 };
+    if (planning) {
+      const checkpoint = await store.replay!<{ data: unknown; model: string }>(key, stepInput, canReplay);
+      if (!checkpoint.hit) throw new MissingBaseCall();
+      return { ...checkpoint.output, data: output.parse(checkpoint.output.data) };
+    }
+    const result = await store.step(key, role, stepInput, async () => {
+      const generated = await generateStructured({
         userId: ctx.userId,
         projectId: project.id,
         runId: ctx.runId,
@@ -306,9 +370,24 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
         maxOutputTokens,
         images,
         signal: ctx.signal,
+        qualityProfile: input.qualityProfile,
         runOverrides,
-      }),
-    );
+        workload: {
+          step: key,
+          role,
+          promptBytes: Buffer.byteLength(prompt),
+          screens: project.spec?.screens.length ?? 0,
+          features: project.spec?.features ?? [],
+          entities: project.spec?.dataModel?.length ?? 0,
+          modules: project.spec?.businessModules?.length ?? 0,
+          needsBackend: Boolean(project.spec?.needsBackend),
+          writeRoutes: architectureData?.api.filter(({ method }) => method !== "GET").length ?? 0,
+          tables: architectureData?.tables?.length ?? 0,
+          hasImages: Boolean(images?.length),
+        },
+      });
+      return validate ? validate(generated) : generated;
+    }, canReplay);
     // Normalize replayed PostgreSQL jsonb outputs back through the Zod schema so
     // downstream JSON.stringify prompts keep identical key order and input_hash on Resume.
     return { ...result, data: output.parse(result.data) };
@@ -346,6 +425,9 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
   }
 
   const spec = project.spec;
+  const requireCapacityProbe = stagedBackend && input.kind === "code" && project.template === "web" && spec.needsBackend &&
+    /^(1|true)$/i.test(process.env.AI_CAPACITY_ACCEPTANCE?.trim() ?? "") &&
+    hasCapacityConstraint([spec.appName, spec.summary, ...spec.features]);
   const blueprint = buildSpecBlueprint(project, spec);
   const designJourneys = approvedDesignJourneys(spec);
   const codingRules = codeSystemPrompt(project.template, spec.needsBackend);
@@ -355,6 +437,8 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
   let libraries = (remixBase ? remixBase.libraries : (ctx.existing?.libraries ?? [])).filter((name) =>
     Object.hasOwn(ALLOWED_LIBRARIES[project.template], name),
   );
+  const splitFrontend = shouldSplitFrontendGeneration(input.kind, spec, remixBase);
+  const usesModelFoundation = splitFrontend && project.template === "expo";
   let model = "";
   let modelNotes = "";
   const ignoredChanges = new Set<string>();
@@ -416,8 +500,6 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
     aiFiles = mergeOwnedFiles(aiFiles, normalizedAccepted, role);
   }
 
-  let architectureData: z.infer<typeof architectureSchema> | null = null;
-
   if (input.kind === "fix" && aiFiles.length > 0) {
     // Direct surgical repair without re-architecting
     const result = await call(
@@ -461,7 +543,26 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
         instruction: input.instruction,
         ...(existingSummary ?? {}),
       });
-      const architecture = await call("architecture", "architect", architectureSchema, archContext, 3500);
+      const architecture = await call(
+        "architecture",
+        "architect",
+        architectureSchema,
+        archContext,
+        3500,
+        requireCapacityProbe ? ROLE_PROMPTS.architect + CAPACITY_CONTRACT : undefined,
+        undefined,
+        stagedBackend
+          ? (res) => ({ ...res, data: validateArchitectureContract(res.data, spec.needsBackend) })
+          : undefined,
+      ).catch((error: unknown) => {
+        if (error instanceof MissingBaseCall) {
+          // No exact descendant input until the architecture exists. In an
+          // edit the new architecture may choose to keep the backend, but an
+          // unconfirmed skip must not authorize calls we cannot finish.
+          throw new MissingBaseCall(input.kind === "fix" ? 2 : 4 + Number(usesModelFoundation));
+        }
+        throw error;
+      });
       architectureData = architecture.data;
     }
 
@@ -511,8 +612,23 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
         (f) => !f.path.startsWith("server/") && !f.path.startsWith("db/"),
       );
       const frontendBaseSystem = `${codeSystemPrompt(project.template, spec.needsBackend, "frontend")}\n${ROLE_PROMPTS.frontend}`;
-      const splitFrontend = shouldSplitFrontendGeneration(input.kind, spec, remixBase);
       const entryFilePath = project.template === "expo" ? "App.tsx" : "src/App.tsx";
+
+      type FrontendOutput = { data: z.infer<typeof codeOutputSchema>; model: string };
+      const frontendSyntaxIssues = (data: FrontendOutput["data"]) =>
+        filterOwnedFiles(data.files, "frontend", false)
+          .filter(({ path }) => /\.[cm]?[jt]sx?$/i.test(path))
+          .flatMap(({ path, content }) => checkTypeScriptSyntax(path, content, true));
+      const validateFrontend = stagedBackend ? (result: FrontendOutput) => {
+        const first = frontendSyntaxIssues(result.data)[0];
+        if (first) throw new Error(`اعتبارسنجی فرانت‌اند ناموفق بود: ${first.file}:${first.line ?? 1} — ${first.message}`);
+        return result;
+      } : undefined;
+      // Preserve valid old checkpoints and use the same test for planning and execution.
+      const canReplayFrontend = stagedBackend ? (result: { data: unknown; model: string }) => {
+        const parsed = codeOutputSchema.safeParse(result?.data);
+        return parsed.success && frontendSyntaxIssues(parsed.data).length === 0;
+      } : undefined;
 
       const runFrontend = async () => {
         const templateExports = buildTemplateExportsSummary(project.template, project.slug, spec);
@@ -531,6 +647,9 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
               JSON.stringify(promptPayload),
               maxTokens,
               systemPrompt,
+              undefined,
+              validateFrontend,
+              canReplayFrontend,
             );
             return {
               files: out.data.files,
@@ -572,6 +691,9 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
               }),
               FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
               `${frontendBaseSystem}\nCONTINUATION PASS: Already-completed files are saved and listed in completedPaths + availableExports. Output ONLY the remaining unfinished files and ${entryFilePath}.`,
+              undefined,
+              validateFrontend,
+              canReplayFrontend,
             );
 
             return {
@@ -602,23 +724,26 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
           };
         }
 
+        const foundationInput = {
+          mode: "deterministic-foundation-v1",
+          template: project.template,
+          kind: project.kind,
+          slug: project.slug,
+          spec,
+        };
+        const buildFoundation = async () => ({
+          model: "deterministic-foundation",
+          data: buildDeterministicFrontendFoundation(project, spec),
+        });
+        async function previewFoundation() {
+          const saved = await store.replay!<Awaited<ReturnType<typeof buildFoundation>>>("frontend-foundation", foundationInput);
+          return saved.hit ? saved.output : buildFoundation();
+        }
         const foundation =
           project.template !== "expo"
-            ? await store.step(
-                "frontend-foundation",
-                "frontend",
-                {
-                  mode: "deterministic-foundation-v1",
-                  template: project.template,
-                  kind: project.kind,
-                  slug: project.slug,
-                  spec,
-                },
-                async () => ({
-                  model: "deterministic-foundation",
-                  data: buildDeterministicFrontendFoundation(project, spec),
-                }),
-              )
+            ? await (planning
+                ? previewFoundation()
+                : store.step("frontend-foundation", "frontend", foundationInput, buildFoundation))
             : await call(
                 "frontend-foundation",
                 "frontend",
@@ -634,7 +759,13 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
                 }),
                 FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS,
                 `${frontendBaseSystem}\nPHASE 1 OF 2 (FOUNDATION ONLY): Ignore the ${entryFilePath} entry-file requirement for this step only — Phase 2 will output ${entryFilePath} and every approved screen. Keep exports clean, strictly typed, and compact (well under ${FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS} tokens).`,
-              );
+                undefined,
+                validateFrontend,
+                canReplayFrontend,
+              ).catch((error: unknown) => {
+                if (error instanceof MissingBaseCall) throw new MissingBaseCall(2);
+                throw error;
+              });
 
         const acceptedFoundation = filterOwnedFiles(foundation.data.files, "frontend", false);
         const foundationFiles = mergeOwnedFiles(existingFrontendFiles, acceptedFoundation, "frontend");
@@ -664,29 +795,106 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
         };
       };
 
+      const backendBaseSystem = `${codeSystemPrompt(project.template, spec.needsBackend, "backend")}\n${ROLE_PROMPTS.backend}`;
+      const existingBackendFiles = aiFiles.filter((f) => f.path.startsWith("server/") || f.path.startsWith("db/"));
+
+      const runBackendSteps = async () => {
+        if (!runBackend) return null;
+
+        if (!stagedBackend) {
+          const res = await call(
+            "backend",
+            "backend",
+            codeOutputSchema,
+            JSON.stringify({
+              ...sharedContract,
+              existingFiles: existingBackendFiles,
+            }),
+            16000,
+            backendBaseSystem,
+          );
+          return {
+            fileBatches: [res.data.files],
+            libraries: res.data.libraries,
+            notes: res.data.notes,
+            model: res.model,
+          };
+        }
+
+        // Dependent, validated, checkpointed backend sub-steps behind AI_ADAPTIVE_MODEL_ROUTING=1:
+        // 1) architecture (already checkpointed above) -> 2) backend-schema -> 3) backend-logic -> 4) backend-integration
+        const existingSchemaFiles = existingBackendFiles.filter((f) => f.path === "db/schema.sql");
+        const schemaStep = await call(
+          "backend-schema",
+          "backend",
+          codeOutputSchema,
+          JSON.stringify({
+            ...sharedContract,
+            backendPhase: {
+              phase: "schema",
+              goal: "Generate ONLY db/schema.sql with idempotent PostgreSQL DDL (CREATE TABLE IF NOT EXISTS, constraints, indexes, and minimal seed data) matching architecture.tables. Do NOT output server/*.ts or frontend files.",
+            },
+            existingFiles: existingSchemaFiles,
+          }),
+          BACKEND_SCHEMA_MAX_OUTPUT_TOKENS,
+          `${backendBaseSystem}\nBACKEND STAGE 1 OF 2 (DATA & SCHEMA ONLY): Output ONLY db/schema.sql with valid, idempotent PostgreSQL DDL implementing every table in architecture.tables. Do NOT output server/app.ts or frontend files yet.`,
+          undefined,
+          (res) => ({ ...res, data: validateBackendSchemaStep(res.data, architectureData) }),
+        ).catch((error: unknown) => {
+          if (error instanceof MissingBaseCall) throw new MissingBaseCall(2);
+          throw error;
+        });
+
+        const validatedSchemaFile = schemaStep.data.files.find((f) => f.path === "db/schema.sql")!;
+        const existingServerFiles = existingBackendFiles.filter((f) => f.path.startsWith("server/"));
+        const logicStep = await call(
+          "backend-logic",
+          "backend",
+          codeOutputSchema,
+          JSON.stringify({
+            ...sharedContract,
+            backendPhase: {
+              phase: "logic",
+              validatedSchemaPath: validatedSchemaFile.path,
+              validatedSchemaSql: validatedSchemaFile.content,
+              goal: "db/schema.sql is already validated and checkpointed. Generate ONLY server/app.ts (exporting `export const app = createApi()`) and optional server/*.ts helpers implementing every route and exact JSON response shape in architecture.api against validatedSchemaSql. Do NOT repeat db/schema.sql.",
+            },
+            existingFiles: [...existingServerFiles, validatedSchemaFile],
+          }),
+          BACKEND_LOGIC_MAX_OUTPUT_TOKENS,
+          `${backendBaseSystem}\nBACKEND STAGE 2 OF 2 (SERVER LOGIC ONLY): db/schema.sql is already validated in backendPhase.validatedSchemaSql. Output ONLY server/app.ts (with \`export const app = createApi()\`) and optional server/*.ts helpers implementing every route and exact JSON request/response shape from architecture.api. Do NOT repeat db/schema.sql.`,
+          undefined,
+          (res) => ({
+            ...res,
+            data: validateBackendLogicStep(res.data, {
+              template: project.template,
+              architecture: architectureData,
+              readOnlyPaths,
+            }),
+          }),
+        );
+
+        return {
+          fileBatches: [schemaStep.data.files, logicStep.data.files],
+          libraries: [...schemaStep.data.libraries, ...logicStep.data.libraries],
+          notes: logicStep.data.notes || schemaStep.data.notes,
+          model: logicStep.model,
+        };
+      };
+
       // Run frontend and (when needed) backend specialists in parallel with strict path ownership.
       // Promise.allSettled ensures both settle cleanly before propagating any error.
-      const results = await Promise.allSettled([
-        runFrontend(),
-        runBackend
-          ? call(
-              "backend",
-              "backend",
-              codeOutputSchema,
-              JSON.stringify({
-                ...sharedContract,
-                existingFiles: aiFiles.filter((f) => f.path.startsWith("server/") || f.path.startsWith("db/")),
-              }),
-              16000,
-              `${codeSystemPrompt(project.template, spec.needsBackend, "backend")}\n${ROLE_PROMPTS.backend}`,
-            ).then((res) => ({
-              fileBatches: [res.data.files],
-              libraries: res.data.libraries,
-              notes: res.data.notes,
-              model: res.model,
-            }))
-          : Promise.resolve(null),
-      ]);
+      const results = await Promise.allSettled([runFrontend(), runBackendSteps()]);
+      if (planning) {
+        let missing = 0;
+        for (const result of results) {
+          if (result.status === "fulfilled") continue;
+          if (!(result.reason instanceof MissingBaseCall)) throw result.reason;
+          missing += result.reason.remaining;
+        }
+        if (missing > 0) throw new MissingBaseCall(missing);
+        throw new BasePlanComplete();
+      }
 
       for (let i = 0; i < results.length; i++) {
         const res = results[i]!;
@@ -703,8 +911,36 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
           if (res.value.notes) modelNotes = res.value.notes;
         }
       }
+
+      if (stagedBackend && runBackend) {
+        const lockedSet = new Set(templateLockedPaths(project.template, project.slug, spec, libraries));
+        await store.step(
+          "backend-integration",
+          "reviewer",
+          {
+            schemaVersion: 2,
+            architecture: architectureData,
+            libraries,
+            files: aiFiles.map(({ path, content }) => ({ path, content })),
+          },
+          async () => {
+            const { checkpoint } = validateBackendIntegrationStep({
+              template: project.template,
+              slug: project.slug,
+              spec,
+              architecture: architectureData,
+              aiFiles,
+              libraries,
+              lockedPaths: lockedSet,
+            });
+            return checkpoint;
+          },
+        );
+      }
     }
   }
+
+  if (planning) throw new BasePlanComplete();
 
   // ---------------------------------------------------------------- Stage 3: Deterministic Auto-Heal + TS Compiler Verification + Surgical Self-Healing
   const shared = {
@@ -726,6 +962,7 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
         aiFiles,
         libraries,
         lockedPaths: lockedSet,
+        checkResponseContracts: stagedBackend,
       });
     } catch (error) {
       if (error instanceof WorkflowYield) throw error;
@@ -831,6 +1068,29 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
     );
 
     if (passed && checkResult.rendered) {
+      if (requireCapacityProbe) {
+        const { files } = checkResult.rendered;
+        await store.step("capacity-acceptance", "reviewer", {
+          schemaVersion: 1,
+          probe: architectureData?.capacityProbe,
+          files,
+        }, async () => {
+          const probe = architectureData?.capacityProbe;
+          if (!probe) throw new Error("آزمون ظرفیت اجرا نشد: قرارداد سناریوی آخرین صندلی ندارد.");
+          const routes = architectureData?.api ?? [];
+          for (const [method, path] of [["GET", probe.readPath], ["POST", probe.writePath]] as const) {
+            if (!routeMatches(path, routes.filter((route) => route.method === method && route.path.split("/").length === path.split("/").length).map((route) => route.path))) {
+              throw new Error(`آزمون ظرفیت اجرا نشد: مسیر ${method} در قرارداد API نیست.`);
+            }
+          }
+          const result = await ctx.verify(files, project.template, true, ctx.signal, [], probe);
+          const check = result.checks.find((entry) => entry.name === "last-seat-capacity");
+          if (result.status !== "passed" || check?.status !== "passed") {
+            throw new Error(`آزمون ظرفیت پاس نشد: ${(check?.detail || result.log || "آزمون روی محیط ایزوله اجرا نشد").slice(0, 1000)}`);
+          }
+          return { check };
+        });
+      }
       return {
         code: {
           aiFiles,

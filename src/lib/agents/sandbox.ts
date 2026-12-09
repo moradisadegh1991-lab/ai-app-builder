@@ -41,7 +41,7 @@ export function command(
 }
 
 /** Only a dedicated worker imports this module. Never run generated code on the web server. */
-export const verifyInSandbox: AgentContext["verify"] = async (files, template, needsBackend, signal, journeys) => {
+export const verifyInSandbox: AgentContext["verify"] = async (files, template, needsBackend, signal, journeys, capacityProbe) => {
   const checks: Verification["checks"] = [];
   let log = "";
   const suffix = randomBytes(8).toString("hex");
@@ -313,6 +313,22 @@ export const verifyInSandbox: AgentContext["verify"] = async (files, template, n
         : "node /opt/runner/serve.mjs",
     ]);
     if (start.code) throw new Error("Cannot start sandbox app");
+    if (capacityProbe) {
+      const testName = `i2a-capacity-${suffix}`;
+      containers.push(testName);
+      const test = await docker([
+        "run", "--rm", "--name", testName, "--network", network, "--read-only",
+        "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=64", "--memory=256m",
+        "--user", `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`,
+        "-v", `${path.resolve("worker/capacity.mjs")}:/opt/runner/capacity.mjs:ro`,
+        "-e", `I2A_CAPACITY_PROBE=${JSON.stringify(capacityProbe)}`,
+        buildImage, "node", "/opt/runner/capacity.mjs",
+      ]);
+      if (test.code) throw new Error("Isolated capacity test runner did not complete");
+      const result = JSON.parse(test.output) as { passed: boolean; detail: string };
+      checks.push({ name: "last-seat-capacity", status: result.passed === true ? "passed" : "failed", detail: result.detail });
+      return { status: result.passed === true ? "passed" : "failed", checks, log: log.slice(-2000), screenshots: [] };
+    }
     const browserName = `i2a-browser-${suffix}`;
     containers.push(browserName);
     const browser = await docker(

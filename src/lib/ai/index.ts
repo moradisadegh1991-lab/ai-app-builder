@@ -11,6 +11,13 @@ import { estimateToman } from "./cost-estimate";
 import { isLiaraGateway, liaraCatalogPrice, parseConfiguredModelPrice } from "./liara-pricing";
 import { configuredLiaraPrice } from "./admin-pricing";
 import { resolveRoleModelOverride } from "./agent-models";
+import {
+  isAdaptiveModelRoutingEnabled,
+  parseAdaptiveModelAllowlist,
+  selectAdaptiveArvanFallback,
+  type ModelWorkload,
+} from "./adaptive-routing";
+import type { BuildQualityProfileId } from "./build-advisor";
 import { arvanDefaultModel, arvanFallbackModel, arvanReferenceRate, arvanResponseMatchesRequestedModel } from "./arvan-reference";
 import { AI_PROVIDERS, AI_PROVIDER_LABELS, type AiProviderId, type CompletionImage } from "./types";
 import { reserveUsage, settleUsage, tokenReservation, releaseUsage } from "../workflows/budgets";
@@ -53,10 +60,18 @@ function validArvanGateway(gateway: string | undefined) {
 function gatewayPrice(gateway: string | undefined, source: string | null, model: string) {
   if (!arvanEnabled()) return configuredLiaraPrice(gateway, source, model);
   if (source !== "platform" || !validArvanGateway(gateway)) return Promise.resolve(null);
+  return Promise.resolve(arvanTariff(model));
+}
+
+function arvanTariff(model: string) {
   const raw = process.env.ARVAN_MODEL_PRICING_JSON;
-  if (!raw) return Promise.resolve(arvanReferenceRate(model));
-  const p = parseConfiguredModelPrice(raw, model);
-  return Promise.resolve(p ? { ...p, source: "environment-estimate" as const } : null);
+  if (!raw) return arvanReferenceRate(model);
+  const price = parseConfiguredModelPrice(raw, model);
+  return price ? { ...price, source: "environment-estimate" as const } : null;
+}
+
+function hasCurrentArvanTariff(model: string) {
+  return estimateToman(arvanTariff(model), 1, 1) !== null;
 }
 
 /** Accepts both full gateway IDs ("google/gemini-3.7-flash") and bare names ("gemini-3.7-flash"). */
@@ -173,7 +188,10 @@ export interface StructuredCallOptions<T> {
   maxOutputTokens: number;
   runId?: string;
   role?: AgentRole;
+  workload?: ModelWorkload;
   signal?: AbortSignal;
+  /** Optional user-selected budget/quality profile resolved authoritatively on the server. */
+  qualityProfile?: BuildQualityProfileId;
   /** Optional overrides scoped strictly to this single workflow run. */
   runOverrides?: RunOverrides;
 }
@@ -212,6 +230,17 @@ function waitForRetry(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+function resolveArvanFallbackCandidate(
+  role: AgentRole | undefined,
+  currentModel: string,
+  workload: ModelWorkload | undefined,
+): string | undefined {
+  if (isAdaptiveModelRoutingEnabled()) {
+    return selectAdaptiveArvanFallback(currentModel, workload, parseAdaptiveModelAllowlist().filter(hasCurrentArvanTariff));
+  }
+  return arvanFallbackModel(role, currentModel);
+}
+
 /**
  * Runs one model call that must return JSON matching `schema`, enforcing the
  * plan's usage windows and recording token usage for cost control.
@@ -234,6 +263,9 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
       arvanEnabled: useArvan,
       economy,
       runRoleModels: runOverrides?.roleModels,
+      qualityProfile: options.qualityProfile,
+      workload: options.workload,
+      canUseAutomaticModel: hasCurrentArvanTariff,
     });
     if (useArvan && !model)
       throw new HttpError(503, "مدل این نقش در درگاه آروان هنوز تنظیم نشده است.");
@@ -348,7 +380,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
           );
         }
         if (useArvan && !disableFallback && error instanceof AiProviderError && error.status === 424 && !switchedToFallback) {
-          const candidate = arvanFallbackModel(options.role, key.model);
+          const candidate = resolveArvanFallbackCandidate(options.role, key.model, options.workload);
           const priced = candidate && Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate));
           if (priced && candidate) {
             // A 424 may have billed upstream; retain its hold and reserve the alternate call separately.
@@ -366,7 +398,10 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
           arvanRateLimitRetries < MAX_ARVAN_RATE_LIMIT_RETRIES
         ) {
           arvanRateLimitRetries++;
-          const candidate = !switchedToFallback && !disableFallback ? arvanFallbackModel(options.role, key.model) : undefined;
+          const candidate =
+            !switchedToFallback && !disableFallback
+              ? resolveArvanFallbackCandidate(options.role, key.model, options.workload)
+              : undefined;
           const fallbackQuote =
             candidate && (isDeveloper || Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate)));
           const usableFallback = fallbackQuote ? candidate : undefined;

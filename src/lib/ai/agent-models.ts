@@ -1,3 +1,10 @@
+import {
+  isAdaptiveModelRoutingEnabled,
+  parseAdaptiveModelAllowlist,
+  selectAdaptiveArvanModel,
+  type ModelWorkload,
+} from "./adaptive-routing";
+import { resolveQualityProfileModel, type BuildQualityProfileId } from "./build-advisor";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -84,7 +91,8 @@ export function saveAgentModelOverrides(input: Partial<Record<AgentRole, string 
  * 1) Per-run model override (strictly scoped to one workflow run)
  * 2) Saved Developer/Admin global override
  * 3) Environment variable (ARVAN_AGENT_<ROLE>_... or AGENT_<ROLE>_...)
- * 4) Default Arvan role model (when Arvan gateway is enabled)
+ * 4) Opt-in adaptive Arvan recommendation for the current workload
+ * 5) Default Arvan role model (when Arvan gateway is enabled)
  */
 export function resolveRoleModelOverride(
   role: AgentRole,
@@ -92,6 +100,9 @@ export function resolveRoleModelOverride(
     arvanEnabled: boolean;
     economy: boolean;
     runRoleModels?: Partial<Record<AgentRole, string>>;
+    qualityProfile?: BuildQualityProfileId;
+    workload?: ModelWorkload;
+    canUseAutomaticModel?: (model: string) => boolean;
   },
 ): string | undefined {
   const perRun = opts.runRoleModels?.[role]?.trim();
@@ -105,7 +116,24 @@ export function resolveRoleModelOverride(
   if (saved) return saved;
   const suffix = opts.economy ? "ECONOMY_MODEL" : "MODEL";
   if (opts.arvanEnabled) {
-    return process.env[`ARVAN_AGENT_${role.toUpperCase()}_${suffix}`] ?? arvanDefaultModels[role];
+    const adaptive = isAdaptiveModelRoutingEnabled();
+    // Commercial tier affects only existing admin env overrides. Automatic routing
+    // consumes the same verified catalogue and workload signals for every plan.
+    const configured = process.env[`ARVAN_AGENT_${role.toUpperCase()}_${suffix}`] ??
+      (adaptive ? process.env[`ARVAN_AGENT_${role.toUpperCase()}_MODEL`] : undefined);
+    if (configured !== undefined) return configured;
+    if (adaptive) {
+      const verifiedModelIds = parseAdaptiveModelAllowlist().filter(id => opts.canUseAutomaticModel?.(id) ?? true);
+      if (opts.qualityProfile && !opts.workload?.hasImages) {
+        const model = resolveQualityProfileModel(opts.qualityProfile, role, opts.workload?.step);
+        if (verifiedModelIds.includes(model)) return model;
+      }
+      if (opts.workload?.role === role) {
+        const choice = selectAdaptiveArvanModel(opts.workload, { verifiedModelIds });
+        if (choice) return choice.model;
+      }
+    }
+    return arvanDefaultModels[role];
   }
   return process.env[`AGENT_${role.toUpperCase()}_${suffix}`];
 }

@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  BUILD_QUALITY_PROFILES,
+  type BuildQualityProfileId,
+  type ComplexityLevel,
+} from "../ai/build-advisor";
 import type { AiProviderId } from "../ai/types";
 import type { PreviewEditTarget } from "../edit-target";
 import type { GeneratedFile } from "../templates/types";
@@ -54,6 +59,32 @@ const optionalClampedText = (max = 2000, fallback = "") =>
     (v) => (typeof v === "string" ? v.trim().slice(0, max) : v === undefined || v === null ? fallback : String(v).slice(0, max)),
     z.string().max(max),
   );
+const MAX_API_CONTRACT_JSON_CHARS = 16_000;
+const apiContractText = (fallback = "", maxPlain = 2000, maxJson = MAX_API_CONTRACT_JSON_CHARS) =>
+  z.preprocess((v) => {
+    if (v === undefined || v === null) return fallback;
+    if (typeof v === "string") {
+      const trimmed = v.trim();
+      if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+        try {
+          JSON.parse(trimmed);
+          // Preserve complete, valid JSON strings without ever slicing mid-JSON.
+          return trimmed;
+        } catch {
+          // Fall through to plain-text clamping for non-JSON strings.
+        }
+      }
+      return trimmed.slice(0, maxPlain);
+    }
+    if (typeof v === "object") {
+      // Preserve structured JSON contracts instead of coercing to "[object Object]" or slicing mid-JSON.
+      return JSON.stringify(v);
+    }
+    if (typeof v === "number" || typeof v === "boolean") {
+      return JSON.stringify(v);
+    }
+    return String(v).slice(0, maxPlain);
+  }, z.string().max(maxJson));
 const text = clampedText(2000);
 
 export const journeySchema = z.object({
@@ -102,6 +133,20 @@ const apiPathSchema = z.preprocess((v) => {
   return `/api/${trimmed}`;
 }, z.string().regex(/^\/api\//));
 
+const concreteApiPath = z.string().max(180).regex(/^\/api\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+$/);
+const testBody = z.record(z.string().max(60), z.union([z.string().max(256), z.number().finite(), z.boolean(), z.null()]))
+  .refine((body) => Object.keys(body).length > 0 && Object.keys(body).length <= 16);
+export const capacityProbeSchema = z.object({
+  readPath: concreteApiPath,
+  remainingPath: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,60}$/)).min(1).max(5),
+  writePath: concreteApiPath,
+  setup: z.array(testBody).max(5).default([]),
+  contenders: z.tuple([testBody, testBody]),
+}).refine(({ contenders: [a, b] }) =>
+  JSON.stringify(Object.entries(a).sort()) !== JSON.stringify(Object.entries(b).sort()),
+  "Use two distinct synthetic registrations");
+export type CapacityProbe = z.infer<typeof capacityProbeSchema>;
+
 export const architectureSchema = z.object({
   summary: optionalClampedText(2000, "معماری پروژه"),
   modules: z
@@ -114,8 +159,8 @@ export const architectureSchema = z.object({
         method: apiMethodSchema,
         path: apiPathSchema,
         // A bodyless GET/DELETE legitimately has an empty request description.
-        request: optionalClampedText(2000, ""),
-        response: optionalClampedText(2000, "JSON"),
+        request: apiContractText("", 2000),
+        response: apiContractText("JSON", 2000),
       }),
     )
     .max(30)
@@ -139,6 +184,7 @@ export const architectureSchema = z.object({
       .filter((parsed) => parsed.success)
       .map((parsed) => parsed.data);
   }, z.array(journeySchema).max(5).default([])),
+  capacityProbe: capacityProbeSchema.optional(),
   /** On edits, false skips re-running the backend specialist when existing server/db files need no change. */
   touchBackend: z.boolean().optional(),
 });
@@ -194,6 +240,14 @@ export interface Verification {
   log: string;
   screenshots: { name: string; mime: string; data: string }[];
 }
+export const buildQualityProfileSchema = z.enum(BUILD_QUALITY_PROFILES);
+
+export interface WorkflowAdvisorMeta {
+  complexityScore: number;
+  complexityLevel: ComplexityLevel;
+  recommendedProfile: BuildQualityProfileId;
+}
+
 export interface AgentTaskInput {
   kind: "spec" | "code" | "edit" | "fix";
   provider: AiProviderId;
@@ -203,6 +257,10 @@ export interface AgentTaskInput {
   instruction?: string;
   editTarget?: PreviewEditTarget;
   auto?: boolean;
+  /** User-chosen budget/quality profile resolved authoritatively on the server. */
+  qualityProfile?: BuildQualityProfileId;
+  /** Server-stamped project complexity snapshot used for empirical advisor calibration. */
+  advisorMeta?: WorkflowAdvisorMeta;
   /** Optional overrides scoped exclusively to this single workflow run. */
   runOverrides?: RunOverrides;
 }
