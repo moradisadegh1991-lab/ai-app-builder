@@ -63,6 +63,26 @@ beforeEach(async () => {
 });
 
 describe("migrations and durable execution", () => {
+  it("pins the approved design to a queued run and prevents resuming it after a new approval", async () => {
+    const first = await approveSpec(project, {
+      ...spec,
+      screens: [...spec.screens, { name: "رزرو", purpose: "انتخاب", elements: [] }],
+      designFlow: { screens: ["خانه", "رزرو"], buttons: ["رزرو نوبت"] },
+    });
+    const revision = first.spec?.designFlow?.revision;
+    expect(revision).toMatch(/^[a-f0-9-]{36}$/);
+    const same = await approveSpec(first, first.spec!);
+    expect(same.spec?.designFlow?.revision).toBe(revision);
+    const runId = await enqueueWorkflow(user, same, { kind: "code", provider: "openai" });
+    expect((await claimRun(runId))?.input.approvedDesignRevision).toBe(revision);
+    await expect(approveSpec(same, { ...same.spec!, primaryColor: "#111111" })).rejects.toMatchObject({ status: 409 });
+
+    await database.execute(sql`update workflow_runs set status='failed' where id=${runId}`);
+    const changed = await approveSpec(same, { ...same.spec!, primaryColor: "#111111" });
+    expect(changed.spec?.designFlow?.revision).not.toBe(revision);
+    await expect(resumeWorkflow(user, changed)).rejects.toMatchObject({ status: 409 });
+  });
+
   it("persists administrator tariffs and uses them only for the exact Liara platform model", async () => {
     const model = "google/gemini-2.5-pro";
     await saveTariff(user!.id, { model, inputTomanPerMillion: 100, outputTomanPerMillion: 400 });

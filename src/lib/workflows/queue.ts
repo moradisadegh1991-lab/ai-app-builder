@@ -48,14 +48,15 @@ export async function enqueueWorkflow(user: schema.User, project: schema.Project
   if ((input.kind === "edit" || input.kind === "fix") && !project.currentGenerationId)
     throw new HttpError(400, "کد قبلی پیدا نشد.");
   const isDev = isDeveloperEmail(user.email);
-  let normalizedInput: AgentTaskInput = input;
+  const revision = input.kind === "spec" ? undefined : project.spec?.designFlow?.revision;
+  let normalizedInput: AgentTaskInput = { ...input, approvedDesignRevision: revision };
   if (input.runOverrides !== undefined) {
     if (!isDev) {
       throw new HttpError(403, "تنظیمات اختصاصی مدل و سقف هزینهٔ اجرا فقط برای حساب توسعه‌دهنده مجاز است.");
     }
     const parsedOverrides = parseRunOverrides(input.runOverrides);
     normalizedInput = {
-      ...input,
+      ...normalizedInput,
       ...(parsedOverrides ? { runOverrides: parsedOverrides } : {}),
     };
   }
@@ -121,6 +122,8 @@ export async function resumeWorkflow(user: schema.User, project: schema.Project)
       join latest l on l.id = r.id
       join project p on p.id = r.project_id
       where r.status = 'failed'
+        and (r.input->>'kind' = 'spec' or
+          (r.input->>'approvedDesignRevision') is not distinct from (p.spec->'designFlow'->>'revision'))
         and r.base_generation_id is not distinct from p.current_generation_id
     ), resumed as (
       update workflow_runs

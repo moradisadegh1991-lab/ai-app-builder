@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { decryptSecret, encryptSecret } from "./crypto";
@@ -22,10 +23,22 @@ import { appSpecSchema, type AppSpec } from "./spec";
 import { slugify, workflowFile } from "./templates";
 
 export async function approveSpec(project: schema.Project, edited?: AppSpec) {
-  const spec = edited ? appSpecSchema.parse(edited) : project.spec;
-  if (!spec) throw new HttpError(400, "ابتدا نیازمندی‌ها را تولید کنید.");
+  const candidate = edited ?? project.spec;
+  if (!candidate) throw new HttpError(400, "ابتدا نیازمندی‌ها را تولید کنید.");
+  const spec = appSpecSchema.parse(candidate);
   const forced = project.kind === "app" ? project.needsCloud : null;
   if (forced !== null) spec.needsBackend = forced;
+  if (spec.designFlow) {
+    const previous = appSpecSchema.safeParse(project.spec);
+    const previousFlow = previous.success ? previous.data.designFlow : undefined;
+    const comparable = { ...spec, designFlow: { ...spec.designFlow, revision: undefined } };
+    const previousComparable = previous.success && previousFlow
+      ? { ...previous.data, designFlow: { ...previousFlow, revision: undefined } }
+      : undefined;
+    // The approval, not the browser, owns the artifact revision.
+    spec.designFlow.revision = previousFlow?.revision && JSON.stringify(comparable) === JSON.stringify(previousComparable)
+      ? previousFlow.revision : randomUUID();
+  }
   try {
     await db().execute(sql`select approve_project_requirements(${project.id}::uuid,${JSON.stringify(spec)}::jsonb)`);
   } catch (error) {
