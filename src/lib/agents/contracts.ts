@@ -65,11 +65,16 @@ export const journeySchema = z.object({
           action: z.literal("click"),
           role: z.enum(["button", "link", "tab", "checkbox"]),
           name: clampedText(150),
+          exact: z.boolean().optional(),
         }),
         z.object({
           action: z.literal("fill"),
           label: clampedText(150),
           value: optionalClampedText(300, ""),
+        }),
+        z.object({
+          action: z.literal("expectHeading"),
+          name: clampedText(150),
         }),
         z.object({
           action: z.literal("expectText"),
@@ -192,6 +197,8 @@ export interface Verification {
 export interface AgentTaskInput {
   kind: "spec" | "code" | "edit" | "fix";
   provider: AiProviderId;
+  /** Internal pin for the design revision approved before this run was queued. */
+  approvedDesignRevision?: string;
   feedback?: string;
   instruction?: string;
   editTarget?: PreviewEditTarget;

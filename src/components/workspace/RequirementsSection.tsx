@@ -4,9 +4,11 @@ import { useEffect, useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { DESIGN_STYLE_PRESETS, resolveDesignPreset, type DesignStyleId, type DesignStylePreset } from "@/lib/design-presets";
 import { formatLocalizedNumber, pickLang, type AppLanguage } from "@/lib/i18n";
-import type { AppSpec } from "@/lib/spec";
+import { appSpecSchema, type AppSpec } from "@/lib/spec";
+import { validateDesignFlow } from "@/lib/design-flow";
 import { Icon } from "../ui/Icon";
 import { BrandAssetsCard } from "./BrandAssetsCard";
+import { DesignFlowPreview } from "./DesignFlowPreview";
 import { BusinessModulesPicker } from "./BusinessModulesPicker";
 import { Section } from "./parts";
 import { SitemapPreview } from "./SitemapPreview";
@@ -114,6 +116,7 @@ export function RequirementsSection({
     setDraft((prev) => {
       if (!prev) return prev;
       const next = updater(prev);
+      if (next.designFlow && !validateDesignFlow(next.designFlow, next.screens)) delete next.designFlow;
       setRawJson(JSON.stringify(next, null, 2));
       setJsonError(null);
       return next;
@@ -215,7 +218,15 @@ export function RequirementsSection({
     let edited: AppSpec | undefined;
     if (rawJson && rawJson !== originalJson) {
       try {
-        edited = JSON.parse(rawJson) as AppSpec;
+        const parsed = appSpecSchema.safeParse(JSON.parse(rawJson));
+        if (!parsed.success) {
+          const designError = parsed.error.issues.some(issue => issue.path[0] === "designFlow");
+          setJsonError(designError
+            ? pickLang(lang, "مسیر طراحی یا متن دکمه‌ها را بررسی کنید.", "تحقق من مسار التصميم ونصوص الأزرار.", "Check the design flow and its button labels.")
+            : pickLang(lang, "فیلدهای نیازمندی‌ها را بررسی کنید.", "تحقق من حقول المتطلبات.", "Check the requirements fields."));
+          return;
+        }
+        edited = parsed.data;
       } catch {
         setJsonError(
           pickLang(
@@ -506,6 +517,9 @@ export function RequirementsSection({
           onMakeEntry={makeScreenEntry}
         />
 
+        <DesignFlowPreview spec={draft} disabled={disabled}
+          onChange={designFlow => updateDraft(current => ({ ...current, designFlow }))} />
+
         <div className="grid gap-5 lg:grid-cols-2">
           {/* Screens */}
           <div>
@@ -776,6 +790,8 @@ export function RequirementsSection({
           </button>
         </div>
 
+        {jsonError && <p role="alert" className="mt-1.5 text-sm text-danger-fg">{jsonError}</p>}
+
         <div className="divider" />
 
         {/* AI Revision with quick chips */}
@@ -849,10 +865,8 @@ export function RequirementsSection({
               const nextRaw = event.target.value;
               setRawJson(nextRaw);
               try {
-                const parsed = JSON.parse(nextRaw) as Partial<AppSpec>;
-                if (parsed && typeof parsed === "object" && Array.isArray(parsed.screens) && Array.isArray(parsed.features)) {
-                  setDraft(parsed as AppSpec);
-                }
+                const parsed = appSpecSchema.safeParse(JSON.parse(nextRaw));
+                if (parsed.success) setDraft(parsed.data);
                 setJsonError(null);
               } catch {
                 // Keep raw text editable while user types; validate on save.
@@ -860,7 +874,6 @@ export function RequirementsSection({
             }}
             aria-invalid={jsonError ? true : undefined}
           />
-          {jsonError && <p className="mt-1.5 text-sm text-danger-fg">{jsonError}</p>}
         </details>
       </div>
     </Section>

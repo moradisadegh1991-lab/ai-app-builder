@@ -1,3 +1,4 @@
+import { approvedDesignJourneys } from "../design-flow";
 import { z } from "zod";
 import { generateStructured } from "../ai";
 import { CompletionTruncatedError } from "../ai/errors";
@@ -196,6 +197,10 @@ export function buildSpecBlueprint(project: schema.Project, spec: AppSpec) {
       })),
       edges: sitemap.edges,
     },
+    ...(spec.designFlow?.revision ? {
+      approvedDesignFlow: spec.designFlow,
+      designAcceptance: "Start at the first approved screen. Show each exact screen name as a visible semantic heading; each exact button label must navigate to the next listed screen as an accessible button.",
+    } : {}),
     screens: spec.screens,
     features: spec.features,
     ...(spec.valueProposition ? { valueProposition: spec.valueProposition } : {}),
@@ -330,6 +335,8 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
       imagesOf(project.attachments),
     );
     if (project.kind === "app") result.data.needsBackend = project.needsCloud;
+    // Only the user's approval endpoint can create an approved flow.
+    delete result.data.designFlow;
     return { spec: result.data };
   }
 
@@ -340,6 +347,7 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
 
   const spec = project.spec;
   const blueprint = buildSpecBlueprint(project, spec);
+  const designJourneys = approvedDesignJourneys(spec);
   const codingRules = codeSystemPrompt(project.template, spec.needsBackend);
 
   const remixBase = resolveRemixBase(project.template, spec, ctx.existing);
@@ -773,6 +781,25 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
       }
     }
 
+    if (designJourneys.length && checkResult.verification.status === "passed" && checkResult.rendered) {
+      const result = project.template === "expo" ? undefined : await ctx.verify(
+        checkResult.rendered.files, project.template, spec.needsBackend, ctx.signal, designJourneys,
+      );
+      const status = result?.status === "passed" || result?.status === "failed" ? result.status : "skipped";
+      const detail = status === "passed" ? "Approved navigation flow passed in the browser."
+        : status === "failed" ? result!.checks.filter(check => check.status === "failed").map(check => check.detail).join("\n").slice(0, 1000)
+        : "Browser verification unavailable. Walk through the approved design in the preview.";
+      checkResult.verification.checks.push({ name: "approved-design-flow", status, detail });
+      if (status === "failed") {
+        checkResult.verification.status = "failed";
+        checkResult.issues.push({
+          severity: "blocking", category: "entry", file: "src/App.tsx",
+          message: detail || "The approved design flow failed in the browser.",
+          fix: "Implement the approved screen titles and button navigation exactly as specified.",
+        });
+      }
+    }
+
     const passed = checkResult.verification.status === "passed" && Boolean(checkResult.rendered);
     const summary = passed
       ? summarizeVerification(checkResult, modelNotes)
@@ -813,6 +840,8 @@ export async function runAgents(ctx: AgentContext): Promise<AgentResult> {
             ...checkResult.rendered.warnings,
             ...checkResult.autoFixes,
             ...ignoredChanges,
+            ...(checkResult.verification.checks.some(check => check.name === "approved-design-flow" && check.status === "skipped")
+              ? ["آزمون مرورگر برای مسیر طراحی اجرا نشد. مسیر تأییدشده را در پیش‌نمایش بررسی کنید."] : []),
           ],
           notes: summary,
           model,

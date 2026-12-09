@@ -1,3 +1,4 @@
+import { approvedDesignJourneys } from "@/lib/design-flow";
 import { describe, expect, it } from "vitest";
 import { buildSpecBlueprint } from "@/lib/agents/orchestrator";
 import type { schema } from "@/lib/db";
@@ -186,4 +187,34 @@ describe("Sitemap Preview Graph Builder (P1-4)", () => {
     const appGraph = buildSitemapGraph(spec, "app");
     expect(appGraph.navigationPattern).toContain("تب پایین");
   });
+});
+
+it("uses the reviewed route and exact button labels for both the blueprint and browser journey", () => {
+  const value = {
+    appName: "کلینیک",
+    summary: "رزرو نوبت",
+    features: ["رزرو نوبت"],
+    screens: [
+      { name: "خانه", purpose: "معرفی" },
+      { name: "زمان", purpose: "انتخاب" },
+      { name: "پزشک", purpose: "معرفی پزشکان" },
+    ],
+    designFlow: {
+      revision: "77c642e4-7a87-44b7-983b-fb07ca2a2057",
+      screens: ["خانه", "پزشک", "زمان"],
+      buttons: ["انتخاب پزشک", "انتخاب وقت"],
+    },
+  };
+  const reviewed = appSpecSchema.parse(value);
+  expect(buildSpecBlueprint({ kind: "website", template: "web" } as Parameters<typeof buildSpecBlueprint>[0], reviewed)
+    .approvedDesignFlow).toEqual(value.designFlow);
+  expect(approvedDesignJourneys(reviewed)[0]?.steps).toEqual([
+    { action: "expectHeading", name: "خانه" },
+    { action: "click", role: "button", name: "انتخاب پزشک", exact: true },
+    { action: "expectHeading", name: "پزشک" },
+    { action: "click", role: "button", name: "انتخاب وقت", exact: true },
+    { action: "expectHeading", name: "زمان" },
+  ]);
+  expect(appSpecSchema.safeParse({ ...value, designFlow: { ...value.designFlow, screens: ["خانه", "پزشک", "حذف‌شده"] } }).success).toBe(false);
+  expect(approvedDesignJourneys({ ...reviewed, designFlow: { ...value.designFlow, revision: undefined } })).toEqual([]);
 });

@@ -16,7 +16,7 @@ const screenshots = [];
 async function clickJourneyTarget(page, step) {
   let targets = page.getByRole(step.role, { name: step.name, exact: true }).filter({ visible: true });
   let fuzzy = false;
-  if ((await targets.count()) === 0) {
+  if (!step.exact && (await targets.count()) === 0) {
     // Allow icons, badges or punctuation around the core label (e.g. "+ افزودن" matching "افزودن").
     targets = page.getByRole(step.role, { name: step.name, exact: false }).filter({ visible: true });
     fuzzy = true;
@@ -91,6 +91,8 @@ try {
         for (const step of journey.steps) {
           if (step.action === "click") await clickJourneyTarget(page, step);
           else if (step.action === "fill") await fillJourneyField(page, step);
+          else if (step.action === "expectHeading")
+            await page.getByRole("heading", { name: step.name, exact: true }).filter({ visible: true }).first().waitFor({ state: "visible" });
           else if (step.action === "expectText")
             await page.getByText(step.text, { exact: false }).filter({ visible: true }).first().waitFor({ state: "visible" });
         }

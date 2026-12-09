@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { designFlowSchema, validateDesignFlow } from "./design-flow";
 import { BUSINESS_MODULE_IDS, normalizeBusinessModules } from "./business-modules/ids";
 import { DEFAULT_DESIGN_STYLE, DESIGN_STYLE_IDS, isDesignStyleId } from "./design-presets";
 import { isStarterKitId, STARTER_KIT_IDS } from "./starter-kits/ids";
@@ -39,6 +40,7 @@ export const appSpecSchema = z.object({
   designStyle: z
     .preprocess((v) => (isDesignStyleId(v) ? v : DEFAULT_DESIGN_STYLE), z.enum(DESIGN_STYLE_IDS))
     .default(DEFAULT_DESIGN_STYLE),
+  designFlow: designFlowSchema.optional(),
   valueProposition: z.string().max(500).default(""),
   userFlows: z.array(z.string().max(300)).max(12).default([]),
   sampleContent: z.array(z.string().max(240)).max(10).default([]),
@@ -58,6 +60,10 @@ export const appSpecSchema = z.object({
       z.array(z.enum(BUSINESS_MODULE_IDS)).max(BUSINESS_MODULE_IDS.length),
     )
     .default([]),
+}).superRefine((spec, ctx) => {
+  if (spec.designFlow && !validateDesignFlow(spec.designFlow, spec.screens)) {
+    ctx.addIssue({ code: "custom", path: ["designFlow"], message: "The design flow must begin at the first screen and use distinct, existing screens with one button per transition." });
+  }
 });
 
 export type AppSpec = z.infer<typeof appSpecSchema>;

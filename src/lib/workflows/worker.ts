@@ -78,6 +78,8 @@ export async function workOne(
     const project = await getOwnedProject(run.user_id, run.project_id);
     if (project.currentGenerationId !== run.base_generation_id)
       throw new Error("نسخه پروژه پس از ورود به صف تغییر کرده است.");
+    if (run.input.kind !== "spec" && run.input.approvedDesignRevision !== project.spec?.designFlow?.revision)
+      throw new Error("طرح تأییدشده تغییر کرده است. ساخت جدیدی از آخرین طرح شروع کنید.");
     const store = taskStore(run, signal, options.slice);
     const [committed] = await db().select().from(schema.generationJobs).where(eq(schema.generationJobs.id, run.id));
     let failureLog: string | undefined;

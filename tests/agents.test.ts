@@ -123,6 +123,33 @@ beforeEach(() => {
 });
 
 describe("lean spec-driven compiler-verified orchestration", () => {
+  it("passes the exact approved design journey from the build to the sandbox", async () => {
+    const reviewed = appSpecSchema.parse({
+      ...offlineSpec,
+      screens: [...offlineSpec.screens, { name: "ثبت", purpose: "ثبت یادداشت" }],
+      designFlow: {
+        revision: "77c642e4-7a87-44b7-983b-fb07ca2a2057",
+        screens: ["یادداشت‌ها", "ثبت"],
+        buttons: ["یادداشت تازه"],
+      },
+    });
+    const ctx = context(reviewed);
+    model.mockImplementation(async options => ({
+      data: options.schema.parse(offlineFrontend), model: "model-frontend",
+    }));
+    const result = await runAgents(ctx);
+    expect(result.code).toBeDefined();
+    expect(ctx.verify).toHaveBeenCalledOnce();
+    expect(ctx.verify).toHaveBeenCalledWith(
+      expect.any(Array), "web", false, ctx.signal,
+      [{ name: "Approved design flow", steps: [
+        { action: "expectHeading", name: "یادداشت‌ها" },
+        { action: "click", role: "button", name: "یادداشت تازه", exact: true },
+        { action: "expectHeading", name: "ثبت" },
+      ] }],
+    );
+  });
+
   it("normalizes forgiving architecture & code schemas so minor model quirks never cause 502", () => {
     const parsedArch = architectureSchema.parse({
       summary: "Compact API",
