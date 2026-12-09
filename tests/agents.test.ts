@@ -377,4 +377,115 @@ describe("lean spec-driven compiler-verified orchestration", () => {
     vi.stubEnv("AGENT_DESIGNER_PROVIDER", "unknown");
     expect(() => roleProvider("designer", "openai")).toThrow("Invalid provider");
   });
+
+  it("preserves structured JSON API request/response contracts without coercing to [object Object] or slicing mid-JSON, while keeping plain string checkpoints compatible", () => {
+    const largeContractResponse = {
+      "201": {
+        registration: { id: "uuid", courseId: "uuid", fullName: "string", phone: "string", createdAt: "iso-8601" },
+        remainingCapacity: "number",
+        notes: "x".repeat(2200),
+      },
+      "409": { code: "CLASS_FULL", error: "ظرفیت کارگاه تکمیل شده است." },
+    };
+    const structuredRaw = {
+      summary: "Class registration contract",
+      api: [
+        {
+          method: "GET",
+          path: "/api/course",
+          request: "",
+          response: { id: "uuid", title: "string", capacity: "number", remainingCapacity: "number" },
+        },
+        {
+          method: "POST",
+          path: "/api/registrations",
+          request: { fullName: "string", phone: "string" },
+          response: largeContractResponse,
+        },
+      ],
+    };
+
+    const parsed = architectureSchema.parse(structuredRaw);
+    expect(parsed.api[0]!.request).toBe("");
+    expect(parsed.api[0]!.response).not.toContain("[object Object]");
+    expect(JSON.parse(parsed.api[0]!.response)).toEqual(structuredRaw.api[0]!.response);
+    expect(JSON.parse(parsed.api[1]!.request)).toEqual(structuredRaw.api[1]!.request);
+    // Must stay valid complete JSON even when exceeding the old 2000-char plain-text clamp
+    expect(parsed.api[1]!.response.length).toBeGreaterThan(2000);
+    expect(JSON.parse(parsed.api[1]!.response)).toEqual(largeContractResponse);
+
+    // Re-parsing a persisted checkpoint must remain strictly idempotent
+    expect(architectureSchema.parse(parsed)).toEqual(parsed);
+
+    // Legacy plain-string contracts and checkpoints remain untouched and compatible
+    const legacyCheckpoint = {
+      summary: "Legacy plain text",
+      api: [
+        { method: "GET", path: "/api/classes", request: "", response: "Class[]" },
+        { method: "POST", path: "/api/classes/:id/enroll", request: "name and contact", response: "201 or 409" },
+      ],
+    };
+    const legacyParsed = architectureSchema.parse(legacyCheckpoint);
+    expect(legacyParsed.api[0]).toEqual({ method: "GET", path: "/api/classes", request: "", response: "Class[]" });
+    expect(legacyParsed.api[1]).toEqual({
+      method: "POST",
+      path: "/api/classes/:id/enroll",
+      request: "name and contact",
+      response: "201 or 409",
+    });
+    expect(architectureSchema.parse(legacyParsed)).toEqual(legacyParsed);
+  });
+
+  it("delivers the exact same structured JSON API contract to both frontend and backend specialists", async () => {
+    const structuredArch = {
+      summary: "Class API contract",
+      modules: [{ name: "registrations", responsibility: "Enroll students" }],
+      api: [
+        {
+          method: "GET",
+          path: "/api/course",
+          request: "",
+          response: { id: "uuid", title: "string", capacity: "number", remainingCapacity: "number" },
+        },
+        {
+          method: "POST",
+          path: "/api/registrations",
+          request: { fullName: "string", phone: "string" },
+          response: {
+            "201": { registration: { id: "uuid", fullName: "string", phone: "string" }, remainingCapacity: "number" },
+            "409": { code: "CLASS_FULL", error: "ظرفیت کارگاه تکمیل شده است." },
+          },
+        },
+      ],
+      tables: [{ name: "courses", columns: ["id uuid primary key", "capacity int not null"] }],
+      acceptance: ["POST /api/registrations returns 201 or 409 CLASS_FULL"],
+      journeys: [],
+    };
+    const original = model.getMockImplementation()!;
+    model.mockImplementation(async (options) => {
+      if (options.role === "architect") {
+        // Simulate generateStructured parsing the model output through architectureSchema
+        return { data: architectureSchema.parse(structuredArch), model: "openai/gpt-5.4" };
+      }
+      return original(options);
+    });
+
+    const ctx = context(fullstackSpec);
+    await runAgents(ctx);
+
+    const feCall = model.mock.calls.find(([o]) => o.role === "frontend")?.[0];
+    const beCall = model.mock.calls.find(([o]) => o.role === "backend")?.[0];
+    expect(feCall).toBeDefined();
+    expect(beCall).toBeDefined();
+
+    const feArch = JSON.parse(feCall!.prompt).architecture;
+    const beArch = JSON.parse(beCall!.prompt).architecture;
+    expect(feArch.api).toEqual(beArch.api);
+    expect(JSON.stringify(feArch.api)).not.toContain("[object Object]");
+    expect(JSON.parse(feArch.api[1].request)).toEqual({ fullName: "string", phone: "string" });
+    expect(JSON.parse(feArch.api[1].response)).toEqual({
+      "201": { registration: { id: "uuid", fullName: "string", phone: "string" }, remainingCapacity: "number" },
+      "409": { code: "CLASS_FULL", error: "ظرفیت کارگاه تکمیل شده است." },
+    });
+  });
 });

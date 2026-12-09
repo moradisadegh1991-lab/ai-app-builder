@@ -1,3 +1,4 @@
+import { isAdaptiveModelRoutingEnabled, parseAdaptiveModelAllowlist } from "../ai/adaptive-routing";
 import { randomUUID, createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { isDeveloperEmail } from "../platform/developer";
@@ -5,7 +6,13 @@ import { db, schema } from "../db";
 import { HttpError } from "../http";
 import { enforce } from "../rate-limit";
 import { queryRows } from "./sql";
-import { parseRunOverrides, type AgentTaskInput, type RunOverrides } from "../agents/contracts";
+import {
+  buildQualityProfileSchema,
+  parseRunOverrides,
+  type AgentTaskInput,
+  type RunOverrides,
+} from "../agents/contracts";
+import { assessProjectComplexity, type BuildQualityProfileId } from "../ai/build-advisor";
 import type { AiProviderId } from "../ai/types";
 import { WorkflowYield } from "./yield";
 
@@ -48,13 +55,36 @@ export async function enqueueWorkflow(user: schema.User, project: schema.Project
   if ((input.kind === "edit" || input.kind === "fix") && !project.currentGenerationId)
     throw new HttpError(400, "کد قبلی پیدا نشد.");
   const isDev = isDeveloperEmail(user.email);
-  const revision = input.kind === "spec" ? undefined : project.spec?.designFlow?.revision;
-  let normalizedInput: AgentTaskInput = { ...input, approvedDesignRevision: revision };
-  if (input.runOverrides !== undefined) {
+  const { advisorMeta: _ignoredClientAdvisorMeta, qualityProfile, ...sanitizedInput } = input;
+  const complexity = assessProjectComplexity({
+    kind: sanitizedInput.kind === "spec" ? "spec" : "code",
+    idea: project.idea,
+    spec: project.spec,
+    textLength: project.idea.length,
+    screens: project.spec?.screens.length ?? 1,
+    needsBackend: project.spec?.needsBackend ?? project.needsCloud ?? false,
+    attachments: project.attachments?.length ?? 0,
+    template: project.template,
+  });
+  let normalizedInput: AgentTaskInput = {
+    ...sanitizedInput,
+    approvedDesignRevision: input.kind === "spec" ? undefined : project.spec?.designFlow?.revision,
+    advisorMeta: {
+      complexityScore: complexity.score,
+      complexityLevel: complexity.level,
+      recommendedProfile: complexity.recommendedProfile,
+    },
+  };
+  if (qualityProfile !== undefined && isAdaptiveModelRoutingEnabled() &&
+      process.env.AI_GATEWAY_KIND === "arvan" && parseAdaptiveModelAllowlist().length > 0) {
+    const parsedProfile = buildQualityProfileSchema.parse(qualityProfile);
+    normalizedInput = { ...normalizedInput, qualityProfile: parsedProfile };
+  }
+  if (sanitizedInput.runOverrides !== undefined) {
     if (!isDev) {
       throw new HttpError(403, "تنظیمات اختصاصی مدل و سقف هزینهٔ اجرا فقط برای حساب توسعه‌دهنده مجاز است.");
     }
-    const parsedOverrides = parseRunOverrides(input.runOverrides);
+    const parsedOverrides = parseRunOverrides(sanitizedInput.runOverrides);
     normalizedInput = {
       ...normalizedInput,
       ...(parsedOverrides ? { runOverrides: parsedOverrides } : {}),
@@ -90,11 +120,12 @@ export async function enqueueWorkflow(user: schema.User, project: schema.Project
 export async function enqueueFreshCodeRun(
   user: schema.User,
   project: schema.Project,
-  options: { provider?: AiProviderId; runOverrides?: RunOverrides } = {},
+  options: { provider?: AiProviderId; qualityProfile?: BuildQualityProfileId; runOverrides?: RunOverrides } = {},
 ) {
   return enqueueWorkflow(user, project, {
     kind: "code",
     provider: options.provider ?? (project.aiProvider as AiProviderId),
+    ...(options.qualityProfile ? { qualityProfile: options.qualityProfile } : {}),
     ...(options.runOverrides ? { runOverrides: options.runOverrides } : {}),
   });
 }
@@ -166,26 +197,48 @@ export function inputHash(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
+type Replay<T> = { hit: true; output: T } | { hit: false };
 export interface TaskStore {
-  step<T>(key: string, role: string, input: unknown, action: () => Promise<T>): Promise<T>;
+  step<T>(key: string, role: string, input: unknown, action: () => Promise<T>, canReplay?: (output: T) => boolean): Promise<T>;
   evaluation(round: number, report: unknown, passed: boolean): Promise<void>;
+  replay?<T>(key: string, input: unknown, canReplay?: (output: T) => boolean): Promise<Replay<T>>;
+  usedGatewayCalls?(): Promise<number>;
 }
 export function taskStore(run: ClaimedRun, signal: AbortSignal, slice = false): TaskStore {
   let phase: string | undefined;
+  async function replay<T>(key: string, input: unknown, canReplay?: (output: T) => boolean): Promise<Replay<T>> {
+    signal.throwIfAborted();
+    const [existing] = await queryRows<{ status: string; input_hash: string; output: T }>(
+      sql`select status,input_hash,output from agent_tasks where run_id=${run.id} and key=${key}`,
+    );
+    return existing?.status === "succeeded" && existing.input_hash === inputHash(input) && (!canReplay || canReplay(existing.output))
+      ? { hit: true, output: existing.output }
+      : { hit: false };
+  }
   return {
-    async step<T>(key: string, role: string, input: unknown, action: () => Promise<T>) {
+    replay,
+    async usedGatewayCalls() {
       signal.throwIfAborted();
+      // Same run-wide count as reserveUsage, including held and released rows.
+      const [row] = await queryRows<{ total: string | number }>(
+        sql`select count(*)::bigint as total from usage_reservations where run_id=${run.id}::uuid`,
+      );
+      return Number(row?.total);
+    },
+    async step<T>(key: string, role: string, input: unknown, action: () => Promise<T>, canReplay?: (output: T) => boolean) {
+      const existing = await replay<T>(key, input, canReplay);
+      if (existing.hit) return existing.output;
       const hash = inputHash(input);
-      const existing = await queryRows<{
-        status: string;
-        input_hash: string;
-        output: T;
-      }>(sql`select status,input_hash,output from agent_tasks where run_id=${run.id} and key=${key}`);
-      if (existing[0]?.status === "succeeded" && existing[0].input_hash === hash) return existing[0].output;
-      // Keep deterministic frontend-foundation + frontend/backend parallel, moving each
-      // subsequent phase to a new invocation when slicing is enabled.
+      // Keep deterministic frontend-foundation + frontend/backend sub-steps in the implementation phase,
+      // moving each subsequent phase to a new invocation when slicing is enabled.
       const group =
-        key === "frontend-foundation" || key === "frontend" || key === "backend" ? "implementation" : key;
+        key === "frontend-foundation" ||
+        key === "frontend" ||
+        key === "backend" ||
+        key === "backend-schema" ||
+        key === "backend-logic"
+          ? "implementation"
+          : key;
       if (slice && phase && phase !== group) throw new WorkflowYield();
       phase = group;
       const rows = await queryRows(sql`insert into agent_tasks (run_id,key,role,input_hash)

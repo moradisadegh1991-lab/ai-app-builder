@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
+import { AGENT_LABELS } from "@/lib/agents/contracts";
+import { assessProjectComplexity, type BuildQualityProfileId } from "@/lib/ai/build-advisor";
 import type { BusinessModuleId } from "@/lib/business-modules/catalog";
 import type { PreviewEditTarget } from "@/lib/edit-target";
 import {
@@ -16,6 +18,7 @@ import type { ProjectView } from "@/lib/projects";
 import type { ShowcaseCategory } from "@/lib/showcase-shared";
 import { Icon, type IconName } from "../ui/Icon";
 import { BrandAssetsCard } from "./BrandAssetsCard";
+import { BuildQualitySelector } from "./BuildQualitySelector";
 import { BusinessModulesPicker } from "./BusinessModulesPicker";
 import { CloudApkBuildCard } from "./CloudApkBuildCard";
 import { DiffSummaryPanel } from "./DiffSummaryPanel";
@@ -165,7 +168,7 @@ export function CodeSection({
   project: ProjectView;
   base?: string;
   disabled: boolean;
-  onGenerate: () => void;
+  onGenerate: (qualityProfile?: BuildQualityProfileId) => void;
   onEdit?: (instruction: string, target?: PreviewEditTarget | null) => Promise<boolean>;
   onApplyModules?: (modules: BusinessModuleId[], applyWithAi: boolean) => Promise<boolean>;
   onPublishManaged?: (subdomain?: string) => Promise<boolean>;
@@ -192,6 +195,26 @@ export function CodeSection({
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [restoredBanner, setRestoredBanner] = useState<string | null>(null);
   const quickEditInputRef = useRef<HTMLInputElement | null>(null);
+
+  const advisorInput = useMemo(
+    () => ({
+      kind: "code" as const,
+      idea: project.idea,
+      spec: project.spec,
+      textLength: project.idea.length,
+      screens: project.spec?.screens.length ?? 1,
+      needsBackend: project.spec?.needsBackend ?? project.needsCloud ?? false,
+      attachments: project.attachments.length,
+      template: project.template,
+    }),
+    [project.idea, project.spec, project.needsCloud, project.attachments.length, project.template],
+  );
+  const recommendedProfile = useMemo(() => assessProjectComplexity(advisorInput).recommendedProfile, [advisorInput]);
+  const [selectedProfile, setSelectedProfile] = useState<BuildQualityProfileId>(recommendedProfile);
+
+  useEffect(() => {
+    setSelectedProfile(recommendedProfile);
+  }, [recommendedProfile]);
 
   const activeGenerationId = project.generation?.id ?? null;
 
@@ -524,13 +547,22 @@ export function CodeSection({
             ))}
           </div>
 
+          {/* 4-Tier Complexity, Cost & Quality Advisor */}
+          <BuildQualitySelector
+            input={advisorInput}
+            base={base}
+            selected={selectedProfile}
+            onSelect={setSelectedProfile}
+            disabled={disabled}
+          />
+
           {/* One-Click Launch CTA */}
           <div className="flex flex-col items-center gap-3 rounded-2xl border border-primary-line bg-primary-soft/45 p-5 text-center sm:p-6">
             <button
               type="button"
               className="btn-primary btn-lg min-h-12 px-7 text-sm font-extrabold shadow-xs"
               disabled={disabled}
-              onClick={onGenerate}
+              onClick={() => onGenerate(selectedProfile)}
             >
               <Icon name="sparkles" size={18} />
               {isWebsite
@@ -695,7 +727,7 @@ export function CodeSection({
             <Icon name="download" size={14} />
             {pickLang(lang, "دانلود سورس", "تنزيل الكود", "Download source")}
           </button>
-          <button type="button" className="btn-secondary btn-sm" disabled={disabled} onClick={onGenerate}>
+          <button type="button" className="btn-secondary btn-sm" disabled={disabled} onClick={() => onGenerate(selectedProfile)}>
             <Icon name="refresh" size={14} />
             {pickLang(lang, "ساخت مجدد از اول", "إعادة البناء من البداية", "Regenerate")}
           </button>
