@@ -203,9 +203,9 @@ describe("Build Advisor E2E: profile model routing, budget guards, telemetry, an
       profile: "precise",
       allowGptFlagship: "0",
       expected: {
-        architecture: "Gemini-2.5-Pro",
+        architecture: "Kimi-K2.6",
         frontend: "Gemini-2.5-Flash",
-        "backend-schema": "Gemini-2.5-Pro",
+        "backend-schema": "Gemini-3.1-Pro-Preview",
         "backend-logic": "Kimi-K2.6",
       },
     },
@@ -214,7 +214,7 @@ describe("Build Advisor E2E: profile model routing, budget guards, telemetry, an
       allowGptFlagship: "0",
       expected: {
         architecture: "Gemini-3.1-Pro-Preview",
-        frontend: "Kimi-K2.6",
+        frontend: "Gemini-2.5-Flash",
         "backend-schema": "Gemini-3.1-Pro-Preview",
         "backend-logic": "Gemini-3.1-Pro-Preview",
       },
@@ -224,7 +224,7 @@ describe("Build Advisor E2E: profile model routing, budget guards, telemetry, an
       allowGptFlagship: "1",
       expected: {
         architecture: "Gemini-3.1-Pro-Preview",
-        frontend: "Kimi-K2.6",
+        frontend: "Gemini-2.5-Flash",
         "backend-schema": "Gemini-3.1-Pro-Preview",
         "backend-logic": "Gemini-3.1-Pro-Preview",
       },
@@ -265,6 +265,7 @@ describe("Build Advisor E2E: profile model routing, budget guards, telemetry, an
       const [storedRun] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
       expect(storedRun?.input.qualityProfile).toBe(profile);
       expect(storedRun?.input.advisorMeta).toEqual({
+        modelRevision: 2,
         complexityScore: 66,
         complexityLevel: "complex",
         recommendedProfile: "precise",
@@ -361,6 +362,7 @@ describe("Build Advisor E2E: profile model routing, budget guards, telemetry, an
             provider: "openai",
             qualityProfile: item.profile,
             advisorMeta: {
+              modelRevision: 2,
               complexityScore: 66,
               complexityLevel: "complex",
               recommendedProfile: "precise",

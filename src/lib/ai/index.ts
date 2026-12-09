@@ -247,7 +247,7 @@ function resolveArvanFallbackCandidate(
  */
 export async function generateStructured<T>(options: StructuredCallOptions<T>): Promise<{ data: T; model: string }> {
   const runOverrides = parseRunOverrides(options.runOverrides);
-  const disableFallback = autoFallbackDisabled() || Boolean(runOverrides?.disableAutoFallback);
+  const disableFallback = autoFallbackDisabled() || Boolean(runOverrides?.disableAutoFallback || options.images?.length);
   const disableRetry = autoRetryDisabled() || Boolean(runOverrides?.disableAutoRetry);
   const { plan: callerPlan, isDeveloper } = await activePlan(options.userId);
   // A burst guard on top of the plan's token windows (developers are never request-throttled).

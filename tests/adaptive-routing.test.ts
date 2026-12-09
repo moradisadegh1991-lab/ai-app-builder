@@ -59,13 +59,13 @@ describe("opt-in decoupled adaptive Arvan routing (no GPT/Claude)", () => {
       capability: "fast_ui",
     });
     expect(selectAdaptiveArvanModel(archContract, policy)).toMatchObject({
-      model: "Gemini-2.5-Pro",
+      model: "Kimi-K2.6",
       tier: "complex",
       reason: "sensitive-server-logic",
       capability: "contract_reasoning",
     });
     expect(selectAdaptiveArvanModel(schemaStep, policy)).toMatchObject({
-      model: "Gemini-2.5-Pro",
+      model: "Kimi-K2.6",
       tier: "complex",
       reason: "sensitive-server-logic",
       capability: "contract_reasoning",
@@ -110,8 +110,8 @@ describe("opt-in decoupled adaptive Arvan routing (no GPT/Claude)", () => {
 
     const paidArch = resolveRoleModelOverride("architect", { arvanEnabled: true, economy: false, workload: archContract });
     const freeArch = resolveRoleModelOverride("architect", { arvanEnabled: true, economy: true, workload: archContract });
-    expect(paidArch).toBe("Gemini-2.5-Pro");
-    expect(freeArch).toBe("Gemini-2.5-Pro");
+    expect(paidArch).toBe("Kimi-K2.6");
+    expect(freeArch).toBe("Kimi-K2.6");
   });
 
   it("strictly excludes GPT and Claude from adaptive routing and experimental fallback even if listed in allowlist", () => {
@@ -120,9 +120,10 @@ describe("opt-in decoupled adaptive Arvan routing (no GPT/Claude)", () => {
     expect(isDisallowedAdaptiveModel("Claude-Sonnet-4.6")).toBe(true);
     expect(isDisallowedAdaptiveModel("anthropic/claude-sonnet-4.6")).toBe(true);
     expect(isDisallowedAdaptiveModel("Kimi-K2.6")).toBe(false);
-    expect(isDisallowedAdaptiveModel("Gemini-2.5-Pro")).toBe(false);
+    expect(isDisallowedAdaptiveModel("Gemini-2.5-Pro")).toBe(true);
+    expect(isDisallowedAdaptiveModel("google/gemini-2.5-pro")).toBe(true);
 
-    expect(parseAdaptiveModelAllowlist("Gemini-2.5-Flash,GPT-5.4,Claude-Sonnet-4.6,Kimi-K2.6")).toEqual([
+    expect(parseAdaptiveModelAllowlist("Gemini-2.5-Flash,GPT-5.4,Claude-Sonnet-4.6,Kimi-K2.6,Gemini-2.5-Pro")).toEqual([
       "Gemini-2.5-Flash",
       "Kimi-K2.6",
     ]);
@@ -143,7 +144,7 @@ describe("opt-in decoupled adaptive Arvan routing (no GPT/Claude)", () => {
         "Kimi-K2.6",
         "Gemini-2.5-Pro",
       ]),
-    ).toBe("Gemini-2.5-Pro");
+    ).toBeUndefined();
     expect(
       selectAdaptiveArvanFallback("Gemini-2.5-Pro", archContract, [
         "Gemini-2.5-Flash",
@@ -169,7 +170,7 @@ describe("opt-in decoupled adaptive Arvan routing (no GPT/Claude)", () => {
     const legacy = resolveRoleModelOverride("architect", opts);
 
     vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
-    expect(resolveRoleModelOverride("architect", opts)).toBe("Gemini-2.5-Pro");
+    expect(resolveRoleModelOverride("architect", opts)).toBe("Kimi-K2.6");
     // Explicit env override wins over adaptive routing (even on economy plan)
     vi.stubEnv("ARVAN_AGENT_ARCHITECT_MODEL", "Kimi-K2.6");
     expect(resolveRoleModelOverride("architect", opts)).toBe("Kimi-K2.6");

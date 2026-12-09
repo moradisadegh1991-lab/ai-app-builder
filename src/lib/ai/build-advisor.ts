@@ -4,6 +4,7 @@ import type { AppTemplate } from "../db/schema";
 import type { AppSpec } from "../spec";
 
 export const BUILD_QUALITY_PROFILES = ["economy", "balanced", "precise", "flagship"] as const;
+export const BUILD_PROFILE_MODEL_REVISION = 2;
 export type BuildQualityProfileId = (typeof BUILD_QUALITY_PROFILES)[number];
 
 export type ComplexityLevel = "simple" | "standard" | "complex" | "critical";
@@ -280,7 +281,7 @@ export function profileRoleModels(
       };
     case "precise":
       return {
-        architect: "Gemini-2.5-Pro",
+        architect: "Kimi-K2.6",
         frontend: "Gemini-2.5-Flash",
         backend: "Kimi-K2.6",
         debugger: "Kimi-K2.6",
@@ -288,7 +289,7 @@ export function profileRoleModels(
     case "flagship":
       return {
         architect: "Gemini-3.1-Pro-Preview",
-        frontend: "Kimi-K2.6",
+        frontend: "Gemini-2.5-Flash",
         backend: "Gemini-3.1-Pro-Preview",
         debugger: "Gemini-3.1-Pro-Preview",
       };
@@ -310,9 +311,9 @@ export function resolveQualityProfileModel(
   }
   if (role === "frontend") return models.frontend;
   if (role === "debugger") return models.debugger;
-  // For `precise`, schema design uses Gemini-2.5-Pro (strong contract/schema reasoning) while server logic uses Kimi-K2.6.
+  // The precise profile reserves the stronger reasoning model for the smaller SQL stage.
   if (profile === "precise" && step === "backend-schema") {
-    return "Gemini-2.5-Pro";
+    return "Gemini-3.1-Pro-Preview";
   }
   return models.backend;
 }

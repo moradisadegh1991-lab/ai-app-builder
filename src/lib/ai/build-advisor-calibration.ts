@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { queryRows } from "../workflows/sql";
 import {
+  BUILD_PROFILE_MODEL_REVISION,
   BUILD_QUALITY_PROFILES,
   type BuildQualityProfileId,
   type ComplexityLevel,
@@ -46,6 +47,7 @@ export async function loadAdvisorCalibrationStats(
         from workflow_runs r
         where r.status in ('succeeded', 'failed')
           and r.input->>'kind' = ${kind}
+          and r.input->'advisorMeta'->>'modelRevision' = ${String(BUILD_PROFILE_MODEL_REVISION)}
           and r.input->'advisorMeta'->>'complexityLevel' = ${complexityLevel}
           and r.input->>'qualityProfile' in ('economy', 'balanced', 'precise', 'flagship')
           and r.created_at >= now() - interval '90 days'

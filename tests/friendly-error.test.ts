@@ -37,6 +37,14 @@ describe("user-facing errors", () => {
     expect(raw502).toContain("خارج از سهمیهٔ داخلی");
     expect(raw502).not.toMatch(/<html|nginx/i);
   });
+  it("distinguishes upstream unavailability, timeouts, truncated output and invalid frontend code", () => {
+    expect(friendlyError("AI provider error 424: hidden body")).toContain("درگاه آروان موقتاً");
+    expect(friendlyError("TimeoutError: The operation was aborted due to timeout")).toContain("مهلت مقرر");
+    expect(friendlyError("CompletionTruncatedError: پاسخ مدل به سقف خروجی رسید")).toContain("سقف خروجی");
+    const invalid = friendlyError("اعتبارسنجی فرانت‌اند ناموفق بود: private/path.ts");
+    expect(invalid).toContain("TypeScript");
+    expect(invalid).not.toContain("private/path.ts");
+  });
   it("translates workflow and setup errors into plain non-technical guidance", () => {
     expect(friendlyError("حساب GitHub متصل نیست.")).toContain("GitHub");
     expect(friendlyError("پس از دو دور اصلاح، بررسی کیفیت هنوز موفق نیست")).toContain("چند قدم کوچک‌تر");

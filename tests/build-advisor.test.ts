@@ -143,7 +143,7 @@ describe("build complexity scorer and 4-tier cost/quality advisor", () => {
   it("resolves server-authoritative qualityProfile models while preserving manual override precedence", () => {
     expect(resolveQualityProfileModel("economy", "backend", "backend-logic")).toBe("Gemini-2.5-Flash");
     expect(resolveQualityProfileModel("balanced", "backend", "backend-logic")).toBe("Kimi-K2.6");
-    expect(resolveQualityProfileModel("precise", "backend", "backend-schema")).toBe("Gemini-2.5-Pro");
+    expect(resolveQualityProfileModel("precise", "backend", "backend-schema")).toBe("Gemini-3.1-Pro-Preview");
     expect(resolveQualityProfileModel("precise", "backend", "backend-logic")).toBe("Kimi-K2.6");
     expect(resolveQualityProfileModel("flagship", "backend", "backend-logic")).toBe(
       "Gemini-3.1-Pro-Preview",

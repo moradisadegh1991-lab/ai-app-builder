@@ -91,11 +91,11 @@ describe("Arvan 424 -> 502 staging workflow simulation (VPS-like PostgreSQL)", (
       errSpy.mockRestore();
     }
 
-    // Exactly two gateway calls: Gemini-2.5-Pro (424) -> Gemini-2.5-Flash (502). No third call or retry.
+    // Exactly two gateway calls: Kimi-K2.6 (424) -> Gemini-2.5-Flash (502). No third call or retry.
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const req1Body = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
     const req2Body = JSON.parse(String(fetchMock.mock.calls[1]![1]?.body));
-    expect(req1Body.model).toBe("Gemini-2.5-Pro");
+    expect(req1Body.model).toBe("Kimi-K2.6");
     expect(req2Body.model).toBe("Gemini-2.5-Flash");
     expect(req2Body.max_tokens).toBe(8000);
     expect(req2Body.response_format).toEqual({ type: "json_object" });
@@ -120,7 +120,7 @@ describe("Arvan 424 -> 502 staging workflow simulation (VPS-like PostgreSQL)", (
     expect(reservations.every((r) => r.state === "held")).toBe(true);
     expect(reservations.every((r) => r.usedPlatformKey === true)).toBe(true);
     expect(reservations.every((r) => (r.reservedToman ?? 0) > 0)).toBe(true);
-    // Gemini-2.5-Pro reservation cap is strictly higher than Kimi-K2.6 cap.
+    // Kimi-K2.6 reservation cap is strictly higher than Gemini-2.5-Flash cap.
     const amounts = reservations.map((r) => Number(r.reservedToman)).sort((a, b) => b - a);
     expect(amounts[0]!).toBeGreaterThan(amounts[1]!);
 
