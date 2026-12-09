@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  applyEmpiricalCalibration,
   assessProjectComplexity,
   buildAdvisorReport,
   BUILD_QUALITY_PROFILES,
@@ -213,5 +214,60 @@ describe("build complexity scorer and 4-tier cost/quality advisor", () => {
     expect(json.complexity.level).toBe("complex");
     expect(json.options.map((o) => o.id)).toEqual(["economy", "balanced", "precise", "flagship"]);
     expect(json.options[0]!.stageCount).toBe(4);
+  });
+
+  it("applies Bayesian shrinkage calibration from historical stats without shrinking safety reservations", () => {
+    const base = buildAdvisorReport(
+      { kind: "code", spec: classBookingSpec, template: "web" },
+      { stagedBackend: true, allowGptFlagship: false },
+    );
+    expect(base.calibrationSummary).toEqual({ source: "baseline", totalSamples: 0 });
+
+    // Small sample (n=2): blended smoothly with prior instead of jumping to 100%
+    const blended = applyEmpiricalCalibration(base, {
+      balanced: {
+        sampleCount: 2,
+        firstPassSuccessCount: 2,
+        succeededCount: 2,
+        avgCostToman: 12_500,
+        p25CostToman: 11_000,
+        p75CostToman: 14_000,
+        avgTotalTokens: 16_000,
+      },
+    });
+    expect(blended.calibrationSummary).toEqual({ source: "blended", totalSamples: 2 });
+    const blendedBalanced = blended.options.find((o) => o.id === "balanced")!;
+    expect(blendedBalanced.calibration).toMatchObject({
+      source: "blended",
+      sampleCount: 2,
+      empiricalFirstPassRate: 100,
+      empiricalAvgCostToman: 12_500,
+    });
+    // Prior mid for complex+balanced is 86.5; blended with 2x 100% => ~90.4 (not 100!)
+    expect(blendedBalanced.accuracyRange[1]).toBeLessThan(98);
+    expect(blendedBalanced.estimatedReservationToman).toBeGreaterThanOrEqual(
+      base.options.find((o) => o.id === "balanced")!.estimatedReservationToman,
+    );
+
+    // Larger sample (n=8): switches to empirical calibration
+    const empirical = applyEmpiricalCalibration(base, {
+      precise: {
+        sampleCount: 8,
+        firstPassSuccessCount: 7,
+        succeededCount: 8,
+        avgCostToman: 19_000,
+        p25CostToman: 16_500,
+        p75CostToman: 22_000,
+        avgTotalTokens: 21_000,
+      },
+    });
+    expect(empirical.calibrationSummary).toEqual({ source: "empirical", totalSamples: 8 });
+    const empPrecise = empirical.options.find((o) => o.id === "precise")!;
+    expect(empPrecise.calibration).toMatchObject({
+      source: "empirical",
+      sampleCount: 8,
+      empiricalFirstPassRate: 88,
+      empiricalAvgCostToman: 19_000,
+    });
   });
 });

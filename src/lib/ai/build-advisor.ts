@@ -30,6 +30,25 @@ export interface StageModelPlan {
   conservativeReservationToman: number;
 }
 
+export type CalibrationSource = "baseline" | "blended" | "empirical";
+
+export interface ProfileCalibrationInfo {
+  source: CalibrationSource;
+  sampleCount: number;
+  empiricalFirstPassRate?: number;
+  empiricalAvgCostToman?: number;
+}
+
+export interface HistoricalProfileStats {
+  sampleCount: number;
+  firstPassSuccessCount: number;
+  succeededCount: number;
+  avgCostToman: number | null;
+  p25CostToman: number | null;
+  p75CostToman: number | null;
+  avgTotalTokens: number | null;
+}
+
 export interface BuildProfileOption {
   id: BuildQualityProfileId;
   title: string;
@@ -50,12 +69,17 @@ export interface BuildProfileOption {
   stageCount: number;
   roleModels: Record<"architect" | "frontend" | "backend" | "debugger", string>;
   stages: StageModelPlan[];
+  calibration: ProfileCalibrationInfo;
 }
 
 export interface BuildAdvisorReport {
   kind: "spec" | "code";
   complexity: ComplexityAssessment;
   options: BuildProfileOption[];
+  calibrationSummary: {
+    source: CalibrationSource;
+    totalSamples: number;
+  };
   tariffUpdatedAt: string;
   disclaimer: string;
 }
@@ -305,6 +329,13 @@ export function resolveQualityProfileModel(
   return models.backend;
 }
 
+function qualityFitLabelFor(mid: number): string {
+  if (mid >= 94) return "دقت حداکثری";
+  if (mid >= 88) return "کیفیت خیلی بالا";
+  if (mid >= 80) return "کیفیت خوب و متعادل";
+  return "ریسک بالاتر خطا";
+}
+
 function qualityFitFor(
   profile: BuildQualityProfileId,
   complexity: ComplexityAssessment,
@@ -338,12 +369,7 @@ function qualityFitFor(
 
   const accuracyRange = table[complexity.level][profile];
   const mid = (accuracyRange[0] + accuracyRange[1]) / 2;
-
-  let qualityFitLabel: string;
-  if (mid >= 94) qualityFitLabel = "دقت حداکثری";
-  else if (mid >= 88) qualityFitLabel = "کیفیت خیلی بالا";
-  else if (mid >= 80) qualityFitLabel = "کیفیت خوب و متعادل";
-  else qualityFitLabel = "ریسک بالاتر خطا";
+  const qualityFitLabel = qualityFitLabelFor(mid);
 
   let warning: string | null = null;
   if (profile === "economy" && (complexity.level === "complex" || complexity.level === "critical")) {
@@ -554,6 +580,7 @@ export function buildAdvisorReport(
       stageCount: stages.length,
       roleModels: profileRoleModels(id, opts),
       stages,
+      calibration: { source: "baseline", sampleCount: 0 },
     };
   });
 
@@ -561,8 +588,99 @@ export function buildAdvisorReport(
     kind: input.kind,
     complexity,
     options,
+    calibrationSummary: { source: "baseline", totalSamples: 0 },
     tariffUpdatedAt: snapshot.retrievedAt,
     disclaimer:
       "اعداد توکن، مبلغ و بازهٔ دقت برآورد راهنما بر اساس تعرفهٔ مرجع و پیچیدگی پروژه هستند (تضمین قطعی فاکتور یا دقت نیستند) و مصرف واقعی پس از اتمام هر مرحله تسویه می‌شود.",
+  };
+}
+
+const CALIBRATION_PRIOR_WEIGHT = 5;
+const EMPIRICAL_MIN_SAMPLES = 5;
+
+function clampInt(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+/**
+ * Applies Bayesian shrinkage calibration from real historical workflow runs
+ * (first-pass evaluation success rate + settled Toman cost) onto a baseline advisor report.
+ * Small sample sizes are gently blended with the baseline prior so outliers never cause wild swings.
+ */
+export function applyEmpiricalCalibration(
+  report: BuildAdvisorReport,
+  statsByProfile: Partial<Record<BuildQualityProfileId, HistoricalProfileStats>>,
+): BuildAdvisorReport {
+  let totalSamples = 0;
+  let hasEmpirical = false;
+
+  const calibratedOptions = report.options.map((opt) => {
+    const stats = statsByProfile[opt.id];
+    if (!stats || !Number.isFinite(stats.sampleCount) || stats.sampleCount <= 0) {
+      return opt;
+    }
+
+    const n = Math.floor(stats.sampleCount);
+    totalSamples += n;
+    const source: CalibrationSource = n >= EMPIRICAL_MIN_SAMPLES ? "empirical" : "blended";
+    if (source === "empirical") hasEmpirical = true;
+
+    const weight = n / (CALIBRATION_PRIOR_WEIGHT + n);
+    const empiricalFirstPassRate = clampInt((stats.firstPassSuccessCount / n) * 100, 0, 100);
+    const priorMid = (opt.accuracyRange[0] + opt.accuracyRange[1]) / 2;
+    const blendedMid = priorMid * (1 - weight) + empiricalFirstPassRate * weight;
+    const halfWidth = n >= 10 ? 3 : n >= EMPIRICAL_MIN_SAMPLES ? 4 : 5;
+    const accLow = clampInt(blendedMid - halfWidth, 45, 96);
+    const accHigh = clampInt(blendedMid + halfWidth, Math.min(99, accLow + 2), 99);
+
+    let estimatedCostToman = opt.estimatedCostToman;
+    let estimatedReservationToman = opt.estimatedReservationToman;
+    let empiricalAvgCostToman: number | undefined;
+
+    if (stats.avgCostToman !== null && Number.isFinite(stats.avgCostToman) && stats.avgCostToman > 0) {
+      empiricalAvgCostToman = Math.round(stats.avgCostToman);
+      const obsLow =
+        stats.p25CostToman !== null && stats.p25CostToman > 0
+          ? stats.p25CostToman
+          : Math.round(stats.avgCostToman * 0.85);
+      const obsHigh =
+        stats.p75CostToman !== null && stats.p75CostToman > 0
+          ? Math.max(stats.p75CostToman, obsLow)
+          : Math.round(stats.avgCostToman * 1.2);
+      const calLow = Math.max(1, Math.round(opt.estimatedCostToman[0] * (1 - weight) + obsLow * weight));
+      const calHigh = Math.max(calLow, Math.round(opt.estimatedCostToman[1] * (1 - weight) + obsHigh * weight));
+      estimatedCostToman = [calLow, calHigh];
+      // Never shrink the conservative safety reservation below the static worst-case bound.
+      estimatedReservationToman = Math.max(opt.estimatedReservationToman, Math.ceil(calHigh * 2));
+    }
+
+    return {
+      ...opt,
+      accuracyRange: [accLow, accHigh] as const,
+      qualityFitLabel: qualityFitLabelFor((accLow + accHigh) / 2),
+      estimatedCostToman,
+      estimatedReservationToman,
+      calibration: {
+        source,
+        sampleCount: n,
+        empiricalFirstPassRate,
+        ...(empiricalAvgCostToman !== undefined ? { empiricalAvgCostToman } : {}),
+      },
+    };
+  });
+
+  const summarySource: CalibrationSource = hasEmpirical
+    ? "empirical"
+    : totalSamples > 0
+      ? "blended"
+      : "baseline";
+
+  return {
+    ...report,
+    options: calibratedOptions,
+    calibrationSummary: {
+      source: summarySource,
+      totalSamples,
+    },
   };
 }

@@ -11,7 +11,7 @@ import {
   type AgentTaskInput,
   type RunOverrides,
 } from "../agents/contracts";
-import type { BuildQualityProfileId } from "../ai/build-advisor";
+import { assessProjectComplexity, type BuildQualityProfileId } from "../ai/build-advisor";
 import type { AiProviderId } from "../ai/types";
 import { WorkflowYield } from "./yield";
 
@@ -54,16 +54,34 @@ export async function enqueueWorkflow(user: schema.User, project: schema.Project
   if ((input.kind === "edit" || input.kind === "fix") && !project.currentGenerationId)
     throw new HttpError(400, "کد قبلی پیدا نشد.");
   const isDev = isDeveloperEmail(user.email);
-  let normalizedInput: AgentTaskInput = input;
-  if (input.qualityProfile !== undefined) {
-    const parsedProfile = buildQualityProfileSchema.parse(input.qualityProfile);
+  const { advisorMeta: _ignoredClientAdvisorMeta, ...sanitizedInput } = input;
+  const complexity = assessProjectComplexity({
+    kind: sanitizedInput.kind === "spec" ? "spec" : "code",
+    idea: project.idea,
+    spec: project.spec,
+    textLength: project.idea.length,
+    screens: project.spec?.screens.length ?? 1,
+    needsBackend: project.spec?.needsBackend ?? project.needsCloud ?? false,
+    attachments: project.attachments?.length ?? 0,
+    template: project.template,
+  });
+  let normalizedInput: AgentTaskInput = {
+    ...sanitizedInput,
+    advisorMeta: {
+      complexityScore: complexity.score,
+      complexityLevel: complexity.level,
+      recommendedProfile: complexity.recommendedProfile,
+    },
+  };
+  if (sanitizedInput.qualityProfile !== undefined) {
+    const parsedProfile = buildQualityProfileSchema.parse(sanitizedInput.qualityProfile);
     normalizedInput = { ...normalizedInput, qualityProfile: parsedProfile };
   }
-  if (input.runOverrides !== undefined) {
+  if (sanitizedInput.runOverrides !== undefined) {
     if (!isDev) {
       throw new HttpError(403, "تنظیمات اختصاصی مدل و سقف هزینهٔ اجرا فقط برای حساب توسعه‌دهنده مجاز است.");
     }
-    const parsedOverrides = parseRunOverrides(input.runOverrides);
+    const parsedOverrides = parseRunOverrides(sanitizedInput.runOverrides);
     normalizedInput = {
       ...normalizedInput,
       ...(parsedOverrides ? { runOverrides: parsedOverrides } : {}),

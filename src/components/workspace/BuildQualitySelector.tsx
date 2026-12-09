@@ -29,6 +29,25 @@ function fmt(n: number): string {
   return n.toLocaleString("fa-IR");
 }
 
+function calibrationBadgeText(summary: BuildAdvisorReport["calibrationSummary"]): string {
+  if (summary.source === "empirical") {
+    return `کالیبره‌شده بر اساس ${fmt(summary.totalSamples)} اجرای واقعی`;
+  }
+  if (summary.source === "blended") {
+    return `کالیبره‌شده با ${fmt(summary.totalSamples)} اجرای واقعی + مرجع`;
+  }
+  return "برآورد مرجع اولیه (تعرفهٔ رسمی)";
+}
+
+function savingsPercentVsFlagship(option: BuildProfileOption, flagship: BuildProfileOption | undefined): number | null {
+  if (!flagship || option.id === "flagship") return null;
+  const flagMid = (flagship.estimatedCostToman[0] + flagship.estimatedCostToman[1]) / 2;
+  const optMid = (option.estimatedCostToman[0] + option.estimatedCostToman[1]) / 2;
+  if (flagMid <= 0 || optMid >= flagMid) return null;
+  const pct = Math.round(((flagMid - optMid) / flagMid) * 100);
+  return pct >= 5 ? pct : null;
+}
+
 function summarizeStageModels(option: BuildProfileOption): string {
   const unique = [...new Set(option.stages.map((s) => s.model))];
   if (unique.length === 1) return unique[0]!;
@@ -72,6 +91,7 @@ export function BuildQualitySelector({
 
   const report = serverReport ?? localReport;
   const { complexity, options } = report;
+  const flagshipOption = options.find((o) => o.id === "flagship");
   const levelStyle = COMPLEXITY_STYLE[complexity.level];
 
   return (
@@ -88,6 +108,17 @@ export function BuildQualitySelector({
                 <h4 className="text-sm font-bold text-fg">سطح پیچیدگی پروژه</h4>
                 <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${levelStyle.badge}`}>
                   {complexity.levelLabel} ({fmt(complexity.score)} از ۱۰۰)
+                </span>
+                <span
+                  className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                    report.calibrationSummary.source === "empirical"
+                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                      : report.calibrationSummary.source === "blended"
+                        ? "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                        : "border-line bg-bg text-muted"
+                  }`}
+                >
+                  {calibrationBadgeText(report.calibrationSummary)}
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-muted">{complexity.summary}</p>
@@ -130,6 +161,7 @@ export function BuildQualitySelector({
         {options.map((opt) => {
           const isSelected = selected === opt.id;
           const midAccuracy = Math.round((opt.accuracyRange[0] + opt.accuracyRange[1]) / 2);
+          const savingsPct = savingsPercentVsFlagship(opt, flagshipOption);
           return (
             <button
               key={opt.id}
@@ -183,6 +215,11 @@ export function BuildQualitySelector({
                     </div>
                     <div className="mt-0.5 text-[10px] text-muted">
                       رزرو ایمنی: {fmt(opt.estimatedReservationToman)} تومان
+                      {savingsPct !== null && (
+                        <span className="ms-1 font-semibold text-emerald-700 dark:text-emerald-300">
+                          · صرفه‌جویی ~{fmt(savingsPct)}٪
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -205,6 +242,14 @@ export function BuildQualitySelector({
                       {fmt(opt.accuracyRange[0])} تا {fmt(opt.accuracyRange[1])}٪ · {opt.qualityFitLabel}
                     </span>
                   </div>
+                  {opt.calibration.sampleCount > 0 && (
+                    <div className="mt-0.5 text-[10px] text-muted">
+                      کالیبره‌شده با {fmt(opt.calibration.sampleCount)} اجرای مشابه
+                      {opt.calibration.empiricalFirstPassRate !== undefined
+                        ? ` (موفقیت دور اول: ${fmt(opt.calibration.empiricalFirstPassRate)}٪)`
+                        : ""}
+                    </div>
+                  )}
                   <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-line/60">
                     <div
                       className={`h-full rounded-full transition-all ${

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAdaptiveModelRoutingEnabled } from "@/lib/ai/adaptive-routing";
-import { buildAdvisorReport } from "@/lib/ai/build-advisor";
+import { applyEmpiricalCalibration, buildAdvisorReport } from "@/lib/ai/build-advisor";
+import { loadAdvisorCalibrationStats } from "@/lib/ai/build-advisor-calibration";
 import { handleRoute } from "@/lib/http";
 import { getOwnedProject } from "@/lib/projects";
 import type { ProjectRouteContext } from "@/lib/route-helpers";
@@ -8,7 +9,7 @@ import { requireApiUser } from "@/lib/session";
 
 /**
  * Read-only, zero-token-cost endpoint returning complexity analysis and 4 budget/quality
- * build profiles with token ranges, Toman cost estimates, and calibrated quality fit.
+ * build profiles with token ranges, Toman cost estimates, and empirically calibrated quality fit.
  */
 export async function GET(request: Request, ctx: ProjectRouteContext) {
   return handleRoute(async () => {
@@ -20,7 +21,7 @@ export async function GET(request: Request, ctx: ProjectRouteContext) {
     const allowGptFlagship = /^(1|true)$/i.test(process.env.AI_ADVISOR_ALLOW_GPT_FLAGSHIP?.trim() ?? "");
     const stagedBackend = isAdaptiveModelRoutingEnabled();
 
-    const report = buildAdvisorReport(
+    const baseReport = buildAdvisorReport(
       {
         kind,
         idea: project.idea,
@@ -33,6 +34,9 @@ export async function GET(request: Request, ctx: ProjectRouteContext) {
       },
       { allowGptFlagship, stagedBackend },
     );
+
+    const historicalStats = await loadAdvisorCalibrationStats(kind, baseReport.complexity.level);
+    const report = applyEmpiricalCalibration(baseReport, historicalStats);
 
     return NextResponse.json(report, { headers: { "cache-control": "private, no-store" } });
   });
