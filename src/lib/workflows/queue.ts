@@ -194,19 +194,19 @@ export function inputHash(value: unknown) {
 
 type Replay<T> = { hit: true; output: T } | { hit: false };
 export interface TaskStore {
-  step<T>(key: string, role: string, input: unknown, action: () => Promise<T>): Promise<T>;
+  step<T>(key: string, role: string, input: unknown, action: () => Promise<T>, canReplay?: (output: T) => boolean): Promise<T>;
   evaluation(round: number, report: unknown, passed: boolean): Promise<void>;
-  replay?<T>(key: string, input: unknown): Promise<Replay<T>>;
+  replay?<T>(key: string, input: unknown, canReplay?: (output: T) => boolean): Promise<Replay<T>>;
   usedGatewayCalls?(): Promise<number>;
 }
 export function taskStore(run: ClaimedRun, signal: AbortSignal, slice = false): TaskStore {
   let phase: string | undefined;
-  async function replay<T>(key: string, input: unknown): Promise<Replay<T>> {
+  async function replay<T>(key: string, input: unknown, canReplay?: (output: T) => boolean): Promise<Replay<T>> {
     signal.throwIfAborted();
     const [existing] = await queryRows<{ status: string; input_hash: string; output: T }>(
       sql`select status,input_hash,output from agent_tasks where run_id=${run.id} and key=${key}`,
     );
-    return existing?.status === "succeeded" && existing.input_hash === inputHash(input)
+    return existing?.status === "succeeded" && existing.input_hash === inputHash(input) && (!canReplay || canReplay(existing.output))
       ? { hit: true, output: existing.output }
       : { hit: false };
   }
@@ -220,8 +220,8 @@ export function taskStore(run: ClaimedRun, signal: AbortSignal, slice = false): 
       );
       return Number(row?.total);
     },
-    async step<T>(key: string, role: string, input: unknown, action: () => Promise<T>) {
-      const existing = await replay<T>(key, input);
+    async step<T>(key: string, role: string, input: unknown, action: () => Promise<T>, canReplay?: (output: T) => boolean) {
+      const existing = await replay<T>(key, input, canReplay);
       if (existing.hit) return existing.output;
       const hash = inputHash(input);
       // Keep deterministic frontend-foundation + frontend/backend sub-steps in the implementation phase,

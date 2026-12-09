@@ -24,6 +24,7 @@ import {
   roleProvider,
   type AgentRole,
   type AgentTaskInput,
+  type CapacityProbe,
   type Verification,
 } from "./contracts";
 import {
@@ -36,7 +37,18 @@ import {
 } from "./backend-stages";
 import { buildDeterministicFrontendFoundation } from "./frontend-foundation";
 import { ROLE_PROMPTS } from "./prompts";
-import { healAndVerifyProject, type StaticVerificationResult } from "./verifier";
+import { checkTypeScriptSyntax, healAndVerifyProject, routeMatches, type StaticVerificationResult } from "./verifier";
+import { hasCapacityConstraint } from "../ai/adaptive-routing";
+
+const CAPACITY_CONTRACT = `
+For this enrollment project also return capacityProbe: {readPath,remainingPath,writePath,setup,contenders}.
+Paths are concrete same-origin /api/ paths with no query or parameters (use an existing sample class ID).
+remainingPath is an array of JSON keys (e.g. ["0","remaining"] for the first class); it must point to an integer.
+Use only fresh synthetic identities. Set setup to [] if the seeded class already has one place left, or include up to five registration bodies to leave exactly one place.
+contenders is an array of exactly two different valid registration bodies for that same class. The same POST endpoint serves setup and contenders.
+Require a guarded atomic capacity claim and a registration insert in one PostgreSQL transaction (including rollback) and a database invariant against exceeding capacity.
+Contract: contenders competing for the last place must yield exactly one HTTP 201 and one HTTP 409, and the same GET must then show zero remaining.
+`;
 
 export interface AgentContext {
   runId: string;
@@ -53,6 +65,7 @@ export interface AgentContext {
     needsBackend: boolean,
     signal: AbortSignal,
     journeys: z.infer<typeof architectureSchema>["journeys"],
+    capacityProbe?: CapacityProbe,
   ) => Promise<Verification>;
 }
 
@@ -277,11 +290,12 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
     system?: string,
     images?: { mime: string; data: string }[],
     validate?: (res: { data: T; model: string }) => { data: T; model: string },
+    canReplay?: (res: { data: unknown; model: string }) => boolean,
   ) {
     const provider = roleProvider(role, input.provider);
     const stepInput = { provider, prompt, system, images, schemaVersion: 2 };
     if (planning) {
-      const checkpoint = await store.replay!<{ data: unknown; model: string }>(key, stepInput);
+      const checkpoint = await store.replay!<{ data: unknown; model: string }>(key, stepInput, canReplay);
       if (!checkpoint.hit) throw new MissingBaseCall();
       return { ...checkpoint.output, data: output.parse(checkpoint.output.data) };
     }
@@ -316,7 +330,7 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
         },
       });
       return validate ? validate(generated) : generated;
-    });
+    }, canReplay);
     // Normalize replayed PostgreSQL jsonb outputs back through the Zod schema so
     // downstream JSON.stringify prompts keep identical key order and input_hash on Resume.
     return { ...result, data: output.parse(result.data) };
@@ -352,6 +366,9 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
   }
 
   const spec = project.spec;
+  const requireCapacityProbe = stagedBackend && input.kind === "code" && project.template === "web" && spec.needsBackend &&
+    /^(1|true)$/i.test(process.env.AI_CAPACITY_ACCEPTANCE?.trim() ?? "") &&
+    hasCapacityConstraint([spec.appName, spec.summary, ...spec.features]);
   const blueprint = buildSpecBlueprint(project, spec);
   const codingRules = codeSystemPrompt(project.template, spec.needsBackend);
 
@@ -457,7 +474,7 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
         architectureSchema,
         archContext,
         3500,
-        undefined,
+        requireCapacityProbe ? ROLE_PROMPTS.architect + CAPACITY_CONTRACT : undefined,
         undefined,
         stagedBackend
           ? (res) => ({ ...res, data: validateArchitectureContract(res.data, spec.needsBackend) })
@@ -522,6 +539,22 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
       const frontendBaseSystem = `${codeSystemPrompt(project.template, spec.needsBackend, "frontend")}\n${ROLE_PROMPTS.frontend}`;
       const entryFilePath = project.template === "expo" ? "App.tsx" : "src/App.tsx";
 
+      type FrontendOutput = { data: z.infer<typeof codeOutputSchema>; model: string };
+      const frontendSyntaxIssues = (data: FrontendOutput["data"]) =>
+        filterOwnedFiles(data.files, "frontend", false)
+          .filter(({ path }) => /\.[cm]?[jt]sx?$/i.test(path))
+          .flatMap(({ path, content }) => checkTypeScriptSyntax(path, content, true));
+      const validateFrontend = stagedBackend ? (result: FrontendOutput) => {
+        const first = frontendSyntaxIssues(result.data)[0];
+        if (first) throw new Error(`اعتبارسنجی فرانت‌اند ناموفق بود: ${first.file}:${first.line ?? 1} — ${first.message}`);
+        return result;
+      } : undefined;
+      // Preserve valid old checkpoints and use the same test for planning and execution.
+      const canReplayFrontend = stagedBackend ? (result: { data: unknown; model: string }) => {
+        const parsed = codeOutputSchema.safeParse(result?.data);
+        return parsed.success && frontendSyntaxIssues(parsed.data).length === 0;
+      } : undefined;
+
       const runFrontend = async () => {
         if (!splitFrontend) {
           const single = await call(
@@ -534,6 +567,9 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
             }),
             FRONTEND_SINGLE_PASS_MAX_OUTPUT_TOKENS,
             frontendBaseSystem,
+            undefined,
+            validateFrontend,
+            canReplayFrontend,
           );
           return {
             fileBatches: [single.data.files],
@@ -577,6 +613,9 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
                 }),
                 FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS,
                 `${frontendBaseSystem}\nPHASE 1 OF 2 (FOUNDATION ONLY): Ignore the ${entryFilePath} entry-file requirement for this step only — Phase 2 will output ${entryFilePath} and every approved screen. Keep exports clean, strictly typed, and compact (well under ${FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS} tokens).`,
+                undefined,
+                validateFrontend,
+                canReplayFrontend,
               ).catch((error: unknown) => {
                 if (error instanceof MissingBaseCall) throw new MissingBaseCall(2);
                 throw error;
@@ -601,6 +640,9 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
           }),
           FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
           `${frontendBaseSystem}\nPHASE 2 OF 2 (SCREENS & ENTRY): Reuse the pre-built foundation files in existingFiles (types, seed data, storage helpers, Layout, StatCard, EmptyState) without repeating unchanged files. Implement 100% of approved screens, features, and business modules concisely so the complete JSON fits comfortably under ${FRONTEND_SCREENS_MAX_OUTPUT_TOKENS} tokens.`,
+          undefined,
+          validateFrontend,
+          canReplayFrontend,
         );
 
         return {
@@ -841,6 +883,29 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
     );
 
     if (passed && checkResult.rendered) {
+      if (requireCapacityProbe) {
+        const { files } = checkResult.rendered;
+        await store.step("capacity-acceptance", "reviewer", {
+          schemaVersion: 1,
+          probe: architectureData?.capacityProbe,
+          files,
+        }, async () => {
+          const probe = architectureData?.capacityProbe;
+          if (!probe) throw new Error("آزمون ظرفیت اجرا نشد: قرارداد سناریوی آخرین صندلی ندارد.");
+          const routes = architectureData?.api ?? [];
+          for (const [method, path] of [["GET", probe.readPath], ["POST", probe.writePath]] as const) {
+            if (!routeMatches(path, routes.filter((route) => route.method === method && route.path.split("/").length === path.split("/").length).map((route) => route.path))) {
+              throw new Error(`آزمون ظرفیت اجرا نشد: مسیر ${method} در قرارداد API نیست.`);
+            }
+          }
+          const result = await ctx.verify(files, project.template, true, ctx.signal, [], probe);
+          const check = result.checks.find((entry) => entry.name === "last-seat-capacity");
+          if (result.status !== "passed" || check?.status !== "passed") {
+            throw new Error(`آزمون ظرفیت پاس نشد: ${(check?.detail || result.log || "آزمون روی محیط ایزوله اجرا نشد").slice(0, 1000)}`);
+          }
+          return { check };
+        });
+      }
       return {
         code: {
           aiFiles,

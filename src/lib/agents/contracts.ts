@@ -128,6 +128,20 @@ const apiPathSchema = z.preprocess((v) => {
   return `/api/${trimmed}`;
 }, z.string().regex(/^\/api\//));
 
+const concreteApiPath = z.string().max(180).regex(/^\/api\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+$/);
+const testBody = z.record(z.string().max(60), z.union([z.string().max(256), z.number().finite(), z.boolean(), z.null()]))
+  .refine((body) => Object.keys(body).length > 0 && Object.keys(body).length <= 16);
+export const capacityProbeSchema = z.object({
+  readPath: concreteApiPath,
+  remainingPath: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,60}$/)).min(1).max(5),
+  writePath: concreteApiPath,
+  setup: z.array(testBody).max(5).default([]),
+  contenders: z.tuple([testBody, testBody]),
+}).refine(({ contenders: [a, b] }) =>
+  JSON.stringify(Object.entries(a).sort()) !== JSON.stringify(Object.entries(b).sort()),
+  "Use two distinct synthetic registrations");
+export type CapacityProbe = z.infer<typeof capacityProbeSchema>;
+
 export const architectureSchema = z.object({
   summary: optionalClampedText(2000, "معماری پروژه"),
   modules: z
@@ -165,6 +179,7 @@ export const architectureSchema = z.object({
       .filter((parsed) => parsed.success)
       .map((parsed) => parsed.data);
   }, z.array(journeySchema).max(5).default([])),
+  capacityProbe: capacityProbeSchema.optional(),
   /** On edits, false skips re-running the backend specialist when existing server/db files need no change. */
   touchBackend: z.boolean().optional(),
 });
