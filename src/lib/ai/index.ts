@@ -20,6 +20,7 @@ import {
 import type { BuildQualityProfileId } from "./build-advisor";
 import { arvanDefaultModel, arvanFallbackModel, arvanReferenceRate, arvanResponseMatchesRequestedModel } from "./arvan-reference";
 import { AI_PROVIDERS, AI_PROVIDER_LABELS, type AiProviderId, type CompletionImage } from "./types";
+import { recordFinanceAttempt } from "../finance/usage-metadata";
 import { reserveUsage, settleUsage, tokenReservation, releaseUsage } from "../workflows/budgets";
 import { effectiveRunHardCapToman } from "../workflows/hard-cap";
 import { parseRunOverrides, type AgentRole, type RunOverrides } from "../agents/contracts";
@@ -356,6 +357,11 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
           error instanceof Error && "status" in error
             ? Number(error.status)
             : Number(String(error).match(/AI provider error (\d{3}):/)?.[1]);
+        if (useArvan && options.runId) await recordFinanceAttempt(reservation, {
+          model: key.model, role: options.role, step: options.workload?.step,
+          requestId: error instanceof AiProviderError ? error.requestId : undefined,
+          httpStatus: Number.isFinite(status) ? status : undefined,
+        });
         // Rejections before inference consume no generated tokens. Unknown failures keep their hold.
         const releasedBeforeInference = [400, 401, 402, 403, 404, 422, 429].includes(status);
         if (releasedBeforeInference) {
@@ -449,9 +455,15 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
         outputTokens,
         runId: options.runId,
         role: options.role,
+        stepKey: options.workload?.step,
+        requestId: useArvan ? result.requestId : undefined,
         gateway: key.gatewayBaseUrl ? new URL(key.gatewayBaseUrl).hostname : undefined,
         estimatedCostToman,
         tariffSnapshot: tariff && estimatedCostToman !== null ? { ...tariff, source: tariff.source } : null,
+      });
+    } else if (useArvan && options.runId) {
+      await recordFinanceAttempt(reservation, {
+        model: key.model, role: options.role, step: options.workload?.step, requestId: result.requestId, httpStatus: 200,
       });
     }
 

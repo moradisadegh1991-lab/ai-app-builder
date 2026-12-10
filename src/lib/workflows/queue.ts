@@ -49,7 +49,7 @@ export async function assertProjectIdle(projectId: string) {
   if (active.length) throw new HttpError(409, "تیم هوش مصنوعی در حال کار روی این پروژه است.");
 }
 
-export async function enqueueWorkflow(user: schema.User, project: schema.Project, input: AgentTaskInput) {
+export async function enqueueWorkflow(user: schema.User, project: schema.Project, input: AgentTaskInput, financeQuoteId?: string) {
   if (input.kind !== "spec" && (!project.spec || !project.specApprovedAt))
     throw new HttpError(400, "ابتدا نیازمندی‌ها را تأیید کنید.");
   if ((input.kind === "edit" || input.kind === "fix") && !project.currentGenerationId)
@@ -99,16 +99,25 @@ export async function enqueueWorkflow(user: schema.User, project: schema.Project
   const maxTokens = isDev ? 10_000_000 : Number(process.env.WORKFLOW_MAX_TOKENS ?? 250000);
   if (!Number.isSafeInteger(maxTokens) || maxTokens < 1000 || maxTokens > 10_000_000)
     throw new Error("Invalid WORKFLOW_MAX_TOKENS");
+  const quoteColumn = financeQuoteId ? sql`,finance_quote_id` : sql``;
+  const quoteValue = financeQuoteId ? sql`,${financeQuoteId}::uuid` : sql``;
+  const quoteGate = financeQuoteId ? sql`where exists (
+    select 1 from finance_quotes q where q.id=${financeQuoteId}::uuid and q.project_id=project.id
+      and q.owner_id=project.user_id and q.service='build' and q.accepted_at is not null and q.fulfilled_at is null and q.expires_at>now()
+      and project.spec_approved_at is not null and q.project_spec=project.spec and q.project_template=project.template::text
+  )` : sql``;
+  const conflict = financeQuoteId ? sql`on conflict do nothing` : sql`on conflict (project_id) where status in ('queued','running') do nothing`;
   // One SQL statement holds the project lock, rejects a stale caller and inserts at most one active run.
   const runs = await queryRows<{ id: string }>(sql`
     with project as (
       select * from projects where id = ${project.id} and user_id = ${user.id}
       and date_trunc('milliseconds',updated_at) = ${project.updatedAt.toISOString()}::timestamptz for update
-    ), inserted as (insert into workflow_runs (project_id,user_id,input,previous_status,base_generation_id,max_tokens)
-    select id,user_id,${JSON.stringify(normalizedInput)}::jsonb,status,current_generation_id,${maxTokens} from project
-    on conflict (project_id) where status in ('queued','running') do nothing returning id,project_id)
+    ), inserted as (insert into workflow_runs (project_id,user_id,input,previous_status,base_generation_id,max_tokens${quoteColumn})
+    select id,user_id,${JSON.stringify(normalizedInput)}::jsonb,status,current_generation_id,${maxTokens}${quoteValue} from project
+    ${quoteGate} ${conflict} returning id,project_id)
     update projects set updated_at=now(),last_error=null where id in(select project_id from inserted)
     returning (select id from inserted) as id`);
+  if (!runs[0] && financeQuoteId) throw new HttpError(409, "پیش‌فاکتور قابل اجرا نیست یا عملیات دیگری در صف است. وضعیت سند و پروژه را بررسی کنید.");
   if (!runs[0]) throw new HttpError(409, "پروژه تغییر کرده یا عملیاتی در صف است؛ صفحه را تازه کنید.");
   return runs[0].id;
 }
@@ -121,14 +130,14 @@ export async function enqueueWorkflow(user: schema.User, project: schema.Project
 export async function enqueueFreshCodeRun(
   user: schema.User,
   project: schema.Project,
-  options: { provider?: AiProviderId; qualityProfile?: BuildQualityProfileId; runOverrides?: RunOverrides } = {},
+  options: { provider?: AiProviderId; qualityProfile?: BuildQualityProfileId; runOverrides?: RunOverrides; financeQuoteId?: string } = {},
 ) {
   return enqueueWorkflow(user, project, {
     kind: "code",
     provider: options.provider ?? (project.aiProvider as AiProviderId),
     ...(options.qualityProfile ? { qualityProfile: options.qualityProfile } : {}),
     ...(options.runOverrides ? { runOverrides: options.runOverrides } : {}),
-  });
+  }, options.financeQuoteId);
 }
 
 /**

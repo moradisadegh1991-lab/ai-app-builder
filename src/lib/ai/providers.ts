@@ -253,7 +253,7 @@ async function postGateway(
   fallbackModel: string,
   signal?: AbortSignal,
   gatewayKind?: string,
-): Promise<any> {
+): Promise<{ data: any; requestId?: string }> {
   const response = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json", ...headers },
@@ -263,10 +263,10 @@ async function postGateway(
       : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   const text = await response.text();
+  const rawRequestId = response.headers.get("x-request-id");
+  const requestId = rawRequestId && /^[A-Za-z0-9._-]{1,128}$/.test(rawRequestId) ? rawRequestId : undefined;
   if (!response.ok) {
     const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
-    const rawRequestId = response.headers.get("x-request-id");
-    const requestId = rawRequestId && /^[A-Za-z0-9._-]{1,128}$/.test(rawRequestId) ? rawRequestId : undefined;
     if (response.status === 402 || (response.status === 429 && CREDIT_EXHAUSTED_RE.test(text))) {
       const message =
         gatewayKind === "arvan"
@@ -298,9 +298,9 @@ async function postGateway(
   }
   const contentType = response.headers.get("content-type") ?? "";
   if (contentType.includes("text/event-stream") || text.trimStart().startsWith("data:")) {
-    return parseGatewaySse(text, fallbackModel);
+    return { data: parseGatewaySse(text, fallbackModel), requestId };
   }
-  return JSON.parse(text);
+  return { data: JSON.parse(text), requestId };
 }
 
 // OpenAI-compatible gateways (Arvan, Liara AI, OpenRouter, ...) expose Claude, Gemini and OpenAI models
@@ -319,18 +319,20 @@ async function callGateway(req: CompletionRequest): Promise<CompletionResult> {
     ...(streamingEnabled ? { stream: true, stream_options: { include_usage: true } } : {}),
   };
   const headers = { authorization: req.gatewayKind === "arvan" ? `apikey ${req.apiKey.replace(/^apikey\s+/i, "")}` : `Bearer ${req.apiKey}` };
-  let data: any;
+  let response: Awaited<ReturnType<typeof postGateway>>;
   try {
-    data = await postGateway(url, headers, { ...body, response_format: { type: "json_object" } }, req.model, req.signal, req.gatewayKind);
+    response = await postGateway(url, headers, { ...body, response_format: { type: "json_object" } }, req.model, req.signal, req.gatewayKind);
   } catch (error) {
     const retryDisabled = ["1", "true"].includes((process.env.AI_DISABLE_AUTO_RETRY ?? "").trim().toLowerCase());
     if (retryDisabled || !(error instanceof Error) || !/ 400:/.test(error.message)) throw error;
-    data = await postGateway(url, headers, body, req.model, req.signal, req.gatewayKind);
+    response = await postGateway(url, headers, body, req.model, req.signal, req.gatewayKind);
   }
+  const { data, requestId } = response;
   const choice = data.choices?.[0];
   return completed(
     {
       text: choice?.message?.content ?? "",
+      ...(req.gatewayKind === "arvan" && requestId ? { requestId } : {}),
       model: data.model ?? req.model,
       inputTokens: data.usage?.prompt_tokens ?? 0,
       outputTokens: data.usage?.completion_tokens ?? 0,

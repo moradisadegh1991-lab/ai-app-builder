@@ -335,6 +335,8 @@ export const usageRecords = pgTable(
     reservationId: uuid("reservation_id"),
     runId: uuid("run_id").references(() => workflowRuns.id, { onDelete: "set null" }),
     agentRole: text("agent_role"),
+    stepKey: text("step_key"),
+    providerRequestId: text("provider_request_id"),
     gateway: text("gateway"),
     estimatedCostToman: bigint("estimated_cost_toman", { mode: "number" }),
     tariffSnapshot: jsonb("tariff_snapshot").$type<{ inputTomanPerMillion: number; outputTomanPerMillion: number; updatedAt: string; source: string }>(),
@@ -365,6 +367,7 @@ export const workflowRuns = pgTable(
     previousStatus: projectStatus("previous_status").notNull(),
     baseGenerationId: uuid("base_generation_id"),
     ownerToken: uuid("owner_token"),
+    financeQuoteId: uuid("finance_quote_id"),
     leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
     attempts: integer("attempts").notNull().default(0),
     maxTokens: integer("max_tokens").notNull().default(250000),
@@ -376,6 +379,7 @@ export const workflowRuns = pgTable(
     uniqueIndex("workflow_runs_active_project_idx")
       .on(t.projectId)
       .where(sql`${t.status} in ('queued', 'running')`),
+    uniqueIndex("workflow_finance_once_idx").on(t.financeQuoteId).where(sql`${t.financeQuoteId} is not null`),
     index("workflow_runs_queue_idx").on(t.status, t.createdAt),
     index("workflow_runs_project_idx").on(t.projectId, t.createdAt),
   ],
@@ -424,6 +428,7 @@ export const usageReservations = pgTable(
       onDelete: "set null",
     }),
     tokens: integer("tokens").notNull(),
+    attemptMeta: jsonb("attempt_meta").$type<{ step?: string; role?: string; model: string; requestId?: string; httpStatus?: number }>(),
     projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
     reservedToman: bigint("reserved_toman", { mode: "number" }),
     state: text("state").notNull().default("held"),
