@@ -243,6 +243,7 @@ export interface Verification {
 export const buildQualityProfileSchema = z.enum(BUILD_QUALITY_PROFILES);
 
 export interface WorkflowAdvisorMeta {
+  modelRevision?: number;
   complexityScore: number;
   complexityLevel: ComplexityLevel;
   recommendedProfile: BuildQualityProfileId;

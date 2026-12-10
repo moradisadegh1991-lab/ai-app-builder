@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { appSpecSchema } from "@/lib/spec";
 import { templateLockedPaths } from "@/lib/templates";
-import { autoHealGeneratedCode, healAndVerifyProject } from "@/lib/agents/verifier";
+import { autoHealGeneratedCode, healAndVerifyProject, repairMissingFrontendClosingBrace } from "@/lib/agents/verifier";
 
 const offlineSpec = appSpecSchema.parse({
   appName: "دفترچه هزینه",
@@ -20,6 +20,15 @@ const fullstackSpec = appSpecSchema.parse({
 });
 
 describe("deterministic auto-healer and TypeScript compiler verifier", () => {
+  it.each([
+    "const options = { theme: 'dark'",
+    "export default function App() { return <main>حکم</div>;",
+    "export default function App() { if (ready) { return <main>حکم</main>;",
+  ])("rejects ambiguous or incomplete frontend source unchanged", (content) => {
+    const file = { path: "src/App.tsx", content };
+    expect(repairMissingFrontendClosingBrace(file)).toBe(file);
+  });
+
   it("auto-heals @/ aliases, missing allowed libraries, BrowserRouter, and misplaced App.tsx", () => {
     const locked = new Set(templateLockedPaths("capacitor", "expenses", offlineSpec, []));
     const result = healAndVerifyProject({

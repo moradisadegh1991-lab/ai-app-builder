@@ -1,4 +1,5 @@
 import type { AgentRole } from "../agents/contracts";
+import { isRetiredArvanAutoRoute } from "./arvan-reference";
 
 export interface ModelWorkload {
   step: string;
@@ -46,11 +47,6 @@ export const ADAPTIVE_MODEL_PROFILES: readonly AdaptiveModelProfile[] = [
     capabilities: ["structured_json", "fast_ui", "code_logic", "contract_reasoning"],
   },
   {
-    id: "Gemini-2.5-Pro",
-    tier: "complex",
-    capabilities: ["structured_json", "fast_ui", "code_logic", "contract_reasoning", "vision"],
-  },
-  {
     id: "Gemini-3.1-Pro-Preview",
     tier: "complex",
     capabilities: ["structured_json", "fast_ui", "code_logic", "contract_reasoning", "vision"],
@@ -67,12 +63,13 @@ export function isAdaptiveModelRoutingEnabled(raw = process.env.AI_ADAPTIVE_MODE
   return /^(1|true)$/i.test(raw?.trim() ?? "");
 }
 
-/** Blocks GPT and Claude family models from automatic adaptive routing and experimental fallback. */
+/** Blocks GPT, Claude, and retired routes from automatic adaptive routing and experimental fallback. */
 export function isDisallowedAdaptiveModel(modelId: string): boolean {
-  return DISALLOWED_ADAPTIVE_MODEL_RE.test(modelId.trim());
+  const id = modelId.trim();
+  return DISALLOWED_ADAPTIVE_MODEL_RE.test(id) || isRetiredArvanAutoRoute(id);
 }
 
-/** Parses the configurable allowlist (`AI_ADAPTIVE_ARVAN_MODELS`), always excluding GPT/Claude models. */
+/** Parses the configurable allowlist (`AI_ADAPTIVE_ARVAN_MODELS`), excluding unavailable automatic choices. */
 export function parseAdaptiveModelAllowlist(raw = process.env.AI_ADAPTIVE_ARVAN_MODELS): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -146,26 +143,19 @@ export function assessModelWorkload(w: ModelWorkload): { tier: ModelRouteClass; 
 }
 
 function preferredCandidateOrder(
-  workload: ModelWorkload,
   tier: ModelRouteClass,
   capability: ModelCapability,
 ): readonly string[] {
   if (capability === "vision") {
     return tier === "complex"
-      ? ["Gemini-2.5-Pro", "Gemini-3.1-Pro-Preview", "Gemini-2.5-Flash"]
-      : ["Gemini-2.5-Flash", "Gemini-2.5-Pro", "Gemini-3.1-Pro-Preview"];
+      ? ["Gemini-3.1-Pro-Preview", "Gemini-2.5-Flash"]
+      : ["Gemini-2.5-Flash", "Gemini-3.1-Pro-Preview"];
   }
   if (tier === "light") {
-    return ["Gemini-2.5-Flash", "Gemini-2.5-Flash-lite", "Kimi-K2.6", "Gemini-2.5-Pro", "Gemini-3.1-Pro-Preview"];
+    return ["Gemini-2.5-Flash", "Gemini-2.5-Flash-lite", "Kimi-K2.6", "Gemini-3.1-Pro-Preview"];
   }
-  // Complex tier: never downgrade to light-only models; rank by stage specialization.
-  if (capability === "contract_reasoning") {
-    return ["Gemini-2.5-Pro", "Kimi-K2.6", "Gemini-3.1-Pro-Preview"];
-  }
-  if (workload.role === "backend" || workload.role === "debugger" || workload.step === "backend-logic") {
-    return ["Kimi-K2.6", "Gemini-2.5-Pro", "Gemini-3.1-Pro-Preview"];
-  }
-  return ["Kimi-K2.6", "Gemini-2.5-Pro", "Gemini-3.1-Pro-Preview"];
+  // Complex tier: never downgrade to light-only models.
+  return ["Kimi-K2.6", "Gemini-3.1-Pro-Preview"];
 }
 
 export interface AdaptiveModelDecision {
@@ -196,7 +186,7 @@ export function selectAdaptiveArvanModel(
 
   const decision = assessModelWorkload(workload);
   const capability = requiredCapabilityForWorkload(workload, decision.tier);
-  const ranked = preferredCandidateOrder(workload, decision.tier, capability);
+  const ranked = preferredCandidateOrder(decision.tier, capability);
 
   for (const candidateId of ranked) {
     if (!allowed.has(candidateId) || isDisallowedAdaptiveModel(candidateId)) continue;
@@ -230,8 +220,8 @@ export function selectAdaptiveArvanFallback(
   const decision = workload ? assessModelWorkload(workload) : { tier: "complex" as const, reason: "large-step" as const };
   const capability = workload ? requiredCapabilityForWorkload(workload, decision.tier) : "structured_json";
   const ranked = workload
-    ? preferredCandidateOrder(workload, decision.tier, capability)
-    : ["Kimi-K2.6", "Gemini-2.5-Pro", "Gemini-3.1-Pro-Preview", "Gemini-2.5-Flash"];
+    ? preferredCandidateOrder(decision.tier, capability)
+    : ["Kimi-K2.6", "Gemini-3.1-Pro-Preview", "Gemini-2.5-Flash"];
 
   for (const candidateId of ranked) {
     if (!allowed.has(candidateId) || isDisallowedAdaptiveModel(candidateId)) continue;

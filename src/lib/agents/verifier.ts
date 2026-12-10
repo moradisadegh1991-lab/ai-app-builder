@@ -840,12 +840,7 @@ function resolveRelativeTarget(fromFile: string, specifier: string, fileSet: Set
   return resolveRelativeTargetPath(fromFile, specifier, fileSet) !== null;
 }
 
-export function checkTypeScriptSyntax(filePath: string, content: string, requireParser = false): VerificationIssue[] {
-  const ts = loadTypeScript();
-  if (!ts) {
-    if (requireParser) throw new Error("بررسی نحوی فرانت‌اند در دسترس نیست.");
-    return [];
-  }
+function parseTypeScript(ts: typeof tsTypes, filePath: string, content: string) {
   const scriptKind = /\.tsx$/i.test(filePath)
     ? ts.ScriptKind.TSX
     : /\.jsx$/i.test(filePath)
@@ -856,7 +851,42 @@ export function checkTypeScriptSyntax(filePath: string, content: string, require
   const sf = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true, scriptKind);
   const parseDiagnostics = (sf as tsTypes.SourceFile & { parseDiagnostics?: tsTypes.DiagnosticWithLocation[] })
     .parseDiagnostics;
-  if (!parseDiagnostics || parseDiagnostics.length === 0) return [];
+  return { source: sf, diagnostics: parseDiagnostics ?? [] };
+}
+
+/** Close a completed top-level component whose sole parser error is its final missing brace. */
+export function repairMissingFrontendClosingBrace(file: GeneratedFile): GeneratedFile {
+  if (!/\.[jt]sx$/i.test(file.path.trim())) return file;
+  const ts = loadTypeScript();
+  if (!ts) return file;
+  const { diagnostics } = parseTypeScript(ts, file.path, file.content);
+  const [diagnostic] = diagnostics;
+  if (diagnostics.length !== 1 || !diagnostic || diagnostic.start !== file.content.length ||
+      diagnostic.code !== 1005 || diagnostic.messageText !== "'}' expected.") return file;
+
+  const openingBrace = diagnostic.relatedInformation?.find(info => info.code === 1007)?.start;
+  if (openingBrace === undefined) return file;
+
+  const content = `${file.content.trimEnd()}\n}\n`;
+  const repaired = parseTypeScript(ts, file.path, content);
+  const component = repaired.source.statements.at(-1);
+  if (repaired.diagnostics.length || !component || !ts.isFunctionDeclaration(component) ||
+      component.body?.getStart(repaired.source) !== openingBrace) return file;
+
+  const finalStatement = component.body.statements.at(-1);
+  return finalStatement && ts.isReturnStatement(finalStatement) && finalStatement.expression
+    ? { ...file, content }
+    : file;
+}
+
+export function checkTypeScriptSyntax(filePath: string, content: string, requireParser = false): VerificationIssue[] {
+  const ts = loadTypeScript();
+  if (!ts) {
+    if (requireParser) throw new Error("بررسی نحوی فرانت‌اند در دسترس نیست.");
+    return [];
+  }
+  const { source: sf, diagnostics: parseDiagnostics } = parseTypeScript(ts, filePath, content);
+  if (parseDiagnostics.length === 0) return [];
   return parseDiagnostics.slice(0, 6).map((diag) => {
     const pos = diag.start !== undefined ? sf.getLineAndCharacterOfPosition(diag.start) : { line: 0, character: 0 };
     const message = ts.flattenDiagnosticMessageText(diag.messageText, " ");

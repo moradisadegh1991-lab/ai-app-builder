@@ -342,7 +342,7 @@ describe("Per-run model, cost cap, call budget, and retry/fallback overrides (st
     expect(oldHeldAfter?.runId).toBe(oldRun.id);
   });
 
-  it("proves other projects keep untouched global defaults (Kimi-K2.6 + auto-fallback enabled) before and after Ideayar's per-run Flash override", async () => {
+  it("proves other projects keep untouched global defaults (Flash + auto-fallback enabled) before and after Ideayar's per-run Flash override", async () => {
     const { project: ideayar } = await seedIdeayarWithPriorHeldReservation("ideayar-iso");
     const otherBefore = await seedOtherProject("other-before");
     const otherAfter = await seedOtherProject("other-after");
@@ -360,7 +360,7 @@ describe("Per-run model, cost cap, call budget, and retry/fallback overrides (st
         const isIdeayar = promptText.includes("ایده‌یار");
         const tag = isIdeayar ? "ideayar" : "other";
 
-        // On otherAfter's first Kimi call, inject a 424 to prove global auto-fallback STILL works for other projects.
+        // On otherAfter's first Flash call, inject a 424 to prove global auto-fallback STILL works for other projects.
         if (!isIdeayar && body.model === arvanDefaultModels.frontend && callsByRun.filter((c) => c.project === "other").length === 1) {
           callsByRun.push({ project: tag, model: body.model, status: 424 });
           return new Response(JSON.stringify({ error: { message: "upstream 424" } }), {
@@ -374,7 +374,7 @@ describe("Per-run model, cost cap, call budget, and retry/fallback overrides (st
       }),
     );
 
-    // 1. Other project BEFORE Ideayar -> uses global default Kimi-K2.6.
+    // 1. Other project BEFORE Ideayar -> uses global default Gemini-2.5-Flash.
     const runOtherBefore = await enqueueFreshCodeRun(devUser, otherBefore);
     expect(await workOne(undefined, { runId: runOtherBefore })).toBe(true);
 
@@ -384,7 +384,7 @@ describe("Per-run model, cost cap, call budget, and retry/fallback overrides (st
     });
     expect(await workOne(undefined, { runId: runIdeayar })).toBe(true);
 
-    // 3. Other project AFTER Ideayar -> STILL uses global default Kimi-K2.6 AND still falls back on 424 to Gemini-2.5-Pro!
+    // 3. Other project AFTER Ideayar -> STILL uses global default Gemini-2.5-Flash AND still falls back on 424 to Kimi-K2.6!
     const runOtherAfter = await enqueueFreshCodeRun(devUser, otherAfter);
     expect(await workOne(undefined, { runId: runOtherAfter })).toBe(true);
 
@@ -392,7 +392,7 @@ describe("Per-run model, cost cap, call budget, and retry/fallback overrides (st
       { project: "other", model: arvanDefaultModels.frontend, status: 200 },
       { project: "ideayar", model: "Gemini-2.5-Flash", status: 200 },
       { project: "other", model: arvanDefaultModels.frontend, status: 424 },
-      { project: "other", model: "Gemini-2.5-Pro", status: 200 },
+      { project: "other", model: "Kimi-K2.6", status: 200 },
     ]);
 
     // Global env and disk override cache remained completely untouched.
@@ -431,7 +431,7 @@ describe("Per-run model, cost cap, call budget, and retry/fallback overrides (st
   });
 
   it("blocks automatic fallback on HTTP 424 and automatic retry on HTTP 429 / truncation when disabled per run", async () => {
-    // 1) HTTP 424 -> NO fallback to Gemini-2.5-Pro (1 call total)
+    // 1) HTTP 424 -> NO fallback (1 call total)
     const { project: p424 } = await seedIdeayarWithPriorHeldReservation("ideayar-424");
     const calls424: string[] = [];
     vi.stubGlobal(

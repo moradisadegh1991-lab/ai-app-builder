@@ -160,6 +160,7 @@ function classifyCall(body: { model: string; max_tokens: number; messages: { rol
 }
 
 function canonicalArvanId(model: string): string {
+  if (model === "Gemini-3.1-Pro-Preview") return "google/gemini-3.1-pro-preview";
   if (model === "Gemini-2.5-Pro") return "google/gemini-2.5-pro";
   if (model === "Kimi-K2.6") return "moonshotai/kimi-k2.6";
   if (model === "Gemini-2.5-Flash") return "google/gemini-2.5-flash";
@@ -209,7 +210,7 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
   ])("chooses non-GPT/non-Claude models per staged step for $domain and splits backend into validated checkpoints", async ({ domain, name, features }) => {
     vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
     // Even if GPT/Claude appear in the allowlist, adaptive routing must exclude them.
-    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,GPT-5.4,Claude-Sonnet-4.6,Kimi-K2.6,Gemini-2.5-Pro");
+    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,GPT-5.4,Claude-Sonnet-4.6,Kimi-K2.6,Gemini-2.5-Pro,Gemini-3.1-Pro-Preview");
     const [project] = await database.insert(schema.projects).values({
       userId: devUser!.id,
       name,
@@ -248,9 +249,9 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
     const runId = await enqueueWorkflow(devUser!, project!, { kind: "code", provider: "openai" });
     expect(await workOne(undefined, { runId })).toBe(true);
     expect(seen).toEqual({
-      architecture: "Gemini-2.5-Pro",
+      architecture: "Kimi-K2.6",
       frontend: "Gemini-2.5-Flash",
-      "backend-schema": "Gemini-2.5-Pro",
+      "backend-schema": "Kimi-K2.6",
       "backend-logic": "Kimi-K2.6",
     });
     expect(Object.values(seen).every((m) => !/gpt|claude/i.test(m))).toBe(true);
@@ -266,9 +267,9 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
     });
   });
 
-  it.each(["valid", "bad-jsx-then-resume", "capacity-gate-pass", "capacity-gate-fail"] as const)("builds the class sample (%s) and admits only one claimant for the last seat", async (scenario) => {
+  it.each(["valid", "missing-final-brace", "bad-jsx-then-resume", "capacity-gate-pass", "capacity-gate-fail"] as const)("builds the class sample (%s) and admits only one claimant for the last seat", async (scenario) => {
     vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
-    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,Kimi-K2.6,Gemini-2.5-Pro");
+    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,Kimi-K2.6,Gemini-2.5-Pro,Gemini-3.1-Pro-Preview");
     const useCapacityGate = scenario.startsWith("capacity-gate-");
     if (useCapacityGate) vi.stubEnv("AI_CAPACITY_ACCEPTANCE", "1");
     const classSpec = appSpecSchema.parse({
@@ -302,6 +303,10 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
     const seen: Record<string, string> = {};
     let malformed = scenario === "bad-jsx-then-resume";
     const badComponent = { path: "src/components/RegistrationForm.tsx", content: "export default function Form() { return <span>ثبت‌نام</div>; }" };
+    const screenWithoutBrace = {
+      path: "src/screens/GameTableScreen.tsx",
+      content: "export default function GameTableScreen() {\n  return <main>حکم</main>;",
+    };
     const calls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
       const body = JSON.parse(String(init?.body ?? "{}"));
@@ -339,7 +344,11 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
         notes: "ثبت‌نام آماده شد",
       }, 1200, 1000);
       if (step === "frontend") return arvanJsonResponse(canonical, {
-        files: [{ path: "src/App.tsx", content: CLASS_UI }, ...(malformed ? [badComponent] : [])], libraries: [], notes: "صفحهٔ کلاس آماده شد",
+        files: [
+          { path: "src/App.tsx", content: CLASS_UI },
+          ...(malformed ? [badComponent] : []),
+          ...(scenario === "missing-final-brace" ? [screenWithoutBrace] : []),
+        ], libraries: [], notes: "صفحهٔ کلاس آماده شد",
       }, 2500, 2200);
       throw new Error(`Unexpected gateway step: ${step}`);
     }));
@@ -398,13 +407,25 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
     expect(run?.error).toBeNull();
     expect(run?.status).toBe("succeeded");
     expect(seen).toEqual({
-      architecture: "Gemini-2.5-Pro",
+      architecture: "Kimi-K2.6",
       frontend: "Gemini-2.5-Flash",
-      "backend-schema": "Gemini-2.5-Pro",
+      "backend-schema": "Kimi-K2.6",
       "backend-logic": "Kimi-K2.6",
     });
     const [job] = await database.select().from(schema.generationJobs).where(eq(schema.generationJobs.id, runId));
     const files = Object.fromEntries((job?.aiFiles ?? []).map((file) => [file.path, file.content]));
+    if (scenario === "missing-final-brace") {
+      const tasks = await database.select().from(schema.agentTasks).where(eq(schema.agentTasks.runId, runId));
+      expect(tasks.find(task => task.key === "frontend")).toMatchObject({
+        status: "succeeded",
+        output: { data: { files: expect.arrayContaining([{
+          ...screenWithoutBrace,
+          content: `${screenWithoutBrace.content}\n}\n`,
+        }]) } },
+      });
+      expect(calls.filter(step => step === "frontend")).toHaveLength(1);
+      expect(calls).toHaveLength(4);
+    }
     expect(files["src/App.tsx"]).toContain("ثبت‌نام");
     expect(files["server/app.ts"]).toContain("/classes/:id/enroll");
     const preview = await buildLivePreviewHtml({
@@ -453,7 +474,7 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
 
   it.each([true, false])("counts only replayable checkpoints after a restart (schema hash valid: %s)", async (validSchemaHash) => {
     vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
-    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,Kimi-K2.6,Gemini-2.5-Pro");
+    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,Kimi-K2.6,Gemini-2.5-Pro,Gemini-3.1-Pro-Preview");
     const classSpec = appSpecSchema.parse({
       appName: "کلاس نمونه",
       summary: "معرفی مدرس و ثبت‌نام کارگاه",
@@ -624,7 +645,7 @@ app.post("/classes/:id/enroll", async (c) => {
 
   it("refuses to checkpoint invalid sub-step outputs (bad schema, bad logic, or form/API response mismatch) and keeps experimental 424 fallback free of GPT/Claude", async () => {
     vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
-    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,GPT-5.4,Claude-Sonnet-4.6,Kimi-K2.6,Gemini-2.5-Pro");
+    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,GPT-5.4,Claude-Sonnet-4.6,Kimi-K2.6,Gemini-2.5-Pro,Gemini-3.1-Pro-Preview");
     vi.stubEnv("ARVAN_FALLBACK_MODEL", "GPT-5.4");
     const classSpec = appSpecSchema.parse({
       appName: "کلاس نمونه",
@@ -755,7 +776,7 @@ app.post("/classes/:id/enroll", (c) => {
       expect(map1["backend-schema"]?.output).toBeNull();
       expect(map1["backend-logic"]).toBeUndefined();
 
-      // Attempt 2 (Resume): schema now valid; backend-logic hits 424 -> experimental fallback uses Gemini-2.5-Pro (NOT GPT-5.4!);
+      // Attempt 2 (Resume): schema now valid; backend-logic hits 424 -> experimental fallback uses Gemini-3.1-Pro-Preview (NOT GPT-5.4!);
       // then backend-integration catches mismatched frontend (!data.success / data.message) and refuses to save succeeded!
       schemaMode = "valid";
       const [p2] = await database.select().from(schema.projects).where(eq(schema.projects.id, project!.id));
@@ -765,7 +786,7 @@ app.post("/classes/:id/enroll", (c) => {
       const logicCalls = modelsUsed.filter((m) => m.step === "backend-logic");
       expect(logicCalls).toEqual([
         { step: "backend-logic", model: "Kimi-K2.6" },
-        { step: "backend-logic", model: "Gemini-2.5-Pro" },
+        { step: "backend-logic", model: "Gemini-3.1-Pro-Preview" },
       ]);
       expect(modelsUsed.every((m) => !/gpt|claude/i.test(m.model))).toBe(true);
 
@@ -793,7 +814,7 @@ app.post("/classes/:id/enroll", (c) => {
 
   it("rejects an insufficient staged call budget before the first fetch or reservation", async () => {
     vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
-    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,Kimi-K2.6,Gemini-2.5-Pro");
+    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,Kimi-K2.6,Gemini-2.5-Pro,Gemini-3.1-Pro-Preview");
     const classSpec = appSpecSchema.parse({
       appName: "کلاس نمونه",
       summary: "معرفی مدرس و ثبت‌نام کارگاه",
@@ -871,7 +892,7 @@ app.post("/classes/:id/enroll", (c) => {
       callLog.push({ step, model: body.model, maxTokens: body.max_tokens });
 
       if (step === "architecture") {
-        return arvanJsonResponse("google/gemini-2.5-pro", archOutput, 900, 450);
+        return arvanJsonResponse(canonicalArvanId(body.model), archOutput, 900, 450);
       }
       if (step === failedStep && shouldTimeout) {
         throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
@@ -883,7 +904,7 @@ app.post("/classes/:id/enroll", (c) => {
         return arvanJsonResponse("google/gemini-2.5-flash", foundationOutput, 2100, 1800);
       }
       if (step === "frontend") {
-        return arvanJsonResponse(body.model === "Gemini-2.5-Pro" ? "google/gemini-2.5-pro" : "google/gemini-2.5-flash", fullstackScreensOutput, 2500, 2200);
+        return arvanJsonResponse(canonicalArvanId(body.model), fullstackScreensOutput, 2500, 2200);
       }
       throw new Error(`Unexpected fake gateway step: ${step}`);
     });
@@ -952,7 +973,7 @@ app.post("/classes/:id/enroll", (c) => {
       expect(recordsAfterTimeout.every((r) => (r.estimatedCostToman ?? 0) > 0)).toBe(true);
 
       // A setting change on the failed role must not regenerate successful stages.
-      const resumedModel = failedStep === "frontend" ? "Gemini-2.5-Pro" : "Kimi-K2.6";
+      const resumedModel = failedStep === "frontend" ? "Gemini-3.1-Pro-Preview" : "Kimi-K2.6";
       vi.stubEnv(failedStep === "frontend" ? "ARVAN_AGENT_FRONTEND_MODEL" : "ARVAN_AGENT_BACKEND_MODEL", resumedModel);
       shouldTimeout = false;
 

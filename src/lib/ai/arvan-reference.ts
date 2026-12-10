@@ -5,26 +5,30 @@ import type { AgentRole } from "../agents/contracts";
 export const arvanReference = snapshot;
 // Catalog-verified ArvanCloud AIaaS request IDs (confirmed against GET /v1/models
 // and arvancloud.ir/fa/pricing/aiaas).
-// Fast, low-cost Gemini-2.5-Flash handles high-output frontend/backend synthesis without
-// hitting 28k reasoning ceilings or 280s timeouts; Gemini-2.5-Pro handles architecture,
-// design, review, and surgical compiler-driven debugging.
+// Keep long UI output on Flash. Kimi replaces the Pro route that returned HTTP 424.
 export const arvanDefaultModels: Record<AgentRole, string> = {
-  architect: "Gemini-2.5-Pro",
-  designer: "Gemini-2.5-Pro",
+  architect: "Kimi-K2.6",
+  designer: "Gemini-2.5-Flash",
   frontend: "Gemini-2.5-Flash",
   backend: "Gemini-2.5-Flash",
-  reviewer: "Gemini-2.5-Pro",
-  debugger: "Gemini-2.5-Pro",
+  reviewer: "Kimi-K2.6",
+  debugger: "Kimi-K2.6",
 };
 export const arvanDefaultModel = "Gemini-2.5-Pro";
+
+/** Known 424 route. Keep its tariff for historical accounting and explicit selections. */
+export function isRetiredArvanAutoRoute(model: string): boolean {
+  return /^(?:google\/)?gemini-2\.5-pro$/i.test(model.trim());
+}
 
 /** Verified fallback model on Arvan gateway when the primary model is unavailable. */
 export function arvanFallbackModel(role: AgentRole | undefined, currentModel: string): string | undefined {
   const envRole = role ? process.env[`ARVAN_AGENT_${role.toUpperCase()}_FALLBACK_MODEL`]?.trim() : undefined;
   const envGlobal = process.env.ARVAN_FALLBACK_MODEL?.trim();
-  const defaultAlt = currentModel === "Gemini-2.5-Pro" ? "Gemini-2.5-Flash" : "Gemini-2.5-Pro";
+  const defaultAlt = arvanResponseMatchesRequestedModel("Gemini-2.5-Flash", currentModel) ? "Kimi-K2.6" : "Gemini-2.5-Flash";
   for (const candidate of [envRole, envGlobal, defaultAlt]) {
-    if (candidate && candidate !== currentModel) return candidate;
+    if (candidate && !arvanResponseMatchesRequestedModel(candidate, currentModel) &&
+      !isRetiredArvanAutoRoute(candidate)) return candidate;
   }
   return undefined;
 }
@@ -88,12 +92,12 @@ export function arvanReferenceRate(model: string) {
 }
 
 export const arvanRoleRecommendations = [
-  { role: "معمار محصول", model: "Gemini 2.5 Pro" },
-  { role: "طراح UI/UX", model: "Gemini 2.5 Pro" },
+  { role: "معمار محصول", model: "Kimi K2.6" },
+  { role: "طراح UI/UX", model: "Gemini 2.5 Flash" },
   { role: "توسعه‌دهنده رابط کاربری", model: "Gemini 2.5 Flash" },
   { role: "توسعه‌دهنده سرور", model: "Gemini 2.5 Flash" },
-  { role: "ارزیاب کیفیت", model: "Gemini 2.5 Pro" },
-  { role: "متخصص رفع خطا", model: "Gemini 2.5 Pro" },
+  { role: "ارزیاب کیفیت", model: "Kimi K2.6" },
+  { role: "متخصص رفع خطا", model: "Kimi K2.6" },
 ] as const;
 
 /** Public-list example only: no rounding per token and no external API call. */

@@ -50,12 +50,6 @@ function savingsPercentVsFlagship(option: BuildProfileOption, flagship: BuildPro
   return pct >= 5 ? pct : null;
 }
 
-function summarizeStageModels(option: BuildProfileOption): string {
-  const unique = [...new Set(option.stages.map((s) => s.model))];
-  if (unique.length === 1) return unique[0]!;
-  return option.stages.map((s) => `${s.role === "frontend" ? "UI" : s.step === "backend-schema" ? "SQL" : s.role === "architect" ? "معماری" : "سرور"}: ${s.model}`).join(" · ");
-}
-
 export function BuildQualitySelector({
   input,
   base,
@@ -73,7 +67,6 @@ export function BuildQualitySelector({
   const { lang } = useLanguage();
   const localReport = useMemo(() => buildAdvisorReport(input), [input]);
   const [serverReport, setServerReport] = useState<(BuildAdvisorReport & { routingEnabled?: boolean }) | null>(null);
-  const [showModels, setShowModels] = useState(false);
 
   useEffect(() => {
     if (!base) return;
@@ -134,13 +127,6 @@ export function BuildQualitySelector({
               <p className="mt-0.5 text-xs text-muted">{complexity.summary}</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowModels((v) => !v)}
-            className="text-[11px] font-medium text-muted underline-offset-4 hover:text-fg hover:underline"
-          >
-            {showModels ? "مخفی کردن نام مدل‌ها" : "نمایش مدل هر مرحله"}
-          </button>
         </div>
 
         {/* Visual Complexity Bar */}
@@ -282,11 +268,25 @@ export function BuildQualitySelector({
                 )}
               </div>
 
-              {showModels && (
-                <div className="mt-3 border-t border-line/70 pt-2 text-[10px] text-muted" dir="ltr">
-                  {summarizeStageModels(opt)}
+              <div className="mt-3 w-full space-y-1 border-t border-line/70 pt-2 text-[11px]">
+                <div className="font-semibold text-fg">
+                  {pickLang(lang, "مدل پیشنهادی هر مرحله", "النموذج المقترح لكل مرحلة", "Suggested model by stage")}
                 </div>
-              )}
+                {opt.stages.map((stage) => (
+                  <div key={stage.step} className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                    <span className="text-muted">{stage.label}</span>
+                    <bdi className="font-mono text-fg" dir="ltr">{stage.model}</bdi>
+                  </div>
+                ))}
+                {input.kind !== "spec" && (
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                    <span className="text-muted">
+                      {pickLang(lang, "رفع خطای کد (در صورت نیاز)", "إصلاح الشيفرة عند الحاجة", "Code repair if needed")}
+                    </span>
+                    <bdi className="font-mono text-fg" dir="ltr">{opt.roleModels.debugger}</bdi>
+                  </div>
+                )}
+              </div>
             </button>
           );
         })}

@@ -133,7 +133,7 @@ export function resolveRoleModelOverride(
         if (choice) return choice.model;
       }
     }
-    return arvanDefaultModels[role];
+    return opts.workload?.hasImages ? "Gemini-2.5-Flash" : arvanDefaultModels[role];
   }
   return process.env[`AGENT_${role.toUpperCase()}_${suffix}`];
 }

@@ -43,6 +43,7 @@ import { ROLE_PROMPTS } from "./prompts";
 import {
   buildProjectSymbolManifest,
   checkTypeScriptSyntax,
+  repairMissingFrontendClosingBrace,
   routeMatches,
   extractErrorSnippets,
   healAndVerifyProject,
@@ -620,9 +621,11 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
           .filter(({ path }) => /\.[cm]?[jt]sx?$/i.test(path))
           .flatMap(({ path, content }) => checkTypeScriptSyntax(path, content, true));
       const validateFrontend = stagedBackend ? (result: FrontendOutput) => {
-        const first = frontendSyntaxIssues(result.data)[0];
+        if (frontendSyntaxIssues(result.data).length === 0) return result;
+        const data = { ...result.data, files: result.data.files.map(repairMissingFrontendClosingBrace) };
+        const first = frontendSyntaxIssues(data)[0];
         if (first) throw new Error(`اعتبارسنجی فرانت‌اند ناموفق بود: ${first.file}:${first.line ?? 1} — ${first.message}`);
-        return result;
+        return { ...result, data };
       } : undefined;
       // Preserve valid old checkpoints and use the same test for planning and execution.
       const canReplayFrontend = stagedBackend ? (result: { data: unknown; model: string }) => {
@@ -668,12 +671,16 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
             const mergedSoFar = mergeOwnedFiles(baseFiles, validSalvaged, "frontend");
             const hasEntry = mergedSoFar.some((f) => f.path === entryFilePath);
             if (hasEntry && !salvaged.truncatedPath) {
-              return {
-                files: validSalvaged,
-                libraries: salvaged.libraries,
-                notes: "فایل‌های کامل‌شده پس از محدودیت طول خروجی بازیابی شدند.",
+              const result = {
+                data: {
+                  files: validSalvaged,
+                  libraries: salvaged.libraries,
+                  notes: "فایل‌های کامل‌شده پس از محدودیت طول خروجی بازیابی شدند.",
+                },
                 model: error.completion.model,
               };
+              const checked = validateFrontend ? validateFrontend(result) : result;
+              return { ...checked.data, model: checked.model };
             }
 
             const continued = await call(

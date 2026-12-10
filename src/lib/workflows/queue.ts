@@ -12,7 +12,7 @@ import {
   type AgentTaskInput,
   type RunOverrides,
 } from "../agents/contracts";
-import { assessProjectComplexity, type BuildQualityProfileId } from "../ai/build-advisor";
+import { BUILD_PROFILE_MODEL_REVISION, assessProjectComplexity, type BuildQualityProfileId } from "../ai/build-advisor";
 import type { AiProviderId } from "../ai/types";
 import { WorkflowYield } from "./yield";
 
@@ -70,6 +70,7 @@ export async function enqueueWorkflow(user: schema.User, project: schema.Project
     ...sanitizedInput,
     approvedDesignRevision: input.kind === "spec" ? undefined : project.spec?.designFlow?.revision,
     advisorMeta: {
+      modelRevision: BUILD_PROFILE_MODEL_REVISION,
       complexityScore: complexity.score,
       complexityLevel: complexity.level,
       recommendedProfile: complexity.recommendedProfile,
