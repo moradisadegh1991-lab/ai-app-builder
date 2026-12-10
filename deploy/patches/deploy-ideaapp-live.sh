@@ -39,11 +39,36 @@ git -C "$stage" checkout --detach "$sha"
 baseline=$(node -e 'const fs=require("node:fs"); process.stdout.write(JSON.parse(fs.readFileSync(process.argv[1])).entries.at(-1).tag)' "$stage/drizzle/meta/_journal.json")
 [[ "$baseline" =~ ^[0-9]{4}_[a-z0-9_]+$ ]] || die 'Unexpected migration tag.'
 hash=$(sha256sum "$stage/drizzle/$baseline.sql" | cut -d ' ' -f1)
-[[ $(pg -c "select count(*) from drizzle.__drizzle_migrations where hash='$hash'") == 1 ]] ||
+baseline_applied() {
+  [[ $(pg -c "select count(*) from drizzle.__drizzle_migrations where hash='$hash'") == 1 ]]
+}
+finance_migration=0
+if [[ "$baseline" == 0020_finance_center && "${IDEAAPP_APPLY_FINANCE_MIGRATION:-0}" == 1 ]]; then
+  finance_migration=1
+  before_hash=$(sha256sum "$stage/drizzle/0019_public_showcase.sql" | cut -d ' ' -f1)
+  [[ $(pg -c "select count(*) from drizzle.__drizzle_migrations where created_at=1795000000050 and hash='$before_hash'") == 1 ]] ||
+    die 'Required pre-finance baseline 0019_public_showcase is missing or differs.'
+elif ! baseline_applied; then
   die "Required baseline $baseline is missing or differs. No database changes were made."
+fi
 (cd "$stage" && npm ci && npm run build:selfhost </dev/null)
 test -s "$stage/.next/standalone/server.js"
 cmp -s "$stage/.next/BUILD_ID" "$stage/.next/standalone/.next/BUILD_ID"
+if (( finance_migration )); then
+  idle || die 'The workflow queue became busy during the build.'
+  if ! baseline_applied; then
+    backup_dir=/var/backups/ideaapp-live
+    mkdir -p -- "$backup_dir"
+    backup=$(mktemp "$backup_dir/ideaapp-live-pre-finance.XXXXXX.dump")
+    runuser -u postgres -- pg_dump --format=custom --dbname=ideaapp_live >"$backup"
+    test -s "$backup"
+    pg_restore --list "$backup" >/dev/null
+    printf 'Verified pre-finance database backup: %s\n' "$backup"
+  fi
+  source "$stage/deploy/patches/migrate-ideaapp-live-finance.sh"
+  apply_live_finance_migration "$stage" "$before_hash" "$hash"
+  baseline_applied || die 'The finance migration ledger could not be verified.'
+fi
 chown -R root:ideaappsvc "$stage"
 chmod -R u=rwX,g=rX,o= "$stage"
 mv -T -- "$stage" "$new"

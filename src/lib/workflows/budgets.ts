@@ -233,6 +233,8 @@ export async function settleUsage(
     outputTokens: number;
     runId?: string;
     role?: string;
+    stepKey?: string;
+    requestId?: string;
     gateway?: string;
     estimatedCostToman?: number | null;
     tariffSnapshot?: { inputTomanPerMillion: number; outputTomanPerMillion: number; updatedAt: string; source: string } | null;
@@ -244,11 +246,12 @@ export async function settleUsage(
       reserved_toman=case when reserved_toman is null then null else greatest(reserved_toman, coalesce(${details.estimatedCostToman ?? null}::bigint,0)) end
     from guard where id=${id}::uuid and state='held' returning user_id,used_platform_key
   ) insert into usage_records(user_id,project_id,provider,model,purpose,input_tokens,output_tokens,used_platform_key,
-      reservation_id,run_id,agent_role,gateway,estimated_cost_toman,tariff_snapshot)
+      reservation_id,run_id,agent_role,gateway,estimated_cost_toman,tariff_snapshot,step_key,provider_request_id)
     select user_id,${details.projectId ?? null}::uuid,${details.provider},${details.model},${details.purpose},
       ${details.inputTokens},${details.outputTokens},used_platform_key,${id}::uuid,${details.runId ?? null}::uuid,
       ${details.role ?? null},${details.gateway ?? null},${details.estimatedCostToman ?? null},
-      ${details.tariffSnapshot ? JSON.stringify(details.tariffSnapshot) : null}::jsonb from settled returning id`);
+      ${details.tariffSnapshot ? JSON.stringify(details.tariffSnapshot) : null}::jsonb,
+      ${details.stepKey ?? null},${details.requestId ?? null} from settled returning id`);
 }
 export async function releaseUsage(id: string) {
   await queryRows(

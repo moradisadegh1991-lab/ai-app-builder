@@ -141,6 +141,13 @@
       "when": 1795000000050,
       "tag": "0019_public_showcase",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795000000060,
+      "tag": "0020_finance_center",
+      "breakpoints": true
     }
   ]
 }

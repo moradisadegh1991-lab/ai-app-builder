@@ -32,4 +32,5 @@ export interface CompletionResult {
   inputTokens: number;
   outputTokens: number;
   reasoningTokens?: number;
+  requestId?: string;
 }
