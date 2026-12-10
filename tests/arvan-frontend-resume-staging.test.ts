@@ -267,7 +267,7 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
     });
   });
 
-  it.each(["valid", "bad-jsx-then-resume", "capacity-gate-pass", "capacity-gate-fail"] as const)("builds the class sample (%s) and admits only one claimant for the last seat", async (scenario) => {
+  it.each(["valid", "missing-final-brace", "bad-jsx-then-resume", "capacity-gate-pass", "capacity-gate-fail"] as const)("builds the class sample (%s) and admits only one claimant for the last seat", async (scenario) => {
     vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
     vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Gemini-2.5-Flash,Kimi-K2.6,Gemini-2.5-Pro,Gemini-3.1-Pro-Preview");
     const useCapacityGate = scenario.startsWith("capacity-gate-");
@@ -303,6 +303,10 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
     const seen: Record<string, string> = {};
     let malformed = scenario === "bad-jsx-then-resume";
     const badComponent = { path: "src/components/RegistrationForm.tsx", content: "export default function Form() { return <span>ثبت‌نام</div>; }" };
+    const screenWithoutBrace = {
+      path: "src/screens/GameTableScreen.tsx",
+      content: "export default function GameTableScreen() {\n  return <main>حکم</main>;",
+    };
     const calls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
       const body = JSON.parse(String(init?.body ?? "{}"));
@@ -340,7 +344,11 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
         notes: "ثبت‌نام آماده شد",
       }, 1200, 1000);
       if (step === "frontend") return arvanJsonResponse(canonical, {
-        files: [{ path: "src/App.tsx", content: CLASS_UI }, ...(malformed ? [badComponent] : [])], libraries: [], notes: "صفحهٔ کلاس آماده شد",
+        files: [
+          { path: "src/App.tsx", content: CLASS_UI },
+          ...(malformed ? [badComponent] : []),
+          ...(scenario === "missing-final-brace" ? [screenWithoutBrace] : []),
+        ], libraries: [], notes: "صفحهٔ کلاس آماده شد",
       }, 2500, 2200);
       throw new Error(`Unexpected gateway step: ${step}`);
     }));
@@ -406,6 +414,18 @@ describe("Arvan staging: resumable split frontend + ambiguous timeout protection
     });
     const [job] = await database.select().from(schema.generationJobs).where(eq(schema.generationJobs.id, runId));
     const files = Object.fromEntries((job?.aiFiles ?? []).map((file) => [file.path, file.content]));
+    if (scenario === "missing-final-brace") {
+      const tasks = await database.select().from(schema.agentTasks).where(eq(schema.agentTasks.runId, runId));
+      expect(tasks.find(task => task.key === "frontend")).toMatchObject({
+        status: "succeeded",
+        output: { data: { files: expect.arrayContaining([{
+          ...screenWithoutBrace,
+          content: `${screenWithoutBrace.content}\n}\n`,
+        }]) } },
+      });
+      expect(calls.filter(step => step === "frontend")).toHaveLength(1);
+      expect(calls).toHaveLength(4);
+    }
     expect(files["src/App.tsx"]).toContain("ثبت‌نام");
     expect(files["server/app.ts"]).toContain("/classes/:id/enroll");
     const preview = await buildLivePreviewHtml({
