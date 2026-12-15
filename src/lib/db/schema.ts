@@ -332,6 +332,7 @@ export const usageRecords = pgTable(
     inputTokens: integer("input_tokens").notNull().default(0),
     outputTokens: integer("output_tokens").notNull().default(0),
     usedPlatformKey: boolean("used_platform_key").notNull(),
+    creditFunded: boolean("credit_funded").notNull().default(false),
     reservationId: uuid("reservation_id"),
     runId: uuid("run_id").references(() => workflowRuns.id, { onDelete: "set null" }),
     agentRole: text("agent_role"),
@@ -433,9 +434,33 @@ export const usageReservations = pgTable(
     reservedToman: bigint("reserved_toman", { mode: "number" }),
     state: text("state").notNull().default("held"),
     usedPlatformKey: boolean("used_platform_key").notNull(),
+    /** Admitted beyond the plan windows and debited from the token credit ledger. */
+    creditFunded: boolean("credit_funded").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("usage_reservations_user_idx").on(t.userId, t.createdAt)],
+);
+
+/**
+ * Append-only token credit ledger (purchases, grants, consumption). The balance is the sum
+ * of `tokens`; `reference` makes every payment, grant, and reservation effect idempotent.
+ */
+export const tokenCreditLedger = pgTable(
+  "token_credit_ledger",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokens: bigint("tokens", { mode: "number" }).notNull(),
+    kind: text("kind").$type<"purchase" | "grant" | "legacy_bonus" | "consume" | "settle" | "refund">().notNull(),
+    reference: text("reference").notNull().unique(),
+    reservationId: uuid("reservation_id"),
+    note: text("note"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("token_credit_ledger_user_idx").on(t.userId, t.createdAt)],
 );
 
 export const managedPublishes = pgTable(

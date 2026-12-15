@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getEffectivePlan } from "@/lib/billing/effective-plans";
 import { WINDOW_HOURS } from "@/lib/billing/plans";
 import { effectiveTokenLimits } from "@/lib/billing/subscription";
+import { creditBalances } from "@/lib/billing/token-credits";
 import { db, schema } from "@/lib/db";
 import { HttpError } from "@/lib/http";
 import { isDeveloperEmail } from "@/lib/platform/developer";
@@ -21,7 +22,8 @@ export interface AdminUserRow {
   windowLimit: number;
   weekTokensUsed: number;
   weekLimit: number;
-  bonusTokens: number;
+  /** Remaining purchased/granted token credit. */
+  creditTokens: number;
   paidToman: number;
   paidUsdCents: number;
   createdAt: string;
@@ -85,8 +87,8 @@ export async function loadAdminUsers(search = "", limit = 100): Promise<AdminUse
       case when s.current_period_end > now() then s.current_period_end else null end as sub_end,
       coalesce((select count(*) from projects p where p.user_id = u.id), 0)::int as project_count,
       coalesce((select sum(ur.input_tokens + ur.output_tokens) from usage_records ur where ur.user_id = u.id), 0)::bigint as total_tokens,
-      coalesce((select sum(ur.input_tokens + ur.output_tokens) from usage_records ur where ur.user_id = u.id and ur.used_platform_key = true and ur.created_at >= now() - make_interval(hours => ${WINDOW_HOURS})), 0)::bigint as window_tokens,
-      coalesce((select sum(ur.input_tokens + ur.output_tokens) from usage_records ur where ur.user_id = u.id and ur.used_platform_key = true and ur.created_at >= now() - interval '7 days'), 0)::bigint as week_tokens,
+      coalesce((select sum(ur.input_tokens + ur.output_tokens) from usage_records ur where ur.user_id = u.id and ur.used_platform_key = true and not ur.credit_funded and ur.created_at >= now() - make_interval(hours => ${WINDOW_HOURS})), 0)::bigint as window_tokens,
+      coalesce((select sum(ur.input_tokens + ur.output_tokens) from usage_records ur where ur.user_id = u.id and ur.used_platform_key = true and not ur.credit_funded and ur.created_at >= now() - interval '7 days'), 0)::bigint as week_tokens,
       coalesce((select sum(pay.amount) from payments pay where pay.user_id = u.id and pay.status = 'paid' and pay.currency = 'IRT'), 0)::bigint as paid_toman,
       coalesce((select sum(pay.amount) from payments pay where pay.user_id = u.id and pay.status = 'paid' and pay.currency = 'usd'), 0)::bigint as paid_usd_cents,
       u.created_at
@@ -97,6 +99,7 @@ export async function loadAdminUsers(search = "", limit = 100): Promise<AdminUse
     limit ${safeLimit}
   `);
 
+  const credits = await creditBalances(rows.map((r) => r.id));
   return rows.map((r) => {
     const planId: schema.PlanId = r.sub_plan ?? "free";
     const planDef = getEffectivePlan(planId);
@@ -115,7 +118,7 @@ export async function loadAdminUsers(search = "", limit = 100): Promise<AdminUse
       windowLimit: limits.windowTokens,
       weekTokensUsed: Number(r.week_tokens ?? 0),
       weekLimit: limits.weeklyTokens,
-      bonusTokens: limits.bonus,
+      creditTokens: Math.max(0, credits.get(r.id) ?? 0),
       paidToman: Number(r.paid_toman ?? 0),
       paidUsdCents: Number(r.paid_usd_cents ?? 0),
       createdAt: new Date(r.created_at).toISOString(),

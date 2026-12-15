@@ -6,6 +6,7 @@ import { getEffectivePlan } from "./effective-plans";
 import { getUserQuotaOverride, resolveUserRole } from "../platform/config";
 import { isDeveloperEmail } from "../platform/developer";
 import { queryRows } from "../workflows/sql";
+import { convertLegacyBonus, creditBalance } from "./token-credits";
 
 export interface ActivePlan {
   plan: Plan;
@@ -65,13 +66,14 @@ async function tokensSince(userId: string, since: Date) {
       and(
         eq(schema.usageRecords.userId, userId),
         eq(schema.usageRecords.usedPlatformKey, true),
+        eq(schema.usageRecords.creditFunded, false),
         gte(schema.usageRecords.createdAt, since),
       ),
     );
   const [held] = await queryRows<{
     total: number;
   }>(sql`select coalesce(sum(tokens),0)::bigint as total from usage_reservations
-    where user_id=${userId} and used_platform_key and state='held' and created_at>=${since.toISOString()}::timestamptz`);
+    where user_id=${userId} and used_platform_key and not credit_funded and state='held' and created_at>=${since.toISOString()}::timestamptz`);
   return Number(row?.total ?? 0) + Number(held?.total ?? 0);
 }
 
@@ -83,13 +85,14 @@ async function oldestSince(userId: string, since: Date) {
       and(
         eq(schema.usageRecords.userId, userId),
         eq(schema.usageRecords.usedPlatformKey, true),
+        eq(schema.usageRecords.creditFunded, false),
         gte(schema.usageRecords.createdAt, since),
       ),
     );
   const [held] = await queryRows<{
     first: Date | string | null;
   }>(sql`select min(created_at) as first from usage_reservations
-    where user_id=${userId} and used_platform_key and state='held' and created_at>=${since.toISOString()}::timestamptz`);
+    where user_id=${userId} and used_platform_key and not credit_funded and state='held' and created_at>=${since.toISOString()}::timestamptz`);
   const dates = [row?.first, held?.first]
     .filter((d): d is Date | string => Boolean(d))
     .map((d) => new Date(d).getTime());
@@ -99,7 +102,8 @@ async function oldestSince(userId: string, since: Date) {
 export interface UsageSummary {
   plan: Plan;
   currentPeriodEnd: string | null;
-  bonusTokens?: number;
+  /** Remaining purchased/granted tokens, spent only after the plan windows are used up. */
+  creditTokens: number;
   window: { used: number; limit: number; resetsAt: string | null };
   week: { used: number; limit: number; resetsAt: string | null };
 }
@@ -107,21 +111,22 @@ export interface UsageSummary {
 /**
  * Single authoritative effective token limits shared by UI (`usageSummary`),
  * pre-call checks (`assertWithinPlan`), and atomic budget reservation (`reserveUsage`).
+ * Purchased tokens are NOT added here: they are a consumable ledger balance
+ * (see `token-credits.ts`), never a permanent raise of the rolling windows.
  */
 export function effectiveTokenLimits(userId: string, plan: Plan, isDeveloper: boolean) {
   const override = getUserQuotaOverride(userId);
-  const bonus = isDeveloper ? 0 : Math.max(0, override.bonusTokens ?? 0);
   return {
-    bonus,
-    windowTokens: isDeveloper ? UNLIMITED_TOKENS : (override.windowTokens ?? plan.windowTokens) + bonus,
-    weeklyTokens: isDeveloper ? UNLIMITED_TOKENS : (override.weeklyTokens ?? plan.weeklyTokens) + bonus,
+    windowTokens: isDeveloper ? UNLIMITED_TOKENS : (override.windowTokens ?? plan.windowTokens),
+    weeklyTokens: isDeveloper ? UNLIMITED_TOKENS : (override.weeklyTokens ?? plan.weeklyTokens),
   };
 }
 
 /** Usage in the rolling windows; a window "resets" when its oldest usage ages out. */
 export async function usageSummary(userId: string): Promise<UsageSummary> {
   const { plan, currentPeriodEnd, isDeveloper } = await activePlan(userId);
-  const { bonus, windowTokens: effectiveWindowLimit, weeklyTokens: effectiveWeekLimit } = effectiveTokenLimits(
+  if (!isDeveloper) await convertLegacyBonus(userId);
+  const { windowTokens: effectiveWindowLimit, weeklyTokens: effectiveWeekLimit } = effectiveTokenLimits(
     userId,
     plan,
     isDeveloper,
@@ -130,16 +135,17 @@ export async function usageSummary(userId: string): Promise<UsageSummary> {
   const weekMs = 7 * 24 * 60 * 60_000;
   const windowStart = new Date(Date.now() - windowMs);
   const weekStart = new Date(Date.now() - weekMs);
-  const [windowUsed, weekUsed, windowFirst, weekFirst] = await Promise.all([
+  const [windowUsed, weekUsed, windowFirst, weekFirst, credit] = await Promise.all([
     tokensSince(userId, windowStart),
     tokensSince(userId, weekStart),
     oldestSince(userId, windowStart),
     oldestSince(userId, weekStart),
+    isDeveloper ? Promise.resolve(0) : creditBalance(userId),
   ]);
   return {
     plan,
     currentPeriodEnd: currentPeriodEnd?.toISOString() ?? null,
-    bonusTokens: bonus,
+    creditTokens: Math.max(0, credit),
     window: {
       used: windowUsed,
       limit: effectiveWindowLimit,

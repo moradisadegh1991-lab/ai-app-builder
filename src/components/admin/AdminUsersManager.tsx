@@ -245,13 +245,13 @@ export function AdminUsersManager({ initialUsers }: { initialUsers: AdminUserRow
                           +{formatLocalizedUsd(u.paidUsdCents / 100, lang)} USD
                         </div>
                       )}
-                      {u.bonusTokens > 0 && (
+                      {u.creditTokens > 0 && (
                         <div className="mt-0.5 text-[10px] font-semibold text-primary">
                           {pickLang(
                             lang,
-                            `+${formatLocalizedNumber(u.bonusTokens, lang)} توکن اضافی`,
-                            `+${formatLocalizedNumber(u.bonusTokens, lang)} رمز إضافي`,
-                            `+${formatLocalizedNumber(u.bonusTokens, lang)} bonus tokens`,
+                            `موجودی ${formatLocalizedNumber(u.creditTokens, lang)} توکن`,
+                            `رصيد ${formatLocalizedNumber(u.creditTokens, lang)} رمز`,
+                            `${formatLocalizedNumber(u.creditTokens, lang)} credit tokens`,
                           )}
                         </div>
                       )}
@@ -320,9 +320,9 @@ export function AdminUsersManager({ initialUsers }: { initialUsers: AdminUserRow
                           type="button"
                           title={pickLang(
                             lang,
-                            "افزودن ۵۰۰ هزار توکن سهمیه اضافی",
-                            "إضافة ٥٠٠ ألف رمز إضافي للحصة",
-                            "Grant 500K bonus tokens",
+                            "افزودن ۵۰۰ هزار توکن به موجودی مصرفی کاربر",
+                            "إضافة ٥٠٠ ألف رمز إلى رصيد المستخدم",
+                            "Grant 500K credit tokens",
                           )}
                           className="btn-secondary btn-sm !min-h-8 !px-2 !text-[10px]"
                           disabled={savingId === u.id}
@@ -334,9 +334,10 @@ export function AdminUsersManager({ initialUsers }: { initialUsers: AdminUserRow
                                 method: "PUT",
                                 headers: { "content-type": "application/json" },
                                 body: JSON.stringify({
-                                  action: "user_quota",
+                                  action: "grant_credit_tokens",
                                   userId: u.id,
-                                  bonusTokens: (u.bonusTokens ?? 0) + 500_000,
+                                  tokens: 500_000,
+                                  requestId: crypto.randomUUID(),
                                 }),
                               });
                               if (!res.ok) {
@@ -354,9 +355,7 @@ export function AdminUsersManager({ initialUsers }: { initialUsers: AdminUserRow
                                   row.id === u.id
                                     ? {
                                         ...row,
-                                        bonusTokens: (row.bonusTokens ?? 0) + 500_000,
-                                        windowLimit: row.windowLimit + 500_000,
-                                        weekLimit: row.weekLimit + 500_000,
+                                        creditTokens: (row.creditTokens ?? 0) + 500_000,
                                       }
                                     : row,
                                 ),
@@ -365,9 +364,9 @@ export function AdminUsersManager({ initialUsers }: { initialUsers: AdminUserRow
                                 ok: true,
                                 text: pickLang(
                                   lang,
-                                  `۵۰۰ هزار توکن سهمیه اضافی به ${u.email} اختصاص یافت.`,
+                                  `۵۰۰ هزار توکن به موجودی ${u.email} اضافه شد.`,
                                   `تم منح ٥٠٠ ألف رمز إضافي إلى ${u.email}.`,
-                                  `Granted 500K bonus tokens to ${u.email}.`,
+                                  `Granted 500K credit tokens to ${u.email}.`,
                                 ),
                               });
                             } catch (e) {

@@ -63,7 +63,7 @@ export function UsageMeter({ usage }: { usage: UsageSummary }) {
   const t = USAGE_COPY[lang];
   const planMeta = localizedPlanMeta(usage.plan.id, lang, usage.plan.name);
   const isUnlimited = usage.window.limit >= UNLIMITED_TOKENS;
-  const bonusTokens = usage.bonusTokens ?? 0;
+  const creditTokens = usage.creditTokens ?? 0;
 
   const subtext = usage.currentPeriodEnd
     ? t.activeUntil(formatLocalizedDate(usage.currentPeriodEnd, lang))
@@ -116,9 +116,9 @@ export function UsageMeter({ usage }: { usage: UsageSummary }) {
             <h2 className="font-bold">
               {t.activePlan} {planMeta.name}
             </h2>
-            {bonusTokens > 0 && !isUnlimited && (
+            {creditTokens > 0 && !isUnlimited && (
               <span className="badge badge-success text-[10px]">
-                {t.bonusTokensBadge(formatLocalizedTokens(bonusTokens, lang))}
+                {t.bonusTokensBadge(formatLocalizedTokens(creditTokens, lang))}
               </span>
             )}
           </div>

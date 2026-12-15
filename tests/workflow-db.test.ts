@@ -2,7 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { sql } from "drizzle-orm";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import * as schema from "../src/lib/db/schema";
 import { enqueueWorkflow, resumeWorkflow, claimRun, taskStore, renewLease, workflowView } from "../src/lib/workflows/queue";
@@ -553,20 +555,26 @@ describe("developer quota exemption and platform-key accounting", () => {
     expect((await workflowView(maxProj!.id))?.status).toBe("succeeded");
   });
 
-  it("aligns UI usageSummary limits with reserveUsage when bonus/override tokens are configured", async () => {
+  it("converts a legacy bonus into consumable credit instead of raising the plan windows", async () => {
     const ceilings = { platform_day: 1_000_000, platform_month: 1_000_000, user_day: 1_000_000, user_month: 1_000_000, project_day: 1_000_000, project_month: 1_000_000, run: 1_000_000 };
     vi.stubEnv("AI_TOMAN_LIMITS_JSON", JSON.stringify({ common: ceilings, free: ceilings }));
+    const dir = mkdtempSync(join(tmpdir(), "ideaapp-wfdb-"));
+    vi.stubEnv("PLATFORM_CONFIG_PATH", join(dir, "platform-config.json"));
     const cfg = getPlatformConfig();
     cfg.userQuotas[user!.id] = { bonusTokens: 50_000 };
     try {
       const summary = await usageSummary(user!.id);
-      expect(summary.window.limit).toBe(150_000);
-      // 120,000 exceeds base free 100,000 but fits inside the 150,000 effective limit shown in UI.
-      await expect(reserveUsage(user!.id, undefined, 120_000, true, { projectId: project!.id, amount: 100 })).resolves.toBeTypeOf("string");
-      // 35,000 more (155,000 total) must still be rejected cleanly with 429.
-      await expect(reserveUsage(user!.id, undefined, 35_000, true, { projectId: project!.id, amount: 100 })).rejects.toMatchObject({ status: 429 });
+      // The window stays at the plan's 100,000; the 50,000 bonus is a one-time balance.
+      expect(summary.window.limit).toBe(100_000);
+      expect(summary.creditTokens).toBe(50_000);
+      await expect(reserveUsage(user!.id, undefined, 90_000, true, { projectId: project!.id, amount: 100 })).resolves.toBeTypeOf("string");
+      // Beyond the window, a call is admitted only if the credit covers all of it.
+      await expect(reserveUsage(user!.id, undefined, 40_000, true, { projectId: project!.id, amount: 100 })).resolves.toBeTypeOf("string");
+      await expect(reserveUsage(user!.id, undefined, 15_000, true, { projectId: project!.id, amount: 100 })).rejects.toMatchObject({ status: 429 });
+      expect((await usageSummary(user!.id)).creditTokens).toBe(10_000);
     } finally {
       delete cfg.userQuotas[user!.id];
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

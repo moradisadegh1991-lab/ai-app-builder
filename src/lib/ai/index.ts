@@ -129,10 +129,15 @@ function formatReset(iso: string | null) {
   return ` (آزاد شدن: ${date.toLocaleString("fa-IR", { timeZone: "Asia/Tehran", dateStyle: "short", timeStyle: "short" })})`;
 }
 
-/** Blocks a call when the 5-hour or weekly token window of the plan is used up. */
+/**
+ * Blocks a call when the 5-hour or weekly token window of the plan is used up and the user
+ * has no purchased token credit left. Whether the credit covers the call is decided
+ * atomically by `reserve_ai_usage`.
+ */
 async function assertWithinPlan(userId: string) {
   const usage = await usageSummary(userId);
-  const hint = "برای سقف بیشتر طرح را ارتقا دهید یا کلید API شخصی وارد کنید.";
+  if (usage.creditTokens > 0) return;
+  const hint = "برای ادامه، بستهٔ توکن بخرید، طرح را ارتقا دهید یا کلید API شخصی وارد کنید.";
   if (usage.window.used >= usage.window.limit) {
     throw new HttpError(
       429,

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { grantPlan } from "@/lib/billing/subscription";
+import { grantCreditTokens, MAX_CREDIT_GRANT_TOKENS } from "@/lib/billing/token-credits";
 import { db, schema } from "@/lib/db";
 import { HttpError, handleRoute, readJson } from "@/lib/http";
 import {
@@ -51,7 +53,16 @@ const updateSchema = z.discriminatedUnion("action", [
     userId: z.string().uuid(),
     windowTokens: z.number().int().min(10_000).max(100_000_000).optional(),
     weeklyTokens: z.number().int().min(10_000).max(500_000_000).optional(),
-    bonusTokens: z.number().int().min(0).max(500_000_000),
+    /** Deprecated: no longer writable. Use `grant_credit_tokens` for consumable credit. */
+    bonusTokens: z.number().int().min(0).max(500_000_000).optional(),
+  }),
+  z.object({
+    action: z.literal("grant_credit_tokens"),
+    userId: z.string().uuid(),
+    tokens: z.number().int().min(1_000).max(MAX_CREDIT_GRANT_TOKENS),
+    /** Client-generated idempotency key so a retried request grants once. */
+    requestId: z.string().uuid(),
+    note: z.string().trim().max(300).optional(),
   }),
   z.object({
     action: z.literal("payment_gateways"),
@@ -179,8 +190,29 @@ export async function PUT(request: Request) {
         cfg.userQuotas[body.userId] = {
           windowTokens: body.windowTokens,
           weeklyTokens: body.weeklyTokens,
-          bonusTokens: body.bonusTokens,
+          // Preserve any unconverted legacy value; it is migrated into the credit ledger on next use.
+          bonusTokens: cfg.userQuotas[body.userId]?.bonusTokens ?? 0,
         };
+        break;
+      }
+      case "grant_credit_tokens": {
+        if (!isDev && !hasFeatureAccess(user.email, "manageUserQuotas", user.id)) {
+          throw new HttpError(403, "دسترسی مدیریت سهمیه کاربران برای نقش شما فعال نیست.");
+        }
+        const [target] = await db()
+          .select({ id: schema.users.id })
+          .from(schema.users)
+          .where(eq(schema.users.id, body.userId))
+          .limit(1);
+        if (!target) throw new HttpError(404, "کاربر پیدا نشد.");
+        await grantCreditTokens({
+          userId: body.userId,
+          tokens: body.tokens,
+          kind: "grant",
+          reference: `grant:${body.requestId}`,
+          note: body.note ?? null,
+          actorId: user.id,
+        });
         break;
       }
       case "payment_gateways": {
@@ -206,8 +238,15 @@ export async function PUT(request: Request) {
           if (order.kind === "plan" && order.plan && order.plan !== "free") {
             await grantPlan(order.userId, order.plan);
           } else if (order.kind === "topup" && order.tokens && order.tokens > 0) {
-            const cur = cfg.userQuotas[order.userId] ?? { bonusTokens: 0 };
-            cfg.userQuotas[order.userId] = { ...cur, bonusTokens: (cur.bonusTokens ?? 0) + order.tokens };
+            // Purchased tokens are a consumable balance, credited once per order.
+            await grantCreditTokens({
+              userId: order.userId,
+              tokens: order.tokens,
+              kind: "purchase",
+              reference: `crypto:${order.id}`,
+              note: `${order.network} ${order.txHash}`,
+              actorId: user.id,
+            });
           }
           // Record the verified crypto order idempotently in PostgreSQL `payments` ledger so FinOps & Admin accounting reflect it.
           const amountUsdCents = Math.round((order.amountUsd ?? 0) * 100);

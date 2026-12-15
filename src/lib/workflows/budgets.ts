@@ -4,6 +4,7 @@ import { activePlan, effectiveTokenLimits } from "../billing/subscription";
 import { db } from "../db";
 import { HttpError } from "../http";
 import { queryRows } from "./sql";
+import { convertLegacyBonus } from "../billing/token-credits";
 import { effectiveRunHardCapToman, hardRunCapToman } from "./hard-cap";
 
 export { effectiveRunHardCapToman, hardRunCapToman };
@@ -150,6 +151,8 @@ export async function reserveUsage(
     }
     return id;
   }
+  // Legacy per-window bonus tokens become a consumable credit balance before admission.
+  if (platform) await convertLegacyBonus(userId);
   if (platform && (!money || !Number.isSafeInteger(money.amount) || money.amount < 1))
     throw new HttpError(503, "هزینهٔ این مدل قابل تأیید نیست؛ تنظیمات قیمت را بررسی کنید.");
   const limits = platform ? moneyLimits(process.env.AI_TOMAN_LIMITS_JSON, plan.id === "free") : null;
@@ -219,7 +222,7 @@ export async function reserveUsage(
         ${tokens},${windowTokens}::bigint,${weeklyTokens}::bigint,${money!.amount}::bigint,${JSON.stringify(limits)}::jsonb) as allowed`)
     : await queryRows<{ allowed: boolean }>(sql`select reserve_ai_usage(${id}::uuid,${userId}::uuid,${runId ?? null}::uuid,
         ${tokens},false,${windowTokens}::bigint,${weeklyTokens}::bigint) as allowed`);
-  if (!rows[0]?.allowed) throw new HttpError(429, "بودجهٔ باقی‌مانده کافی نیست یا مصرف قبلی نیاز به بررسی دارد.");
+  if (!rows[0]?.allowed) throw new HttpError(429, "سهمیهٔ طرح و موجودی توکن خریداری‌شده کافی نیست یا مصرف قبلی نیاز به بررسی دارد.");
   return id;
 }
 export async function settleUsage(
@@ -241,20 +244,36 @@ export async function settleUsage(
   },
 ) {
   // A single statement prevents a retry from recording usage twice.
-  await queryRows(sql`with guard as (select pg_advisory_xact_lock(19871205)), settled as (
-    update usage_reservations set state='settled',tokens=${details.inputTokens + details.outputTokens},
+  // A credit-funded reservation debited its full held size; the settle entry returns the
+  // unused part (or charges the excess) so the ledger matches measured usage.
+  const actualTokens = details.inputTokens + details.outputTokens;
+  await queryRows(sql`with guard as (select pg_advisory_xact_lock(19871205)),
+    prior as (select tokens as held_tokens from usage_reservations where id=${id}::uuid and state='held'),
+    settled as (
+    update usage_reservations set state='settled',tokens=${actualTokens},
       reserved_toman=case when reserved_toman is null then null else greatest(reserved_toman, coalesce(${details.estimatedCostToman ?? null}::bigint,0)) end
-    from guard where id=${id}::uuid and state='held' returning user_id,used_platform_key
-  ) insert into usage_records(user_id,project_id,provider,model,purpose,input_tokens,output_tokens,used_platform_key,
+    from guard where id=${id}::uuid and state='held' returning user_id,used_platform_key,credit_funded
+  ), credit as (
+    insert into token_credit_ledger(user_id,tokens,kind,reference,reservation_id)
+    select s.user_id,p.held_tokens-${actualTokens},'settle','settle:'||${id}::text,${id}::uuid
+    from settled s cross join prior p where s.credit_funded and p.held_tokens<>${actualTokens}
+    on conflict (reference) do nothing returning id
+  ) insert into usage_records(user_id,project_id,provider,model,purpose,input_tokens,output_tokens,used_platform_key,credit_funded,
       reservation_id,run_id,agent_role,gateway,estimated_cost_toman,tariff_snapshot,step_key,provider_request_id)
     select user_id,${details.projectId ?? null}::uuid,${details.provider},${details.model},${details.purpose},
-      ${details.inputTokens},${details.outputTokens},used_platform_key,${id}::uuid,${details.runId ?? null}::uuid,
+      ${details.inputTokens},${details.outputTokens},used_platform_key,credit_funded,${id}::uuid,${details.runId ?? null}::uuid,
       ${details.role ?? null},${details.gateway ?? null},${details.estimatedCostToman ?? null},
       ${details.tariffSnapshot ? JSON.stringify(details.tariffSnapshot) : null}::jsonb,
       ${details.stepKey ?? null},${details.requestId ?? null} from settled returning id`);
 }
 export async function releaseUsage(id: string) {
-  await queryRows(
-    sql`update usage_reservations set state='released' where id=${id}::uuid and state='held' returning id`,
-  );
+  // A released credit-funded reservation returns its whole debit to the balance.
+  await queryRows(sql`with released as (
+      update usage_reservations set state='released' where id=${id}::uuid and state='held'
+      returning id,user_id,tokens,credit_funded
+    ), refund as (
+      insert into token_credit_ledger(user_id,tokens,kind,reference,reservation_id)
+      select user_id,tokens,'refund','release:'||id::text,id from released where credit_funded
+      on conflict (reference) do nothing returning id
+    ) select id from released`);
 }
