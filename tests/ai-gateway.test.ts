@@ -122,6 +122,40 @@ describe("OpenAI-compatible gateway", () => {
     });
   });
 
+  it("throws AiProviderError(404) with safe request ID on Arvan model-unavailable 404", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response('{"error":"model not available","status":404}', {
+      status: 404,
+      headers: { "x-request-id": "arvan-404-req-9" },
+    })));
+    const error = await callProvider("openai", { ...request, gatewayKind: "arvan", model: "Gemini-2.5-Flash" }).catch((v: unknown) => v);
+    expect(error).toMatchObject({
+      name: "AiProviderError",
+      status: 404,
+      gatewayKind: "arvan",
+      requestId: "arvan-404-req-9",
+      message: expect.stringContaining("arvan-404-req-9"),
+    });
+  });
+
+  it("treats an abrupt mid-stream SSE cutoff (no [DONE] and no finish_reason) as CompletionTruncatedError for salvage", async () => {
+    const partialSse = [
+      'data: {"model":"moonshotai/kimi-k2.6","choices":[{"delta":{"content":"{\\"files\\":[{\\"path\\":\\"src/App.tsx\\",\\"content\\":\\"export default function App(){return null}\\"}"},"finish_reason":null}]}',
+      "",
+    ].join("\n");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(partialSse, {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+    })));
+    const error = await callProvider("openai", { ...request, gatewayKind: "arvan", model: "Kimi-K2.6" }).catch((v: unknown) => v);
+    expect(error).toMatchObject({
+      name: "CompletionTruncatedError",
+      completion: expect.objectContaining({
+        model: "moonshotai/kimi-k2.6",
+        text: expect.stringContaining("src/App.tsx"),
+      }),
+    });
+  });
+
   it("preserves a safe Arvan request ID on a 424 without exposing the upstream body", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response('{"error":"failed dependency","secret":"upstream detail"}', {
       status: 424,

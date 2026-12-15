@@ -23,7 +23,12 @@ function openAiUserContent(req: CompletionRequest) {
 // output. Claude goes through the official SDK (streaming); OpenAI and Gemini
 // use their REST APIs directly.
 
-const REQUEST_TIMEOUT_MS = 280_000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 360_000;
+
+function requestTimeoutMs(): number {
+  const parsed = Number(process.env.AI_REQUEST_TIMEOUT_MS);
+  return Number.isSafeInteger(parsed) && parsed >= 5_000 ? parsed : DEFAULT_REQUEST_TIMEOUT_MS;
+}
 
 const CREDIT_EXHAUSTED_RE = /insufficient.*(credit|balance|funds|quota)|balance must be higher|out of credit/i;
 
@@ -39,8 +44,8 @@ async function postJson(
     headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify(body),
     signal: signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
-      : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      ? AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs())])
+      : AbortSignal.timeout(requestTimeoutMs()),
   });
   const text = await response.text();
   if (!response.ok) {
@@ -60,6 +65,10 @@ async function postJson(
           ? "محدودیت نرخ درخواست درگاه هوش مصنوعی آروان فعال شده است. چند لحظه صبر کنید و دوباره تلاش کنید."
           : "محدودیت نرخ درخواست سرویس هوش مصنوعی بالادست فعال شده است. چند لحظه دیگر دوباره تلاش کنید.";
       throw new AiProviderError(429, message, { gatewayKind, retryAfterMs, reason: "rate_limit" });
+    }
+    if (gatewayKind === "arvan" && response.status === 404) {
+      const message = `مدل انتخاب‌شده در درگاه آروان در دسترس نیست.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
+      throw new AiProviderError(404, message, { gatewayKind, requestId });
     }
     if (gatewayKind === "arvan" && response.status === 424) {
       const message = `مدل انتخاب‌شده در درگاه آروان موقتاً در دسترس نیست.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
@@ -114,7 +123,7 @@ const FALLBACK_MODELS = new Set(["claude-fable-5-1", "claude-opus-5-5", "claude-
 async function callAnthropic(req: CompletionRequest): Promise<CompletionResult> {
   const client = new Anthropic({
     apiKey: req.apiKey,
-    timeout: REQUEST_TIMEOUT_MS,
+    timeout: requestTimeoutMs(),
     // Each paid attempt must be admitted and accounted for by generateStructured.
     maxRetries: 0,
   });
@@ -219,12 +228,17 @@ function parseGatewaySse(rawSse: string, fallbackModel: string) {
   let text = "";
   let model = fallbackModel;
   let finishReason: string | null = null;
+  let seenDone = false;
   let usage: any = null;
   for (const rawLine of rawSse.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line.startsWith("data:")) continue;
     const payload = line.slice(5).trim();
-    if (!payload || payload === "[DONE]") continue;
+    if (!payload) continue;
+    if (payload === "[DONE]") {
+      seenDone = true;
+      continue;
+    }
     try {
       const chunk = JSON.parse(payload);
       if (typeof chunk?.model === "string" && chunk.model) model = chunk.model;
@@ -238,6 +252,11 @@ function parseGatewaySse(rawSse: string, fallbackModel: string) {
     } catch {
       // Ignore non-JSON keepalive/comment frames in SSE streams.
     }
+  }
+  // If an intermediate proxy closed the SSE stream mid-output before [DONE] and before
+  // any finish_reason, treat partial text as truncated so salvage/continuation can recover it.
+  if (!seenDone && !finishReason && text.trim().length > 0) {
+    finishReason = "length";
   }
   return {
     model,
@@ -259,8 +278,8 @@ async function postGateway(
     headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify(body),
     signal: signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
-      : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      ? AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs())])
+      : AbortSignal.timeout(requestTimeoutMs()),
   });
   const text = await response.text();
   const rawRequestId = response.headers.get("x-request-id");
@@ -280,6 +299,10 @@ async function postGateway(
           ? "محدودیت نرخ درخواست درگاه هوش مصنوعی آروان فعال شده است. چند لحظه صبر کنید و دوباره تلاش کنید."
           : "محدودیت نرخ درخواست سرویس هوش مصنوعی بالادست فعال شده است. چند لحظه دیگر دوباره تلاش کنید.";
       throw new AiProviderError(429, message, { gatewayKind, retryAfterMs, reason: "rate_limit" });
+    }
+    if (gatewayKind === "arvan" && response.status === 404) {
+      const message = `مدل انتخاب‌شده در درگاه آروان در دسترس نیست.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
+      throw new AiProviderError(404, message, { gatewayKind, requestId });
     }
     if (gatewayKind === "arvan" && response.status === 424) {
       const message = `مدل انتخاب‌شده در درگاه آروان موقتاً در دسترس نیست.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
