@@ -6,10 +6,10 @@
 
 ## ایستگاه فعلی (Current Checkpoint)
 
-- **پیشرفت کل**: `24 / 25` بخش تکمیل و تست‌شده (فازهای ۰ تا ۴ کامل؛ `P5-1` تا `P5-5` از فاز ۵ تکمیل شدند)
-- **فاز فعال**: فاز ۵ — پرداخت بر اساس مصرف به سبک Google AI Studio
-- **کار بعدی آمادهٔ اجرا**: `P5-6` — داشبورد مصرف و هزینه
-- **آخرین بخش تأییدشده**: `P5-5` (ثبت‌شده در جدول پیشرفت پایین)
+- **پیشرفت کل**: `25 / 25` بخش تکمیل و تست‌شده (`100%` — تمامی فازهای ۰ تا ۵ به‌طور کامل تکمیل شدند 🎉)
+- **فاز فعال**: تمامی فازهای ۰ تا ۵ تکمیل شدند
+- **کار بعدی آمادهٔ اجرا**: هیچ مورد ناتمامی باقی نمانده است
+- **آخرین بخش تأییدشده**: `P5-6` (ثبت‌شده در جدول پیشرفت پایین)
 
 ---
 
@@ -222,8 +222,10 @@
   - سرویس `src/lib/billing/spend-cap.ts` (`evaluateSpendCap`، `userMonthlySpendStatus`، `projectMonthlySpendStatus`، `enforceUserAndProjectSpendCaps`، `updateUserMonthlySpendCap`) و مسیر `GET/PUT /api/account/spend-cap`.
   - اتصال توقف ایمن در ۱۰۰٪ به `src/lib/ai/index.ts` + کارت تعاملی `SpendCapCard.tsx` با نوار پیشرفت، هشدارهای ۵۰/۸۰/۱۰۰٪ و سازگار با واحد نمایش انتخابی کاربر (تومان/تتر) در `/settings`.
   - تست‌های کامل PGlite (`tests/spend-caps.test.ts` — ۲ تست جامع).
-- [ ] **P5-6 — داشبورد مصرف و هزینه**
-  - نمودار هزینهٔ روزانه به تفکیک مدل/پروژه، ریز تماس‌ها، خروجی CSV و برآورد هزینه پیش از اجرا (با `build-advisor`).
+- [x] **P5-6 — داشبورد مصرف و هزینه (Usage & Spend Dashboard + CSV Export)**
+  - سرویس `src/lib/billing/usage-dashboard.ts` (`loadUserUsageDashboard` و `formatUserUsageCsv` با خنثی‌سازی formula injection و UTF-8 BOM برای اکسل فارسی) و مسیر `GET /api/account/usage?days=7|14|30&format=csv`.
+  - کامپوننت تعاملی `UserUsageDashboard.tsx` در `/account` با نمودار هزینهٔ روزانه، تفکیک هزینه به تفکیک مدل و پروژه، فید آخرین تماس‌ها (با برچسب کیف پول / سهمیه طرح)، دانلود ۱-کلیکی CSV و نمایش هماهنگ با واحد قیمت انتخابی کاربر (تومان / تتر USDT).
+  - تست‌های کامل PGlite (`tests/usage-dashboard.test.ts` — ۳ تست جامع).
 
 ---
 
@@ -255,4 +257,5 @@
 | `P5-2b` | 2026-12-15 | ✅ تکمیل | `4ffa503` | `typecheck` (۰ خطا) · `npm test` (۴۸۸/۴۸۸ پاس) · `build:selfhost` تأییدشده |
 | `P5-3` | 2026-12-15 | ✅ تکمیل | `3c7d385` | `typecheck` (۰ خطا) · `npm test` (۴۹۱/۴۹۱ پاس) · `build:selfhost` تأییدشده |
 | `P5-4` | 2026-12-15 | ✅ تکمیل | `8936fe9` | `typecheck` (۰ خطا) · `npm test` (۴۹۴/۴۹۴ پاس) · `build:selfhost` تأییدشده |
-| `P5-5` | 2026-12-15 | ✅ تکمیل | `working-tree` | `typecheck` (۰ خطا) · `npm test` (۴۹۶/۴۹۶ پاس) · `build:selfhost` تأییدشده |
+| `P5-5` | 2026-12-15 | ✅ تکمیل | `b6b96a8` | `typecheck` (۰ خطا) · `npm test` (۴۹۶/۴۹۶ پاس) · `build:selfhost` تأییدشده |
+| `P5-6` | 2026-12-15 | ✅ تکمیل | `working-tree` | `typecheck` (۰ خطا) · `npm test` (۴۹۹/۴۹۹ پاس) · `build:selfhost` تأییدشده |

@@ -26,8 +26,10 @@ import type {
   UserRole,
 } from "@/lib/platform/shared";
 import { TopUpAndCryptoPanel } from "@/components/billing/TopUpAndCryptoPanel";
+import { UserUsageDashboard } from "@/components/billing/UserUsageDashboard";
 import type { BillingRegion, CryptoNetwork } from "@/lib/billing/region";
 import type { DisplayCurrency } from "@/lib/billing/currency";
+import type { UserUsageDashboardData } from "@/lib/billing/usage-dashboard";
 import type { WalletLedgerEntryView } from "@/lib/billing/wallet";
 import { useLanguage } from "@/components/LanguageProvider";
 import { UsageMeter } from "@/components/UsageMeter";
@@ -77,6 +79,7 @@ export function AccountDashboard({
   plans,
   billing,
   wallet,
+  usageDashboard,
 }: {
   user: {
     id: string;
@@ -100,6 +103,8 @@ export function AccountDashboard({
   billing?: { region: BillingRegion; currency?: DisplayCurrency; zarinpalAvailable: boolean; cryptoNetworks: CryptoNetwork[] };
   /** Toman pay-as-you-go wallet balance and recent ledger entries. */
   wallet?: { balanceToman: number; entries: WalletLedgerEntryView[] };
+  /** Per-model, per-project, and daily usage/cost analytics with CSV export. */
+  usageDashboard?: { data: UserUsageDashboardData; usdToTomanRate: number | null };
 }) {
   const { lang } = useLanguage();
   const [tab, setTab] = useState<AccountTab>("profile");
@@ -479,6 +484,14 @@ export function AccountDashboard({
             zarinpalAvailable={billing?.zarinpalAvailable}
             cryptoNetworks={billing?.cryptoNetworks}
           />
+
+          {usageDashboard && (
+            <UserUsageDashboard
+              initialData={usageDashboard.data}
+              currency={billing?.currency ?? "IRT"}
+              usdToTomanRate={usageDashboard.usdToTomanRate}
+            />
+          )}
         </div>
       )}
 

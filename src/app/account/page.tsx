@@ -7,6 +7,8 @@ import { availableGateways } from "@/lib/billing/payments";
 import { BILLING_REGION_COOKIE, paymentMethodsFor, resolveBillingRegion } from "@/lib/billing/region";
 import { BILLING_CURRENCY_COOKIE, resolveDisplayCurrency } from "@/lib/billing/currency";
 import { listWalletLedger, walletBalanceToman } from "@/lib/billing/wallet";
+import { loadUserUsageDashboard } from "@/lib/billing/usage-dashboard";
+import { env } from "@/lib/env";
 import { getServerLanguage } from "@/lib/i18n-server";
 import { usageSummary } from "@/lib/billing/subscription";
 import { db, schema } from "@/lib/db";
@@ -28,7 +30,7 @@ export default async function AccountPage() {
     crypto: cryptoNetworks.length > 0,
   });
 
-  const [usage, projects, payments, myCryptoOrders, walletToman, walletEntries] = await Promise.all([
+  const [usage, projects, payments, myCryptoOrders, walletToman, walletEntries, usageDashboard] = await Promise.all([
     usageSummary(user.id),
     db()
       .select({
@@ -61,6 +63,7 @@ export default async function AccountPage() {
     listCryptoOrders({ userId: user.id, limit: 20 }),
     walletBalanceToman(user.id),
     listWalletLedger(user.id, 15),
+    loadUserUsageDashboard(user.id, 30),
   ]);
   const myTickets = cfg.supportTickets.filter(
     (t) => t.userId === user.id || t.email.toLowerCase() === user.email.toLowerCase(),
@@ -91,6 +94,7 @@ export default async function AccountPage() {
           plans={cfg.plans}
           billing={{ region, currency: displayCurrency, zarinpalAvailable: methods.includes("zarinpal"), cryptoNetworks }}
           wallet={{ balanceToman: walletToman, entries: walletEntries }}
+          usageDashboard={{ data: usageDashboard, usdToTomanRate: env.usdToToman() }}
         />
       </main>
     </div>
