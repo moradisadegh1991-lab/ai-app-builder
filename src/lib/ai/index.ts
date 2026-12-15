@@ -18,7 +18,8 @@ import {
   type ModelWorkload,
 } from "./adaptive-routing";
 import type { BuildQualityProfileId } from "./build-advisor";
-import { arvanDefaultModel, arvanFallbackModel, arvanReferenceRate, arvanResponseMatchesRequestedModel } from "./arvan-reference";
+import { arvanDefaultModel, arvanFallbackCandidates, arvanReferenceRate, arvanResponseMatchesRequestedModel } from "./arvan-reference";
+import { isModelInCooldown, recordModelFailure, recordModelSuccess } from "./model-circuit-breaker";
 import { AI_PROVIDERS, AI_PROVIDER_LABELS, type AiProviderId, type CompletionImage } from "./types";
 import { recordFinanceAttempt } from "../finance/usage-metadata";
 import { reserveUsage, settleUsage, tokenReservation, releaseUsage } from "../workflows/budgets";
@@ -231,15 +232,25 @@ function waitForRetry(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+const MAX_ARVAN_404_FALLBACKS = 2;
+
 function resolveArvanFallbackCandidate(
   role: AgentRole | undefined,
   currentModel: string,
   workload: ModelWorkload | undefined,
+  excludedModels?: ReadonlySet<string>,
 ): string | undefined {
   if (isAdaptiveModelRoutingEnabled()) {
-    return selectAdaptiveArvanFallback(currentModel, workload, parseAdaptiveModelAllowlist().filter(hasCurrentArvanTariff));
+    return selectAdaptiveArvanFallback(
+      currentModel,
+      workload,
+      parseAdaptiveModelAllowlist().filter(hasCurrentArvanTariff),
+      excludedModels,
+      (model) => !isModelInCooldown(model),
+    );
   }
-  return arvanFallbackModel(role, currentModel);
+  const candidates = arvanFallbackCandidates(role, currentModel, excludedModels);
+  return candidates.find((model) => !isModelInCooldown(model)) ?? candidates[0];
 }
 
 /**
@@ -272,10 +283,23 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
       throw new HttpError(503, "مدل این نقش در درگاه آروان هنوز تنظیم نشده است.");
     if (model) key.model = key.gatewayBaseUrl ? gatewayModel(options.provider, model) : model;
   }
+  const hasExplicitRunModel = Boolean(options.role && runOverrides?.roleModels?.[options.role]?.trim());
+  if (useArvan && !disableFallback && !hasExplicitRunModel && isModelInCooldown(key.model)) {
+    const healthyCandidate = resolveArvanFallbackCandidate(options.role, key.model, options.workload);
+    if (
+      healthyCandidate &&
+      !isModelInCooldown(healthyCandidate) &&
+      Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", healthyCandidate))
+    ) {
+      key.model = healthyCandidate;
+    }
+  }
   let maxOutputTokens = options.maxOutputTokens;
   let truncationRetries = 0;
   let arvanRateLimitRetries = 0;
+  let arvan404Fallbacks = 0;
   let switchedToFallback = false;
+  const triedModels = new Set<string>([key.model]);
   // Bounded retries: at most one retry for output truncation and bounded retries
   // (respecting Retry-After and fallback model) for Arvan gateway 429s,
   // and one fallback attempt for a 424 upstream dependency or 404 model-unavailable failure.
@@ -385,18 +409,39 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
             }),
           );
         }
+        if (useArvan && (status === 404 || status === 424)) {
+          recordModelFailure(key.model, status);
+        }
         if (
           useArvan &&
           !disableFallback &&
           error instanceof AiProviderError &&
-          (error.status === 424 || error.status === 404) &&
-          !switchedToFallback
+          error.status === 404 &&
+          arvan404Fallbacks < MAX_ARVAN_404_FALLBACKS
         ) {
-          const candidate = resolveArvanFallbackCandidate(options.role, key.model, options.workload);
+          const candidate = resolveArvanFallbackCandidate(options.role, key.model, options.workload, triedModels);
           const priced = candidate && Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate));
           if (priced && candidate) {
-            // A 424 may have billed upstream (hold retained); a 404 was released before inference.
-            // Reserve the alternate model call separately.
+            // 404 was released before inference (zero cost); step through the ordered fallback chain.
+            triedModels.add(candidate);
+            arvan404Fallbacks++;
+            key.model = candidate;
+            switchedToFallback = true;
+            continue;
+          }
+        }
+        if (
+          useArvan &&
+          !disableFallback &&
+          error instanceof AiProviderError &&
+          error.status === 424 &&
+          !switchedToFallback
+        ) {
+          const candidate = resolveArvanFallbackCandidate(options.role, key.model, options.workload, triedModels);
+          const priced = candidate && Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate));
+          if (priced && candidate) {
+            // A 424 may have billed upstream; retain its hold and reserve the alternate call separately.
+            triedModels.add(candidate);
             key.model = candidate;
             switchedToFallback = true;
             continue;
@@ -434,6 +479,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
         throw error;
       }
     }
+    if (useArvan) recordModelSuccess(key.model);
     const inputTokens = Number(result.inputTokens),
       outputTokens = Number(result.outputTokens);
     // Some compatible gateways omit usage. Keep the conservative hold instead of

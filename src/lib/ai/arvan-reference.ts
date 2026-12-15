@@ -21,16 +21,34 @@ export function isRetiredArvanAutoRoute(model: string): boolean {
   return /^(?:google\/)?gemini-2\.5-pro$/i.test(model.trim());
 }
 
-/** Verified fallback model on Arvan gateway when the primary model is unavailable. */
-export function arvanFallbackModel(role: AgentRole | undefined, currentModel: string): string | undefined {
+/** Ordered verified fallback models on Arvan gateway when the primary model is unavailable. */
+export function arvanFallbackCandidates(
+  role: AgentRole | undefined,
+  currentModel: string,
+  excludedModels?: ReadonlySet<string>,
+): string[] {
   const envRole = role ? process.env[`ARVAN_AGENT_${role.toUpperCase()}_FALLBACK_MODEL`]?.trim() : undefined;
   const envGlobal = process.env.ARVAN_FALLBACK_MODEL?.trim();
-  const defaultAlt = arvanResponseMatchesRequestedModel("Gemini-2.5-Flash", currentModel) ? "Kimi-K2.6" : "Gemini-2.5-Flash";
-  for (const candidate of [envRole, envGlobal, defaultAlt]) {
-    if (candidate && !arvanResponseMatchesRequestedModel(candidate, currentModel) &&
-      !isRetiredArvanAutoRoute(candidate)) return candidate;
+  const orderedDefaults = arvanResponseMatchesRequestedModel("Gemini-2.5-Flash", currentModel)
+    ? ["Kimi-K2.6", "Gemini-3.1-Pro-Preview"]
+    : ["Gemini-2.5-Flash", "Kimi-K2.6", "Gemini-3.1-Pro-Preview"];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const candidate of [envRole, envGlobal, ...orderedDefaults]) {
+    if (!candidate) continue;
+    if (seen.has(candidate)) continue;
+    if (arvanResponseMatchesRequestedModel(candidate, currentModel)) continue;
+    if (isRetiredArvanAutoRoute(candidate)) continue;
+    if (excludedModels && [...excludedModels].some((m) => arvanResponseMatchesRequestedModel(candidate, m))) continue;
+    seen.add(candidate);
+    out.push(candidate);
   }
-  return undefined;
+  return out;
+}
+
+/** Verified fallback model on Arvan gateway when the primary model is unavailable. */
+export function arvanFallbackModel(role: AgentRole | undefined, currentModel: string): string | undefined {
+  return arvanFallbackCandidates(role, currentModel)[0];
 }
 
 /**

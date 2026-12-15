@@ -2,6 +2,7 @@ import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { z } from "zod";
 import { generateStructured } from "../src/lib/ai";
 import { AiProviderError, CompletionTruncatedError } from "../src/lib/ai/errors";
+import { resetModelCircuitBreaker } from "../src/lib/ai/model-circuit-breaker";
 const h = vi.hoisted(() => ({
   call: vi.fn(),
   reserve: vi.fn(),
@@ -45,6 +46,7 @@ const options = {
 };
 beforeEach(() => {
   vi.resetAllMocks();
+  resetModelCircuitBreaker();
   h.own.mockResolvedValue(null);
   h.enforce.mockResolvedValue(undefined);
   h.activePlan.mockResolvedValue({ plan: { id: "free", modelTier: "economy" }, currentPeriodEnd: null, isDeveloper: false });
@@ -315,7 +317,7 @@ describe("AI accounting around provider failures", () => {
     }));
   });
 
-  it("does not switch back after a second Arvan 404", async () => {
+  it("steps through the ordered Arvan fallback chain on repeated 404s without looping", async () => {
     vi.stubEnv("AI_GATEWAY_KIND", "arvan");
     vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
     vi.stubEnv("ARVAN_AGENT_ARCHITECT_MODEL", "Gemini-2.5-Flash");
@@ -324,8 +326,41 @@ describe("AI accounting around provider failures", () => {
     h.call.mockRejectedValue(new AiProviderError(404, 'AI provider error 404: {"error":"model not available","status":404}', { gatewayKind: "arvan" }));
 
     await expect(generateStructured({ ...options, role: "architect" })).rejects.toMatchObject({ status: 404 });
-    expect(h.call.mock.calls.map(([, req]) => req.model)).toEqual(["Gemini-2.5-Flash", "Kimi-K2.6"]);
-    expect(h.release).toHaveBeenCalledTimes(2);
+    expect(h.call.mock.calls.map(([, req]) => req.model)).toEqual([
+      "Gemini-2.5-Flash",
+      "Kimi-K2.6",
+      "Gemini-3.1-Pro-Preview",
+    ]);
+    expect(h.release).toHaveBeenCalledTimes(3);
+  });
+
+  it("proactively bypasses a model in 404 cooldown on subsequent calls without wasting a round-trip", async () => {
+    vi.stubEnv("AI_GATEWAY_KIND", "arvan");
+    vi.stubEnv("AI_GATEWAY_BASE_URL", "https://api.arvancloudai.ir/v1");
+    vi.stubEnv("ARVAN_AGENT_ARCHITECT_MODEL", "Gemini-2.5-Flash");
+    vi.stubEnv("ARVAN_FALLBACK_MODEL", "Kimi-K2.6");
+    h.activePlan.mockResolvedValue({ plan: { id: "max", modelTier: "standard" }, currentPeriodEnd: null, isDeveloper: true });
+    h.call
+      .mockRejectedValueOnce(new AiProviderError(404, 'AI provider error 404: {"error":"model not available","status":404}', { gatewayKind: "arvan" }))
+      .mockResolvedValueOnce({ text: '{"ok":true}', model: "moonshotai/kimi-k2.6", inputTokens: 1000, outputTokens: 100 })
+      .mockResolvedValueOnce({ text: '{"ok":true}', model: "moonshotai/kimi-k2.6", inputTokens: 800, outputTokens: 80 });
+
+    // Call 1: hits 404 on Gemini-2.5-Flash -> opens cooldown -> falls back to Kimi-K2.6
+    await expect(generateStructured({ ...options, role: "architect" })).resolves.toEqual({
+      data: { ok: true },
+      model: "moonshotai/kimi-k2.6",
+    });
+    // Call 2: proactively routes straight to Kimi-K2.6 without calling Gemini-2.5-Flash again
+    await expect(generateStructured({ ...options, role: "architect" })).resolves.toEqual({
+      data: { ok: true },
+      model: "moonshotai/kimi-k2.6",
+    });
+
+    expect(h.call.mock.calls.map(([, req]) => req.model)).toEqual([
+      "Gemini-2.5-Flash",
+      "Kimi-K2.6",
+      "Kimi-K2.6",
+    ]);
   });
 
   it("does not switch back after a second Arvan 424", async () => {

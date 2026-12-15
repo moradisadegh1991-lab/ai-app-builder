@@ -209,11 +209,14 @@ export function selectAdaptiveArvanFallback(
   currentModel: string,
   workload: ModelWorkload | undefined,
   verifiedModelIds: readonly string[],
+  excludedModels?: ReadonlySet<string>,
+  isModelAvailable?: (model: string) => boolean,
 ): string | undefined {
+  const excluded = new Set<string>([currentModel.trim(), ...(excludedModels ? [...excludedModels].map((m) => m.trim()) : [])]);
   const allowed = new Set(
     verifiedModelIds
       .map((id) => id.trim())
-      .filter((id) => id.length > 0 && id !== currentModel && !isDisallowedAdaptiveModel(id)),
+      .filter((id) => id.length > 0 && !excluded.has(id) && !isDisallowedAdaptiveModel(id)),
   );
   if (allowed.size === 0) return undefined;
 
@@ -223,14 +226,19 @@ export function selectAdaptiveArvanFallback(
     ? preferredCandidateOrder(decision.tier, capability)
     : ["Kimi-K2.6", "Gemini-3.1-Pro-Preview", "Gemini-2.5-Flash"];
 
+  const eligible: string[] = [];
   for (const candidateId of ranked) {
     if (!allowed.has(candidateId) || isDisallowedAdaptiveModel(candidateId)) continue;
     const profile = PROFILE_BY_ID.get(candidateId);
     if (!profile) continue;
     if (!profile.capabilities.includes(capability)) continue;
     if (decision.tier === "complex" && profile.tier !== "complex") continue;
-    return candidateId;
+    eligible.push(candidateId);
   }
-
-  return undefined;
+  if (eligible.length === 0) return undefined;
+  if (isModelAvailable) {
+    const healthy = eligible.find((id) => isModelAvailable(id));
+    if (healthy) return healthy;
+  }
+  return eligible[0];
 }
