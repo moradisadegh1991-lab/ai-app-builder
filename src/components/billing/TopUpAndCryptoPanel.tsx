@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import type { PlanId } from "@/lib/db/schema";
 import {
   formatLocalizedToman,
@@ -14,6 +15,7 @@ import {
 } from "@/lib/platform/shared";
 import { useLanguage } from "@/components/LanguageProvider";
 import { Icon } from "@/components/ui/Icon";
+import { BILLING_REGION_COOKIE, type BillingRegion, type CryptoNetwork } from "@/lib/billing/region";
 
 const TOKEN_PACKS = [
   { tokens: 100_000, labelFa: "۱۰۰ هزار توکن", labelAr: "١٠٠ ألف توكن", labelEn: "100K Tokens" },
@@ -23,22 +25,36 @@ const TOKEN_PACKS = [
 
 const PAID_PLAN_IDS = ["plus", "pro", "max"] as const;
 
+/**
+ * Token packs and crypto checkout. Users in Iran can pay through the bank gateway
+ * (Zarinpal) or crypto; users outside Iran pay with crypto only.
+ */
 export function TopUpAndCryptoPanel({
   payments,
   extraTokenPricing,
   signedIn,
   plans = DEFAULT_DYNAMIC_PLANS,
+  region = "IR",
+  zarinpalAvailable = false,
+  cryptoNetworks = [],
 }: {
   payments: PaymentGatewayConfig;
   extraTokenPricing: { tomanPer100k: number; usdPer100k: number };
   signedIn: boolean;
   plans?: Record<PlanId, DynamicPlanConfig>;
+  region?: BillingRegion;
+  zarinpalAvailable?: boolean;
+  cryptoNetworks?: CryptoNetwork[];
 }) {
   const { lang } = useLanguage();
+  const router = useRouter();
+  const inIran = region === "IR";
+  const bankEnabled = inIran && zarinpalAvailable;
+  const [bankBusy, setBankBusy] = useState(false);
   const [kind, setKind] = useState<"topup" | "plan">("topup");
   const [tokens, setTokens] = useState(500_000);
   const [plan, setPlan] = useState<"plus" | "pro" | "max">("plus");
-  const [network, setNetwork] = useState<"USDT-TRC20" | "TON" | "BTC">("USDT-TRC20");
+  const [network, setNetwork] = useState<CryptoNetwork>(cryptoNetworks[0] ?? "USDT-TRC20");
   const [txHash, setTxHash] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -49,13 +65,37 @@ export function TopUpAndCryptoPanel({
   const topupUsd = Number((units * extraTokenPricing.usdPer100k).toFixed(2));
   const selectedPlanCfg = plans[plan] ?? DEFAULT_DYNAMIC_PLANS[plan];
 
-  const walletAddress =
+  const walletAddress = (
     network === "USDT-TRC20"
       ? payments.crypto.usdtTrc20Address
       : network === "TON"
         ? payments.crypto.tonAddress
-        : payments.crypto.btcAddress;
-  const walletConfigured = Boolean(walletAddress.trim());
+        : payments.crypto.btcAddress
+  ).trim();
+  const walletConfigured = cryptoNetworks.includes(network) && Boolean(walletAddress);
+
+  function chooseRegion(next: BillingRegion) {
+    document.cookie = `${BILLING_REGION_COOKIE}=${next}; path=/; max-age=31536000; samesite=lax`;
+    router.refresh();
+  }
+
+  async function payWithBank() {
+    setBankBusy(true);
+    setResult(null);
+    try {
+      const res = await fetch("/api/billing/checkout", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "topup", tokens, gateway: "zarinpal" }),
+      });
+      const json = (await res.json()) as { redirectUrl?: string; error?: string };
+      if (!res.ok || !json.redirectUrl) throw new Error(json.error ?? "اتصال به درگاه پرداخت ناموفق بود.");
+      window.location.href = json.redirectUrl;
+    } catch (err) {
+      setResult({ ok: false, text: (err as Error).message });
+      setBankBusy(false);
+    }
+  }
 
   async function submitCrypto(e: React.FormEvent) {
     e.preventDefault();
@@ -107,12 +147,26 @@ export function TopUpAndCryptoPanel({
                 : "سهمیه ساعتی یا هفتگی تمام شد؟ بسته توکن اضافی بخرید"}
           </h2>
           <p className="mt-1 text-xs leading-6 text-muted">
-            {lang === "fa"
-              ? `کاربران فارسی می‌توانند از ${payments.bankGateway.name} یا انتقال ارز دیجیتال استفاده کنند.`
-              : lang === "ar"
-                ? "يمكن للمستخدمين العرب الدفع مباشرة عبر العملات الرقمية (USDT TRC20 / TON / BTC)."
-                : "International users can pay seamlessly via Cryptocurrency (USDT TRC20 / TON / BTC)."}
+            {inIran
+              ? lang === "en"
+                ? "In Iran: pay with an Iranian bank card (Shetab) or crypto."
+                : lang === "ar"
+                  ? "داخل إيران: الدفع بالبطاقة المصرفية الإيرانية (شتاب) أو بالعملات الرقمية."
+                  : "کاربران داخل ایران: پرداخت با کارت بانکی (شتاب) یا ارز دیجیتال."
+              : lang === "en"
+                ? "Outside Iran: pay with crypto (USDT TRC20 / TON / BTC)."
+                : lang === "ar"
+                  ? "خارج إيران: الدفع بالعملات الرقمية (USDT TRC20 / TON / BTC)."
+                  : "کاربران خارج از ایران: فعلاً فقط پرداخت با ارز دیجیتال."}
           </p>
+          <div className="segmented mt-2" role="group" aria-label="Billing region">
+            <button type="button" aria-pressed={inIran} onClick={() => chooseRegion("IR")}>
+              {lang === "en" ? "In Iran" : lang === "ar" ? "داخل إيران" : "داخل ایران"}
+            </button>
+            <button type="button" aria-pressed={!inIran} onClick={() => chooseRegion("INTL")}>
+              {lang === "en" ? "Outside Iran" : lang === "ar" ? "خارج إيران" : "خارج از ایران"}
+            </button>
+          </div>
         </div>
 
         <div className="segmented" role="group">
@@ -144,7 +198,7 @@ export function TopUpAndCryptoPanel({
                   {lang === "en" ? pack.labelEn : lang === "ar" ? pack.labelAr : pack.labelFa}
                 </div>
                 <div className="mt-1 text-base font-extrabold text-primary">
-                  {lang === "fa" ? formatLocalizedToman(pToman, lang) : formatLocalizedUsd(pUsd, lang)}
+                  {inIran ? formatLocalizedToman(pToman, lang) : formatLocalizedUsd(pUsd, lang)}
                 </div>
                 <div className="text-[11px] text-muted" dir="ltr">
                   ${pUsd} USDT
@@ -177,7 +231,7 @@ export function TopUpAndCryptoPanel({
                 <div className="mt-1 text-base font-extrabold text-primary">
                   {formatLocalizedUsd(cfg.priceUsd, lang)}
                 </div>
-                {cfg.priceToman > 0 && lang === "fa" && (
+                {cfg.priceToman > 0 && inIran && (
                   <div className="text-[11px] text-muted">{formatLocalizedToman(cfg.priceToman, lang)}</div>
                 )}
               </button>
@@ -186,15 +240,57 @@ export function TopUpAndCryptoPanel({
         </div>
       )}
 
+      {kind === "topup" && bankEnabled && (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface-2 p-4">
+          <span className="text-xs font-extrabold text-fg">
+            {lang === "en" ? "Pay with an Iranian bank card" : lang === "ar" ? "الدفع بالبطاقة المصرفية الإيرانية" : `پرداخت با کارت بانکی (${payments.bankGateway.name})`}
+          </span>
+          <button
+            type="button"
+            className="btn-primary btn-sm"
+            disabled={!signedIn || bankBusy}
+            onClick={payWithBank}
+          >
+            {bankBusy
+              ? "…"
+              : signedIn
+                ? `${lang === "en" ? "Pay" : lang === "ar" ? "ادفع" : "پرداخت"} ${formatLocalizedToman(topupToman, lang)}`
+                : lang === "en"
+                  ? "Sign in to buy"
+                  : lang === "ar"
+                    ? "سجّل الدخول للشراء"
+                    : "برای خرید وارد شوید"}
+          </button>
+        </div>
+      )}
+      {kind === "plan" && inIran && bankEnabled && (
+        <p className="mt-4 text-[11px] text-muted">
+          {lang === "en"
+            ? "To pay for a plan by bank card, use the buttons on the plan cards above."
+            : lang === "ar"
+              ? "للدفع بالبطاقة المصرفية استخدم أزرار بطاقات الباقات أعلاه."
+              : "برای خرید طرح با کارت بانکی از دکمه‌های کارت طرح‌ها در بالا استفاده کنید."}
+        </p>
+      )}
+
       {/* Crypto Transfer Box */}
-      {payments.crypto.enabled && (
+      {cryptoNetworks.length === 0 && (!bankEnabled || kind === "plan") && (
+        <p className="mt-5 rounded-2xl border border-line bg-surface-2 p-4 text-xs text-muted">
+          {lang === "en"
+            ? "Crypto payment is not available yet. Please check back soon."
+            : lang === "ar"
+              ? "الدفع بالعملات الرقمية غير متاح حالياً."
+              : "پرداخت با ارز دیجیتال هنوز فعال نشده است؛ به‌زودی فعال می‌شود."}
+        </p>
+      )}
+      {cryptoNetworks.length > 0 && (
         <form onSubmit={submitCrypto} className="mt-5 rounded-2xl border border-line bg-surface-2 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-extrabold text-fg">
               {lang === "en" ? "Crypto Transfer Details" : lang === "ar" ? "تفاصيل التحويل بالعملات الرقمية" : "مشخصات انتقال ارز دیجیتال"}
             </span>
             <div className="flex gap-1.5" dir="ltr">
-              {(["USDT-TRC20", "TON", "BTC"] as const).map((net) => (
+              {cryptoNetworks.map((net) => (
                 <button
                   key={net}
                   type="button"
@@ -280,15 +376,9 @@ export function TopUpAndCryptoPanel({
             >
               {submitting
                 ? "…"
-                : lang === "en"
-                  ? `Submit ($${kind === "topup" ? topupUsd : selectedPlanCfg.priceUsd})`
-                  : lang === "ar"
-                    ? `تأكيد التحويل ($${kind === "topup" ? topupUsd : selectedPlanCfg.priceUsd})`
-                    : `ثبت تراکنش (${
-                        kind === "topup"
-                          ? formatLocalizedToman(topupToman, lang)
-                          : `${localizedPlanMeta(plan, lang, selectedPlanCfg.name).name} · $${selectedPlanCfg.priceUsd}`
-                      })`}
+                : `${lang === "en" ? "Submit" : lang === "ar" ? "تأكيد التحويل" : "ثبت تراکنش"} ($${
+                    kind === "topup" ? topupUsd : selectedPlanCfg.priceUsd
+                  })`}
             </button>
           </div>
 
@@ -305,6 +395,11 @@ export function TopUpAndCryptoPanel({
             </div>
           )}
         </form>
+      )}
+      {result && cryptoNetworks.length === 0 && (
+        <div role="status" className="mt-3 rounded-xl border border-danger-line bg-danger-soft px-3.5 py-2.5 text-xs font-semibold text-danger-fg">
+          {result.text}
+        </div>
       )}
     </section>
   );

@@ -26,6 +26,7 @@ import type {
   UserRole,
 } from "@/lib/platform/shared";
 import { TopUpAndCryptoPanel } from "@/components/billing/TopUpAndCryptoPanel";
+import type { BillingRegion, CryptoNetwork } from "@/lib/billing/region";
 import { useLanguage } from "@/components/LanguageProvider";
 import { UsageMeter } from "@/components/UsageMeter";
 import { Icon, type IconName } from "@/components/ui/Icon";
@@ -43,7 +44,9 @@ function formatPlanName(plan: string | undefined, lang: AppLanguage): string {
 
 export interface AccountPaymentRow {
   id: string;
-  plan: string;
+  plan: string | null;
+  kind: "plan" | "topup";
+  tokens: number | null;
   provider: string;
   amount: number;
   currency: string;
@@ -70,6 +73,7 @@ export function AccountDashboard({
   paymentGateways,
   extraTokenPricing,
   plans,
+  billing,
 }: {
   user: {
     id: string;
@@ -89,6 +93,8 @@ export function AccountDashboard({
   paymentGateways: PaymentGatewayConfig;
   extraTokenPricing: { tomanPer100k: number; usdPer100k: number };
   plans?: Record<PlanId, DynamicPlanConfig>;
+  /** Region-specific payment methods (Iran: bank + crypto; abroad: crypto only). */
+  billing?: { region: BillingRegion; zarinpalAvailable: boolean; cryptoNetworks: CryptoNetwork[] };
 }) {
   const { lang } = useLanguage();
   const [tab, setTab] = useState<AccountTab>("profile");
@@ -421,6 +427,9 @@ export function AccountDashboard({
             extraTokenPricing={extraTokenPricing}
             plans={plans}
             signedIn
+            region={billing?.region}
+            zarinpalAvailable={billing?.zarinpalAvailable}
+            cryptoNetworks={billing?.cryptoNetworks}
           />
         </div>
       )}
@@ -478,12 +487,19 @@ export function AccountDashboard({
                   <div key={p.id} className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface-2 p-3">
                     <div>
                       <div className="font-bold text-fg">
-                        {pickLang(
-                          lang,
-                          `طرح ${formatPlanName(p.plan, lang)}`,
-                          `باقة ${formatPlanName(p.plan, lang)}`,
-                          `${formatPlanName(p.plan, lang)} Plan`,
-                        )}{" "}
+                        {p.kind === "topup"
+                          ? pickLang(
+                              lang,
+                              `+${formatLocalizedNumber(p.tokens ?? 0, lang)} توکن`,
+                              `+${formatLocalizedNumber(p.tokens ?? 0, lang)} رمز`,
+                              `+${formatLocalizedNumber(p.tokens ?? 0, lang)} tokens`,
+                            )
+                          : pickLang(
+                              lang,
+                              `طرح ${formatPlanName(p.plan ?? "free", lang)}`,
+                              `باقة ${formatPlanName(p.plan ?? "free", lang)}`,
+                              `${formatPlanName(p.plan ?? "free", lang)} Plan`,
+                            )}{" "}
                         ({paymentProviderLabel(p.provider, lang)})
                       </div>
                       <div className="text-[11px] text-muted">

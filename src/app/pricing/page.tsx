@@ -12,7 +12,9 @@ import {
   resolvePlanTomanPrice,
   type EffectivePlan,
 } from "@/lib/billing/effective-plans";
+import { configuredCryptoNetworks, resolvedPaymentGateways } from "@/lib/billing/crypto-payments";
 import { availableGateways } from "@/lib/billing/payments";
+import { BILLING_REGION_COOKIE, paymentMethodsFor, resolveBillingRegion } from "@/lib/billing/region";
 import { isPaidPlan, WINDOW_HOURS } from "@/lib/billing/plans";
 import { usageSummary } from "@/lib/billing/subscription";
 import type { PlanId } from "@/lib/db/schema";
@@ -27,6 +29,7 @@ import {
 import { getServerLanguage } from "@/lib/i18n-server";
 import { getPlatformConfig } from "@/lib/platform/config";
 import { getCurrentUser } from "@/lib/session";
+import { cookies } from "next/headers";
 
 export const dynamic = "force-dynamic";
 
@@ -360,10 +363,18 @@ export default async function PricingPage({
     getServerLanguage(),
   ]);
 
-  const [usage, gateways] = await Promise.all([
+  const [usage, cookieStore] = await Promise.all([
     user ? usageSummary(user.id) : Promise.resolve(null),
-    Promise.resolve(availableGateways()),
+    cookies(),
   ]);
+  // Iran: bank gateway (Zarinpal) + crypto. Outside Iran: crypto only (for now).
+  const region = resolveBillingRegion(cookieStore.get(BILLING_REGION_COOKIE)?.value, lang);
+  const cryptoNetworks = configuredCryptoNetworks(getPlatformConfig());
+  const methods = paymentMethodsFor(region, {
+    zarinpal: availableGateways().includes("zarinpal"),
+    crypto: cryptoNetworks.length > 0,
+  });
+  const gateways: "zarinpal"[] = methods.includes("zarinpal") ? ["zarinpal"] : [];
 
   const { payment } = await searchParams;
   const rate = env.usdToToman();
@@ -668,6 +679,7 @@ export default async function PricingPage({
                       <CheckoutButtons
                         plan={plan.id}
                         gateways={gateways}
+                        cryptoAvailable={methods.includes("crypto")}
                         tomanPrice={toman}
                         usdPrice={plan.priceUsd}
                         loggedIn={Boolean(user)}
@@ -773,10 +785,13 @@ export default async function PricingPage({
 
         {/* Extra Token Top-Up & Crypto Checkout */}
         <TopUpAndCryptoPanel
-          payments={platformCfg.payments}
+          payments={resolvedPaymentGateways(platformCfg)}
           extraTokenPricing={platformCfg.extraTokenPricing}
           plans={platformCfg.plans}
           signedIn={Boolean(user)}
+          region={region}
+          zarinpalAvailable={methods.includes("zarinpal")}
+          cryptoNetworks={cryptoNetworks}
         />
 
         {/* Subscription Rules */}

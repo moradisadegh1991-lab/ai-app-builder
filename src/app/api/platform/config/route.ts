@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { grantPlan } from "@/lib/billing/subscription";
 import { grantCreditTokens, MAX_CREDIT_GRANT_TOKENS } from "@/lib/billing/token-credits";
+import { CRYPTO_NETWORKS, isPlausibleWalletAddress, reviewCryptoOrder, withCryptoOrders } from "@/lib/billing/crypto-payments";
 import { db, schema } from "@/lib/db";
 import { HttpError, handleRoute, readJson } from "@/lib/http";
 import {
@@ -96,7 +97,10 @@ export async function GET() {
     const cfg = getPlatformConfig();
 
     if (isAdminOrDeveloper(user.email, user.id)) {
-      return NextResponse.json({ role, isDeveloper: role === "developer", config: cfg }, { headers: { "Cache-Control": "no-store" } });
+      return NextResponse.json(
+        { role, isDeveloper: role === "developer", config: await withCryptoOrders(cfg) },
+        { headers: { "Cache-Control": "no-store" } },
+      );
     }
 
     // Customers only receive public plan definitions, extra token pricing, and payment instructions.
@@ -219,6 +223,12 @@ export async function PUT(request: Request) {
         if (!isDev && !hasFeatureAccess(user.email, "managePaymentGateways", user.id)) {
           throw new HttpError(403, "دسترسی مدیریت درگاه‌های پرداخت برای نقش شما فعال نیست.");
         }
+        for (const network of CRYPTO_NETWORKS) {
+          const address = network === "USDT-TRC20" ? body.crypto.usdtTrc20Address : network === "TON" ? body.crypto.tonAddress : body.crypto.btcAddress;
+          if (address && !isPlausibleWalletAddress(network, address)) {
+            throw new HttpError(400, `آدرس کیف‌پول ${network} معتبر نیست.`);
+          }
+        }
         cfg.payments = {
           bankGateway: body.bankGateway,
           crypto: body.crypto,
@@ -229,51 +239,14 @@ export async function PUT(request: Request) {
         if (!isDev && !hasFeatureAccess(user.email, "managePaymentGateways", user.id)) {
           throw new HttpError(403, "دسترسی تأیید تراکنش‌های رمزارزی برای نقش شما فعال نیست.");
         }
-        const order = cfg.cryptoOrders.find((o) => o.id === body.orderId);
-        if (!order) throw new HttpError(404, "سفارش رمزارزی پیدا نشد.");
-        if (order.status !== "pending") throw new HttpError(409, "این سفارش قبلاً بررسی شده است.");
-        order.status = body.decision;
-        order.reviewedAt = new Date().toISOString();
-        if (body.decision === "approved") {
-          if (order.kind === "plan" && order.plan && order.plan !== "free") {
-            await grantPlan(order.userId, order.plan);
-          } else if (order.kind === "topup" && order.tokens && order.tokens > 0) {
-            // Purchased tokens are a consumable balance, credited once per order.
-            await grantCreditTokens({
-              userId: order.userId,
-              tokens: order.tokens,
-              kind: "purchase",
-              reference: `crypto:${order.id}`,
-              note: `${order.network} ${order.txHash}`,
-              actorId: user.id,
-            });
-          }
-          // Record the verified crypto order idempotently in PostgreSQL `payments` ledger so FinOps & Admin accounting reflect it.
-          const amountUsdCents = Math.round((order.amountUsd ?? 0) * 100);
-          if (amountUsdCents > 0) {
-            await db()
-              .insert(schema.payments)
-              .values({
-                userId: order.userId,
-                plan: order.kind === "plan" && order.plan ? order.plan : "free",
-                provider: "crypto",
-                amount: amountUsdCents,
-                currency: "usd",
-                reference: order.id,
-                receipt: order.txHash,
-                status: "paid",
-                paidAt: new Date(),
-              })
-              .onConflictDoNothing({
-                target: [schema.payments.provider, schema.payments.reference],
-              });
-          }
-        }
+        if (!z.string().uuid().safeParse(body.orderId).success) throw new HttpError(404, "سفارش رمزارزی پیدا نشد.");
+        // Approval credits the plan or token pack exactly once through complete_payment().
+        await reviewCryptoOrder(body.orderId, body.decision, user.id);
         break;
       }
     }
 
     const saved = savePlatformConfig(cfg);
-    return NextResponse.json({ ok: true, config: saved });
+    return NextResponse.json({ ok: true, config: await withCryptoOrders(saved) });
   });
 }

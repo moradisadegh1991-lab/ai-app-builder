@@ -4,6 +4,7 @@ import { loadAdminUsers } from "@/lib/admin/platform";
 import { isPricingAdmin } from "@/lib/ai/admin-pricing";
 import { listAgentModelConfigs } from "@/lib/ai/agent-models";
 import { loadDeveloperOverview } from "@/lib/developer/dashboard";
+import { withCryptoOrders } from "@/lib/billing/crypto-payments";
 import { getPlatformConfig, isDeveloperAccount } from "@/lib/platform/config";
 import { requirePageUser } from "@/lib/session";
 
@@ -19,7 +20,7 @@ export default async function DeveloperPage() {
     isAdmin ? loadAdminUsers("", 100) : Promise.resolve(null),
   ]);
   const agentModels = listAgentModelConfigs();
-  const platformConfig = isAdmin ? getPlatformConfig() : null;
+  const platformConfig = isAdmin ? await withCryptoOrders(getPlatformConfig()) : null;
 
   return (
     <div className="min-h-dvh">

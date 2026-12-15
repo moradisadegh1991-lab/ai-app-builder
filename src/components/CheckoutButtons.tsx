@@ -11,12 +11,15 @@ export function CheckoutButtons({
   tomanPrice,
   usdPrice,
   loggedIn,
+  cryptoAvailable = false,
 }: {
   plan: "plus" | "pro" | "max";
   gateways: ("zarinpal" | "stripe")[];
   tomanPrice: number | null;
   usdPrice: number;
   loggedIn: boolean;
+  /** When no bank gateway applies (e.g. outside Iran), point to the crypto checkout below. */
+  cryptoAvailable?: boolean;
 }) {
   const { lang } = useLanguage();
   const t = CHECKOUT_COPY[lang];
@@ -31,6 +34,13 @@ export function CheckoutButtons({
     );
   }
   if (gateways.length === 0) {
+    if (cryptoAvailable) {
+      return (
+        <a href="#topup" className="btn-primary w-full justify-center">
+          {lang === "en" ? "Pay with crypto" : lang === "ar" ? "ادفع بالعملات الرقمية" : "پرداخت با ارز دیجیتال"}
+        </a>
+      );
+    }
     return <p className="text-xs text-muted">{t.noGatewayNotice}</p>;
   }
 

@@ -5,6 +5,7 @@ import { env } from "../env";
 import { HttpError } from "../http";
 import { getPlatformConfig } from "../platform/config";
 import { getEffectivePlan, resolvePlanTomanPrice, type EffectivePlan } from "./effective-plans";
+import { tokenPackPrice } from "./crypto-payments";
 
 export type Gateway = "zarinpal" | "stripe";
 
@@ -48,14 +49,24 @@ async function zarinpalCall(path: string, body: Record<string, unknown>) {
   };
 }
 
-async function startZarinpal(user: schema.User, plan: EffectivePlan): Promise<string> {
-  const amount = resolvePlanTomanPrice(plan, env.usdToToman());
-  if (!amount || amount <= 0) throw new HttpError(400, "پرداخت تومانی پیکربندی نشده است.");
+interface ZarinpalOrder {
+  kind: "plan" | "topup";
+  plan: EffectivePlan["id"] | null;
+  tokens: number | null;
+  amountToman: number;
+  description: string;
+}
+
+async function startZarinpal(user: schema.User, order: ZarinpalOrder): Promise<string> {
+  const amount = order.amountToman;
+  if (!Number.isSafeInteger(amount) || amount < 1_000) throw new HttpError(400, "پرداخت تومانی پیکربندی نشده است.");
   const [payment] = await db()
     .insert(schema.payments)
     .values({
       userId: user.id,
-      plan: plan.id,
+      kind: order.kind,
+      plan: order.plan,
+      tokens: order.tokens,
       provider: "zarinpal",
       amount,
       currency: "IRT",
@@ -64,7 +75,7 @@ async function startZarinpal(user: schema.User, plan: EffectivePlan): Promise<st
   const result = await zarinpalCall("request.json", {
     amount,
     currency: "IRT",
-    description: `اشتراک ${plan.name} Idea2App AI (۳۰ روز)`,
+    description: order.description,
     callback_url: `${env.appUrl()}/api/billing/zarinpal/callback`,
     metadata: { email: user.email, order_id: payment!.id },
   });
@@ -196,8 +207,31 @@ async function completePayment(paymentId: string, receipt: string) {
   await db().execute(sql`select complete_payment(${paymentId}::uuid,${receipt})`);
 }
 
-export async function startCheckout(user: schema.User, planId: "plus" | "pro" | "max", gateway: Gateway) {
+export type CheckoutRequest =
+  | { kind: "plan"; plan: "plus" | "pro" | "max" }
+  | { kind: "topup"; tokens: number };
+
+/** Bank-gateway checkout (Iran). Crypto orders are submitted separately for manual review. */
+export async function startCheckout(user: schema.User, request: CheckoutRequest, gateway: Gateway) {
   if (!availableGateways().includes(gateway)) throw new HttpError(400, "این درگاه پرداخت فعال نیست.");
-  const plan = getEffectivePlan(planId);
-  return gateway === "zarinpal" ? startZarinpal(user, plan) : startStripe(user, plan);
+  if (request.kind === "topup") {
+    if (gateway !== "zarinpal") throw new HttpError(400, "خرید بستهٔ توکن فقط با درگاه بانکی یا رمزارز ممکن است.");
+    const { toman } = tokenPackPrice(getPlatformConfig(), request.tokens);
+    return startZarinpal(user, {
+      kind: "topup",
+      plan: null,
+      tokens: request.tokens,
+      amountToman: toman,
+      description: `بستهٔ ${request.tokens.toLocaleString("fa-IR")} توکن Idea2App AI`,
+    });
+  }
+  const plan = getEffectivePlan(request.plan);
+  if (gateway === "stripe") return startStripe(user, plan);
+  return startZarinpal(user, {
+    kind: "plan",
+    plan: plan.id,
+    tokens: null,
+    amountToman: resolvePlanTomanPrice(plan, env.usdToToman()) ?? 0,
+    description: `اشتراک ${plan.name} Idea2App AI (۳۰ روز)`,
+  });
 }

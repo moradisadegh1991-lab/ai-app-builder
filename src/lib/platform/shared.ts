@@ -221,8 +221,9 @@ export const DEFAULT_PAYMENTS: PaymentGatewayConfig = {
   },
   crypto: {
     enabled: true,
-    usdtTrc20Address: "TExampleUSDTTRC20WalletAddressForIdea2App",
-    tonAddress: "UQExampleTONWalletAddressForIdea2App",
+    // Never ship placeholder wallets: crypto is offered only for networks with a real address.
+    usdtTrc20Address: "",
+    tonAddress: "",
     btcAddress: "",
     noteFa: "پس از واریز، شناسه تراکنش (TX Hash) را ثبت کنید تا سهمیه یا طرح شما پس از تأیید فعال شود.",
     noteAr: "بعد التحويل، أدخل معرف المعاملة (TX Hash) لتفعيل باقتك أو رصيدك فور التحقق.",

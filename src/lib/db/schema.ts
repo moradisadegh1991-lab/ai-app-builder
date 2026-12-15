@@ -298,13 +298,23 @@ export const payments = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    plan: planId("plan").notNull(),
-    // zarinpal | stripe
+    /** Set for kind="plan"; null for token packs. */
+    plan: planId("plan"),
+    /** plan = 30-day subscription; topup = consumable token pack (token_credit_ledger). */
+    kind: text("kind").$type<"plan" | "topup">().notNull().default("plan"),
+    tokens: bigint("tokens", { mode: "number" }),
+    // zarinpal | stripe | crypto
     provider: text("provider").notNull(),
+    /** Crypto network (USDT-TRC20 | TON | BTC). */
+    network: text("network"),
+    /** Toman equivalent shown to the payer (crypto orders). */
+    amountToman: bigint("amount_toman", { mode: "number" }),
+    reviewedBy: uuid("reviewed_by").references(() => users.id, { onDelete: "set null" }),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
     amount: integer("amount").notNull(),
     // IRT (toman) | usd (cents)
     currency: text("currency").notNull(),
-    // Zarinpal authority or Stripe checkout session id.
+    // Zarinpal authority, Stripe checkout session id, or normalized crypto TX hash.
     reference: text("reference"),
     // Zarinpal ref_id or Stripe payment intent id, after verification.
     receipt: text("receipt"),

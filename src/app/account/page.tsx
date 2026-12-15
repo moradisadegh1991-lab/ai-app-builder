@@ -1,6 +1,11 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { Header } from "@/components/Header";
 import { AccountDashboard } from "@/components/account/AccountDashboard";
+import { cookies } from "next/headers";
+import { configuredCryptoNetworks, listCryptoOrders, resolvedPaymentGateways } from "@/lib/billing/crypto-payments";
+import { availableGateways } from "@/lib/billing/payments";
+import { BILLING_REGION_COOKIE, paymentMethodsFor, resolveBillingRegion } from "@/lib/billing/region";
+import { getServerLanguage } from "@/lib/i18n-server";
 import { usageSummary } from "@/lib/billing/subscription";
 import { db, schema } from "@/lib/db";
 import { getPlatformConfig, resolveUserRole } from "@/lib/platform/config";
@@ -12,8 +17,15 @@ export default async function AccountPage() {
   const user = await requirePageUser();
   const role = resolveUserRole(user.email, user.id);
   const cfg = getPlatformConfig();
+  const [cookieStore, lang] = await Promise.all([cookies(), getServerLanguage()]);
+  const region = resolveBillingRegion(cookieStore.get(BILLING_REGION_COOKIE)?.value, lang);
+  const cryptoNetworks = configuredCryptoNetworks(cfg);
+  const methods = paymentMethodsFor(region, {
+    zarinpal: availableGateways().includes("zarinpal"),
+    crypto: cryptoNetworks.length > 0,
+  });
 
-  const [usage, projects, payments] = await Promise.all([
+  const [usage, projects, payments, myCryptoOrders] = await Promise.all([
     usageSummary(user.id),
     db()
       .select({
@@ -31,6 +43,8 @@ export default async function AccountPage() {
       .select({
         id: schema.payments.id,
         plan: schema.payments.plan,
+        kind: schema.payments.kind,
+        tokens: schema.payments.tokens,
         provider: schema.payments.provider,
         amount: schema.payments.amount,
         currency: schema.payments.currency,
@@ -38,12 +52,11 @@ export default async function AccountPage() {
         createdAt: schema.payments.createdAt,
       })
       .from(schema.payments)
-      .where(eq(schema.payments.userId, user.id))
+      .where(and(eq(schema.payments.userId, user.id), ne(schema.payments.provider, "crypto")))
       .orderBy(desc(schema.payments.createdAt))
       .limit(20),
+    listCryptoOrders({ userId: user.id, limit: 20 }),
   ]);
-
-  const myCryptoOrders = cfg.cryptoOrders.filter((o) => o.userId === user.id);
   const myTickets = cfg.supportTickets.filter(
     (t) => t.userId === user.id || t.email.toLowerCase() === user.email.toLowerCase(),
   );
@@ -68,9 +81,10 @@ export default async function AccountPage() {
           payments={payments.map((p) => ({ ...p, createdAt: p.createdAt.toISOString() }))}
           cryptoOrders={myCryptoOrders}
           tickets={myTickets}
-          paymentGateways={cfg.payments}
+          paymentGateways={resolvedPaymentGateways(cfg)}
           extraTokenPricing={cfg.extraTokenPricing}
           plans={cfg.plans}
+          billing={{ region, zarinpalAvailable: methods.includes("zarinpal"), cryptoNetworks }}
         />
       </main>
     </div>

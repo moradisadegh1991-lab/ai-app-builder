@@ -40,9 +40,20 @@ const h = vi.hoisted(() => ({
   dbInsertValues: vi.fn(),
   dbOnConflict: vi.fn(),
   loadRevenue: vi.fn(),
+  createCryptoOrder: vi.fn(),
+  reviewCryptoOrder: vi.fn(),
 }));
 
 vi.mock("@/lib/session", () => ({ requireApiUser: h.user }));
+vi.mock("@/lib/billing/crypto-payments", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/billing/crypto-payments")>();
+  return {
+    ...actual,
+    createCryptoOrder: h.createCryptoOrder,
+    reviewCryptoOrder: h.reviewCryptoOrder,
+    withCryptoOrders: async (cfg: Parameters<typeof actual.withCryptoOrders>[0]) => ({ ...cfg, cryptoOrders: [] }),
+  };
+});
 vi.mock("@/lib/billing/subscription", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/billing/subscription")>();
   return {
@@ -231,11 +242,16 @@ describe("unified dynamic plan management", () => {
 });
 
 describe("accounting, crypto ledger & revenue analytics", () => {
-  it("prevents duplicate txHash replay (409), rejects unconfigured network wallet (400), and records approved crypto orders into PostgreSQL payments ledger", async () => {
+  it("prevents duplicate txHash replay (409), rejects unconfigured network wallet (400), and delegates approved crypto orders to PostgreSQL ledger", async () => {
     const customerId = "11111111-1111-4111-8111-111111111111";
     h.user.mockResolvedValue({ id: customerId, email: "buyer@example.com" });
 
-    // BTC wallet is empty by default -> rejected
+    // Configure a valid USDT-TRC20 wallet (defaults are intentionally empty so no fake wallet is ever shown)
+    const cfg = structuredClone(getPlatformConfig());
+    cfg.payments.crypto.usdtTrc20Address = "TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE";
+    savePlatformConfig(cfg);
+
+    // BTC wallet is empty -> rejected
     const badNet = await postTopUp(
       new Request("http://localhost/api/billing/topup", {
         method: "POST",
@@ -251,6 +267,8 @@ describe("accounting, crypto ledger & revenue analytics", () => {
     expect(badNet.status).toBe(400);
 
     // Valid USDT-TRC20 order for max plan
+    const createdOrderId = "22222222-2222-4222-8222-222222222222";
+    h.createCryptoOrder.mockResolvedValueOnce(createdOrderId);
     const first = await postTopUp(
       new Request("http://localhost/api/billing/topup", {
         method: "POST",
@@ -264,10 +282,21 @@ describe("accounting, crypto ledger & revenue analytics", () => {
       }),
     );
     expect(first.status).toBe(201);
-    const firstJson = (await first.json()) as { order: { id: string; amountUsd: number } };
-    expect(firstJson.order.amountUsd).toBe(200);
+    const firstJson = (await first.json()) as { order: { id: string; status: string } };
+    expect(firstJson.order.id).toBe(createdOrderId);
+    expect(h.createCryptoOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: customerId,
+        kind: "plan",
+        plan: "max",
+        network: "USDT-TRC20",
+        amountUsdCents: 20_000,
+      }),
+    );
 
-    // Case-insensitive replay of the same txHash -> 409 Conflict
+    // Case-insensitive replay of the same txHash -> 409 Conflict from PostgreSQL unique index
+    const { HttpError } = await import("@/lib/http");
+    h.createCryptoOrder.mockRejectedValueOnce(new HttpError(409, "این شناسه تراکنش قبلاً ثبت شده است."));
     const replay = await postTopUp(
       new Request("http://localhost/api/billing/topup", {
         method: "POST",
@@ -282,8 +311,9 @@ describe("accounting, crypto ledger & revenue analytics", () => {
     );
     expect(replay.status).toBe(409);
 
-    // Developer approves the crypto order -> grants plan AND records paid row in PostgreSQL `payments`
+    // Developer approves the crypto order -> delegates to reviewCryptoOrder (atomic complete_payment in PostgreSQL)
     h.user.mockResolvedValue({ id: "dev-1", email: PRIMARY_DEVELOPER_EMAIL });
+    h.reviewCryptoOrder.mockResolvedValueOnce(undefined);
     const approve = await putPlatformConfig(
       new Request("http://localhost/api/platform/config", {
         method: "PUT",
@@ -296,20 +326,7 @@ describe("accounting, crypto ledger & revenue analytics", () => {
       }),
     );
     expect(approve.status).toBe(200);
-    expect(h.grantPlan).toHaveBeenCalledWith(customerId, "max");
-    expect(h.dbInsertValues).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userId: customerId,
-        plan: "max",
-        provider: "crypto",
-        amount: 20_000,
-        currency: "usd",
-        reference: firstJson.order.id,
-        receipt: "TRC20_HASH_ABCDEF123456",
-        status: "paid",
-      }),
-    );
-    expect(h.dbOnConflict).toHaveBeenCalledTimes(1);
+    expect(h.reviewCryptoOrder).toHaveBeenCalledWith(createdOrderId, "approved", "dev-1");
   });
 
   it("computes avgOrderToman and avgOrderUsdCents accurately with mixed IRT + USD/Crypto revenue and exports sanitized CSV", async () => {
