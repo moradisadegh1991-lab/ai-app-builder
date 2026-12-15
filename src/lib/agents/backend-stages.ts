@@ -93,6 +93,50 @@ function hasBalancedParentheses(sqlText: string): boolean {
 }
 
 /**
+ * Checks whether a brace/bracket-delimited API contract string (e.g. TypeScript-style
+ * `{ categories: [{ id: string, name: string }] }` or `[{ id: number, name: string }]`)
+ * has balanced delimiters and closed string literals rather than being truncated mid-output.
+ */
+function isBalancedContractShape(trimmed: string): boolean {
+  const expectedEnd = trimmed.startsWith("{") ? "}" : trimmed.startsWith("[") ? "]" : "";
+  if (!expectedEnd || !trimmed.endsWith(expectedEnd)) return false;
+
+  const stack: string[] = [];
+  let quote: '"' | "'" | null = null;
+  let escaped = false;
+
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i]!;
+    if (quote) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === "{" || ch === "[" || ch === "(") {
+      stack.push(ch);
+    } else if (ch === "}" || ch === "]" || ch === ")") {
+      const open = stack.pop();
+      if (
+        (ch === "}" && open !== "{") ||
+        (ch === "]" && open !== "[") ||
+        (ch === ")" && open !== "(")
+      ) {
+        return false;
+      }
+    }
+  }
+
+  return quote === null && stack.length === 0;
+}
+
+/**
  * Validates the shared structured contract produced by `architecture` before it is saved
  * as a checkpoint when staged backend generation is enabled.
  */
@@ -120,9 +164,11 @@ export function validateArchitectureContract(architecture: Architecture, needsBa
         try {
           JSON.parse(trimmed);
         } catch {
-          throw new Error(
-            `اعتبارسنجی قرارداد مشترک ناموفق بود: فیلد ${field} برای ${endpoint.method} ${endpoint.path} JSON ناقص دارد.`,
-          );
+          if (!isBalancedContractShape(trimmed)) {
+            throw new Error(
+              `اعتبارسنجی قرارداد مشترک ناموفق بود: فیلد ${field} برای ${endpoint.method} ${endpoint.path} JSON ناقص دارد.`,
+            );
+          }
         }
       }
     }

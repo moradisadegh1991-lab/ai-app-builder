@@ -3,6 +3,7 @@ import { appSpecSchema } from "../src/lib/spec";
 import { codeOutputSchema } from "../src/lib/ai/prompts";
 import { runAgents, type AgentContext } from "../src/lib/agents/orchestrator";
 import { architectureSchema, mergeOwnedFiles, roleProvider, type Verification } from "../src/lib/agents/contracts";
+import { validateArchitectureContract } from "../src/lib/agents/backend-stages";
 import type { schema } from "../src/lib/db";
 
 const { model } = vi.hoisted(() => ({ model: vi.fn() }));
@@ -434,6 +435,42 @@ describe("lean spec-driven compiler-verified orchestration", () => {
       response: "201 or 409",
     });
     expect(architectureSchema.parse(legacyParsed)).toEqual(legacyParsed);
+  });
+
+  it("accepts balanced TypeScript-style API contract shapes in validateArchitectureContract while rejecting truncated JSON", () => {
+    const tsShapeArch = architectureSchema.parse({
+      summary: "Shop categories API",
+      tables: [{ name: "categories", columns: ["id", "name", "slug"] }],
+      api: [
+        {
+          method: "GET",
+          path: "/api/categories",
+          request: "",
+          response: "{ categories: [{ id: string, name: string, slug: string }] }",
+        },
+        {
+          method: "POST",
+          path: "/api/categories",
+          request: "{ name: string, parentId?: number | null }",
+          response: "[{ id: number, name: string }]",
+        },
+      ],
+    });
+    expect(validateArchitectureContract(tsShapeArch, true)).toEqual(tsShapeArch);
+
+    const truncatedArch = architectureSchema.parse({
+      summary: "Broken JSON contract",
+      tables: [{ name: "categories", columns: ["id", "name"] }],
+      api: [
+        {
+          method: "GET",
+          path: "/api/categories",
+          request: "",
+          response: '{"categories":[{"id":1,"name":"فروش',
+        },
+      ],
+    });
+    expect(() => validateArchitectureContract(truncatedArch, true)).toThrow("JSON ناقص دارد");
   });
 
   it("delivers the exact same structured JSON API contract to both frontend and backend specialists", async () => {
