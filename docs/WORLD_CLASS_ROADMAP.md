@@ -234,4 +234,4 @@
 | `P4-2` | 2026-12-15 | ✅ تکمیل | `working-tree` | `typecheck` (۰ خطا) · `npm test` (۴۵۳/۴۵۳ پاس) · `build:selfhost` تأییدشده |
 | `P4-3` | 2026-12-15 | ✅ تکمیل | `working-tree` | `typecheck` (۰ خطا) · `npm test` (۴۵۶/۴۵۶ پاس) · `build:selfhost` تأییدشده |
 | `P4-4` | 2026-12-15 | ✅ تکمیل | `working-tree` | `typecheck` (۰ خطا) · `npm test` (۴۵۹/۴۵۹ پاس) · `build:selfhost` تأییدشده |
-| `P5-1` | 2026-12-15 | ✅ تکمیل | `working-tree` | `typecheck` (۰ خطا) · `npm test` (۴۸۰/۴۸۰ پاس، ۱۱ رد شده) · `build:selfhost` موفق |
+| `P5-1` | 2026-12-15 | ✅ تکمیل | `5cd1f5b` | `typecheck` (۰ خطا) · `npm test` (۴۸۰/۴۸۰ پاس، ۱۱ رد شده) · `build:selfhost` موفق |
