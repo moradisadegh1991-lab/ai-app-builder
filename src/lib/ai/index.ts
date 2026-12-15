@@ -278,7 +278,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
   let switchedToFallback = false;
   // Bounded retries: at most one retry for output truncation and bounded retries
   // (respecting Retry-After and fallback model) for Arvan gateway 429s,
-  // and one fallback attempt for a 424 upstream dependency failure.
+  // and one fallback attempt for a 424 upstream dependency or 404 model-unavailable failure.
   // Every attempt is separately reserved before calling the provider.
   for (;;) {
     options.signal?.throwIfAborted();
@@ -385,11 +385,18 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
             }),
           );
         }
-        if (useArvan && !disableFallback && error instanceof AiProviderError && error.status === 424 && !switchedToFallback) {
+        if (
+          useArvan &&
+          !disableFallback &&
+          error instanceof AiProviderError &&
+          (error.status === 424 || error.status === 404) &&
+          !switchedToFallback
+        ) {
           const candidate = resolveArvanFallbackCandidate(options.role, key.model, options.workload);
           const priced = candidate && Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate));
           if (priced && candidate) {
-            // A 424 may have billed upstream; retain its hold and reserve the alternate call separately.
+            // A 424 may have billed upstream (hold retained); a 404 was released before inference.
+            // Reserve the alternate model call separately.
             key.model = candidate;
             switchedToFallback = true;
             continue;
