@@ -176,6 +176,13 @@
       "when": 1795000000100,
       "tag": "0024_wallet_payg_deduction",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795000000110,
+      "tag": "0025_spend_caps",
+      "breakpoints": true
     }
   ]
 }

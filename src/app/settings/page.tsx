@@ -4,12 +4,15 @@ import { cookies } from "next/headers";
 import { Header } from "@/components/Header";
 import { Icon } from "@/components/ui/Icon";
 import { CurrencyToggle } from "@/components/billing/CurrencyToggle";
+import { SpendCapCard } from "@/components/billing/SpendCapCard";
 import { SettingsForm } from "@/components/SettingsForm";
 import { UsageMeter } from "@/components/UsageMeter";
 import { GuideToggle } from "@/components/guides/Guide";
 import { ServiceHealthPanel } from "@/components/ServiceHealthPanel";
 import { providerAvailability } from "@/lib/ai";
 import { BILLING_CURRENCY_COOKIE, resolveDisplayCurrency } from "@/lib/billing/currency";
+import { userMonthlySpendStatus } from "@/lib/billing/spend-cap";
+import { env } from "@/lib/env";
 import { usageSummary } from "@/lib/billing/subscription";
 import { listIntegrations } from "@/lib/integrations/store";
 import { requirePageUser } from "@/lib/session";
@@ -162,13 +165,15 @@ export default async function SettingsPage({
   ]);
   const { github, detail } = resolvedSearchParams;
 
-  const [integrations, providers, usage, cookieStore] = await Promise.all([
+  const [integrations, providers, usage, cookieStore, spendCapStatus] = await Promise.all([
     listIntegrations(user.id),
     providerAvailability(user.id),
     usageSummary(user.id),
     cookies(),
+    userMonthlySpendStatus(user.id),
   ]);
   const displayCurrency = resolveDisplayCurrency(cookieStore.get(BILLING_CURRENCY_COOKIE)?.value, lang);
+  const usdToTomanRate = env.usdToToman();
 
   const githubConnected = integrations.some(
     (integration) => integration.provider === "github",
@@ -271,6 +276,13 @@ export default async function SettingsPage({
           </div>
           <CurrencyToggle initialCurrency={displayCurrency} />
         </section>
+
+        {/* Monthly Spend Cap & 50/80/100% Budget Alerts */}
+        <SpendCapCard
+          initialStatus={spendCapStatus}
+          currency={displayCurrency}
+          usdToTomanRate={usdToTomanRate}
+        />
 
         {/* Account summary */}
         <section className="mb-6 grid gap-4 md:grid-cols-[1.5fr_1fr_1fr]">

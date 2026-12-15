@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { enforceFreeTierRateLimit } from "../billing/free-tier";
+import { enforceUserAndProjectSpendCaps } from "../billing/spend-cap";
 import { activePlan, usageSummary } from "../billing/subscription";
 import { walletBalanceToman } from "../billing/wallet";
 import { env } from "../env";
@@ -299,6 +300,11 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
       usedPlatformKey: key.usedPlatformKey,
       hasWalletOrCredit,
     });
+    try {
+      await enforceUserAndProjectSpendCaps(options.userId, options.projectId);
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+    }
   }
   const useArvan = Boolean(key.usedPlatformKey && key.gatewayBaseUrl && arvanEnabled());
   if (options.role) {

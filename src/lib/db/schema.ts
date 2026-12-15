@@ -59,6 +59,7 @@ export const users = pgTable("users", {
   githubLogin: text("github_login"),
   name: text("name"),
   avatarUrl: text("avatar_url"),
+  monthlySpendCapToman: bigint("monthly_spend_cap_toman", { mode: "number" }),
   ...timestamps,
 });
 
@@ -105,6 +106,7 @@ export const projects = pgTable(
     name: text("name").notNull(),
     slug: text("slug").notNull(),
     idea: text("idea").notNull(),
+    monthlySpendCapToman: bigint("monthly_spend_cap_toman", { mode: "number" }),
     // Reference images and text files the user attached to the idea (used when writing the requirements).
     attachments: jsonb("attachments").$type<Attachment[]>(),
     kind: projectKind("kind").notNull().default("app"),
