@@ -13,9 +13,18 @@ import { useLanguage } from "./LanguageProvider";
 import { Icon, type IconName } from "./ui/Icon";
 import { COMMERCIAL_BLUEPRINTS, type CommercialBlueprint } from "@/lib/blueprints";
 import { IDEA_DRAFT_KEY, IDEA_DRAFT_PRODUCT_KEY, type ProductTypeChoice } from "@/lib/idea-draft";
+import { FAST_TRACK_QUERY_PARAM } from "@/lib/fast-track";
+import {
+  composeIdeaWithCapabilities,
+  getCapabilityChipsForProduct,
+  pickLuckyIdea,
+  type CapabilityChipId,
+} from "@/lib/studio-prompt";
+import { appendVoiceTranscript } from "@/lib/voice-input";
 import type { StarterKitId } from "@/lib/starter-kits/catalog";
 import type { StarterKitMeta } from "@/lib/starter-kits/types";
 import { StarterKitGallery } from "./StarterKitGallery";
+import { VoiceInputButton } from "./ui/VoiceInputButton";
 
 type Kind = "app" | "website";
 type Hosting = "vps" | "vercel";
@@ -376,6 +385,8 @@ export function NewProjectForm() {
   const [vpsProvider, setVpsProvider] = useState<VpsProvider | null>(null);
 
   const [idea, setIdea] = useState("");
+  const [selectedCapabilities, setSelectedCapabilities] = useState<CapabilityChipId[]>([]);
+  const [fastTrack, setFastTrack] = useState(false);
   const [starterKitId, setStarterKitId] = useState<StarterKitId | null>(null);
   const [previousIdea, setPreviousIdea] = useState<string | null>(null);
   const [expandedBrief, setExpandedBrief] = useState<ExpandedBrief | null>(null);
@@ -398,10 +409,27 @@ export function NewProjectForm() {
     })),
   ];
 
+  const capabilityChips = useMemo(() => getCapabilityChipsForProduct(productType), [productType]);
+
+  function toggleCapability(id: CapabilityChipId) {
+    setSelectedCapabilities((cur) => (cur.includes(id) ? cur.filter((item) => item !== id) : [...cur, id]));
+  }
+
+  function applyLuckyIdea() {
+    const lucky = pickLuckyIdea(productType, lang, idea);
+    setStarterKitId(null);
+    setIdea(lucky.idea[lang]);
+    setSelectedCapabilities(lucky.suggestedChips);
+    if (!name.trim()) setName(lucky.title[lang]);
+    setError(null);
+  }
+
   const enrichedIdea = [
-    idea.trim(),
+    composeIdeaWithCapabilities(idea, selectedCapabilities, lang),
     ...questions.flatMap((q) => (answers[q.key]?.trim() ? [`${q.label}\n${answers[q.key]!.trim()}`] : [])),
-  ].join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [attachErrors, setAttachErrors] = useState<string[]>([]);
@@ -876,7 +904,13 @@ export function NewProjectForm() {
       } catch {
         /* Optional browser draft. */
       }
-      router.push(remixed ? `/projects/${id}#code` : `/projects/${id}`);
+      router.push(
+        remixed
+          ? `/projects/${id}#code`
+          : fastTrack
+            ? `/projects/${id}?${FAST_TRACK_QUERY_PARAM}=1`
+            : `/projects/${id}`,
+      );
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -1449,19 +1483,34 @@ export function NewProjectForm() {
               </div>
             </details>
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-sm font-bold text-fg" htmlFor="idea-simple">
                   {pickLang(lang, "شرح ایده و امکانات موردنظر", "وصف الفكرة والمزايا المطلوبة", "Describe your idea & desired features")}
                 </label>
-                <span className={`text-xs ${idea.trim().length >= 15 ? "text-success-fg" : "text-faint"}`}>
-                  {pickLang(
-                    lang,
-                    `${formatLocalizedNumber(idea.trim().length, lang)} / حداقل ۱۵ کاراکتر`,
-                    `${formatLocalizedNumber(idea.trim().length, lang)} / 15 حرفاً على الأقل`,
-                    `${formatLocalizedNumber(idea.trim().length, lang)} / min 15 chars`,
-                  )}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={applyLuckyIdea}
+                    disabled={busy}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-primary-line/70 bg-primary-soft/60 px-2.5 py-1 text-[11px] font-bold text-primary-soft-fg transition hover:bg-primary-soft"
+                  >
+                    <Icon name="sparkles" size={13} />
+                    {pickLang(lang, "پیشنهاد شانسی ایده", "فكرة عشوائية ملهمة", "I'm Feeling Lucky")}
+                  </button>
+                  <VoiceInputButton
+                    disabled={busy}
+                    onTranscript={(chunk) => setIdea((prev) => appendVoiceTranscript(prev, chunk, 5000))}
+                  />
+                  <span className={`text-xs ${idea.trim().length >= 15 ? "text-success-fg" : "text-faint"}`}>
+                    {pickLang(
+                      lang,
+                      `${formatLocalizedNumber(idea.trim().length, lang)} / حداقل ۱۵ کاراکتر`,
+                      `${formatLocalizedNumber(idea.trim().length, lang)} / 15 حرفاً على الأقل`,
+                      `${formatLocalizedNumber(idea.trim().length, lang)} / min 15 chars`,
+                    )}
+                  </span>
+                </div>
               </div>
               <textarea
                 id="idea-simple"
@@ -1486,6 +1535,34 @@ export function NewProjectForm() {
                 minLength={15}
                 maxLength={5000}
               />
+
+              {/* Google AI Studio–style Supercharge Capability Chips */}
+              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-surface-2/70 p-2.5">
+                <span className="inline-flex items-center gap-1 px-1 text-[11px] font-bold text-muted">
+                  <Icon name="zap" size={12} className="text-primary" />
+                  {pickLang(lang, "افزودن سریع قابلیت‌ها:", "إضافة سريعة للمزايا:", "Supercharge with:")}
+                </span>
+                {capabilityChips.map((chip) => {
+                  const active = selectedCapabilities.includes(chip.id);
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      disabled={busy}
+                      aria-pressed={active}
+                      onClick={() => toggleCapability(chip.id)}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                        active
+                          ? "border-primary bg-primary-soft font-bold text-primary-soft-fg"
+                          : "border-line bg-surface text-fg-2 hover:border-primary-line hover:text-fg"
+                      }`}
+                    >
+                      <Icon name={active ? "check" : chip.icon} size={12} />
+                      {chip.label[lang]}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {discoveryPanel}
@@ -1501,6 +1578,56 @@ export function NewProjectForm() {
               errors={attachErrors}
               disabled={busy}
             />
+
+            {/* Google AI Studio–style Fast-Track Prompt-to-Live Mode Selector */}
+            {!starterKitId && (
+              <div className="rounded-2xl border border-line bg-surface-2/80 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-fg">
+                    <Icon name="zap" size={15} className="text-primary" />
+                    {pickLang(lang, "نحوهٔ اجرای ساخت محصول", "طريقة تنفيذ بناء المنتج", "Build execution mode")}
+                  </div>
+                  <div className="inline-flex rounded-xl border border-line bg-surface p-0.5 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      aria-pressed={!fastTrack}
+                      onClick={() => setFastTrack(false)}
+                      className={`rounded-lg px-2.5 py-1 transition ${
+                        !fastTrack ? "bg-primary text-primary-fg shadow-xs" : "text-muted hover:text-fg"
+                      }`}
+                    >
+                      {pickLang(lang, "گام‌به‌گام (با بررسی نقشه)", "خطوة بخطوة (مراجعة الخطة)", "Step-by-step (review blueprint)")}
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={fastTrack}
+                      onClick={() => setFastTrack(true)}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 transition ${
+                        fastTrack ? "bg-primary text-primary-fg shadow-xs" : "text-muted hover:text-fg"
+                      }`}
+                    >
+                      <Icon name="rocket" size={12} />
+                      {pickLang(lang, "ساخت سریع (مستقیم تا پیش‌نمایش زنده)", "بناء سريع (مباشرة للمعاينة الحية)", "Fast-Track (straight to live preview)")}
+                    </button>
+                  </div>
+                </div>
+                <p className="mt-1.5 text-[11px] leading-5 text-muted">
+                  {fastTrack
+                    ? pickLang(
+                        lang,
+                        "به سبک Google AI Studio: تحلیل ایده، تأیید نقشه و ساخت کد به‌صورت خودکار و پیوسته انجام می‌شود تا مستقیماً وارد پیش‌نمایش زنده شوید (هر لحظه قابل توقف است).",
+                        "بأسلوب Google AI Studio: يتم تحليل الفكرة واعتماد الخطة وتوليد الكود تلقائياً للوصول مباشرة إلى المعاينة الحية (يمكنك الإيقاف في أي لحظة).",
+                        "Google AI Studio style: analyzes your idea, approves the blueprint, and builds code automatically straight into Live Preview (can be paused anytime).",
+                      )
+                    : pickLang(
+                        lang,
+                        "ابتدا نقشهٔ صفحات و رنگ‌بندی را می‌بینید و ویرایش می‌کنید، سپس کد ساخته می‌شود.",
+                        "تراجع الخطة والألوان وتعدّلها أولاً، ثم ينطلق توليد الكود.",
+                        "Review and customize your blueprint screens and colors first, then generate code.",
+                      )}
+                </p>
+              </div>
+            )}
 
             <details className="rounded-xl border border-line bg-surface-2 px-4 py-3">
               <summary className="flex items-center justify-between gap-2 text-xs font-semibold text-fg-2">

@@ -1,4 +1,4 @@
-import { and, desc, eq, lt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import { attachmentSummary } from "./attachments";
 import { projectCost } from "./billing/project-cost";
 import { listProjectCustomDomains } from "./custom-domains";
@@ -150,6 +150,105 @@ export async function restoreProjectGeneration(
   `);
 
   if (!updated.length) {
+    throw new HttpError(409, "تیم هوش مصنوعی در حال کار روی این پروژه است؛ پس از اتمام، دوباره تلاش کنید.");
+  }
+
+  return getOwnedProject(userId, project.id);
+}
+
+const MAX_MANUAL_FILE_CHARS = 250_000;
+
+/**
+ * Saves a user's direct in-browser code edit to an existing file of the active generation
+ * as a new versioned snapshot (zero AI tokens), automatically refreshing live preview and diff history.
+ */
+export async function saveManualProjectFileEdit(
+  userId: string,
+  projectId: string,
+  filePath: string,
+  content: string,
+): Promise<schema.Project> {
+  const cleanPath = filePath.trim();
+  if (
+    !cleanPath ||
+    cleanPath.length > 240 ||
+    cleanPath.startsWith("/") ||
+    cleanPath.includes("..") ||
+    cleanPath.includes("\\") ||
+    cleanPath.includes("\0")
+  ) {
+    throw new HttpError(400, "مسیر فایل معتبر نیست.");
+  }
+  if (typeof content !== "string" || content.length > MAX_MANUAL_FILE_CHARS) {
+    throw new HttpError(400, "حجم محتوای فایل بیش از حد مجاز است.");
+  }
+
+  const project = await getOwnedProject(userId, projectId);
+  const current = await currentGeneration(project);
+  if (!current || !current.files?.length) {
+    throw new HttpError(404, "نسخهٔ کدی برای ویرایش وجود ندارد.");
+  }
+
+  const existingIndex = current.files.findIndex((f) => f.path === cleanPath);
+  if (existingIndex === -1) {
+    throw new HttpError(404, "فایل مورد نظر در نسخهٔ فعلی پروژه پیدا نشد.");
+  }
+
+  const [activeWorkflow] = await db()
+    .select({ id: schema.workflowRuns.id })
+    .from(schema.workflowRuns)
+    .where(
+      and(
+        eq(schema.workflowRuns.projectId, project.id),
+        inArray(schema.workflowRuns.status, ["queued", "running"]),
+      ),
+    )
+    .limit(1);
+
+  if (activeWorkflow) {
+    throw new HttpError(409, "تیم هوش مصنوعی در حال کار روی این پروژه است؛ پس از اتمام، دوباره تلاش کنید.");
+  }
+
+  const nextFiles = current.files.map((file, idx) =>
+    idx === existingIndex ? { ...file, content } : file,
+  );
+
+  const [inserted] = await db()
+    .insert(schema.generationJobs)
+    .values({
+      projectId: project.id,
+      kind: "edit",
+      provider: "manual",
+      model: "manual-editor",
+      status: "succeeded",
+      files: nextFiles,
+      notes: `ویرایش دستی فایل: ${cleanPath}`,
+      warnings: current.warnings ?? [],
+    })
+    .returning({ id: schema.generationJobs.id });
+
+  if (!inserted) {
+    throw new HttpError(500, "ذخیرهٔ نسخهٔ جدید ناموفق بود.");
+  }
+
+  const updated = await queryRows<{ id: string }>(sql`
+    update projects
+    set current_generation_id = ${inserted.id}::uuid,
+        status = 'generated',
+        last_error = null,
+        updated_at = now()
+    where id = ${project.id}::uuid
+      and user_id = ${userId}::uuid
+      and not exists (
+        select 1 from workflow_runs
+        where project_id = ${project.id}::uuid
+          and status in ('queued', 'running')
+      )
+    returning id
+  `);
+
+  if (!updated.length) {
+    await db().delete(schema.generationJobs).where(eq(schema.generationJobs.id, inserted.id));
     throw new HttpError(409, "تیم هوش مصنوعی در حال کار روی این پروژه است؛ پس از اتمام، دوباره تلاش کنید.");
   }
 

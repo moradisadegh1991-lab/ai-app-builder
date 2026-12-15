@@ -918,6 +918,42 @@ if (rootEl) {
       try { window.parent.postMessage({ type: "idea2app-preview-select-mode-exit" }, "*"); } catch (_) {}
     }
   }, true);
+
+  // Live Preview Console bridge (forwards bounded error/warn/log messages to the parent Studio console)
+  var origConsole = {
+    error: typeof console !== "undefined" && console.error ? console.error.bind(console) : null,
+    warn: typeof console !== "undefined" && console.warn ? console.warn.bind(console) : null,
+    log: typeof console !== "undefined" && console.log ? console.log.bind(console) : null
+  };
+  function formatConsoleArgs(args) {
+    var parts = [];
+    for (var i = 0; i < args.length; i++) {
+      var v = args[i];
+      if (v instanceof Error) {
+        parts.push(v.message || String(v));
+      } else if (typeof v === "object" && v !== null) {
+        try { parts.push(JSON.stringify(v)); } catch (_) { parts.push(String(v)); }
+      } else {
+        parts.push(String(v));
+      }
+    }
+    return parts.join(" ").slice(0, 420);
+  }
+  ["error", "warn", "log"].forEach(function(level) {
+    if (typeof console === "undefined") return;
+    console[level] = function() {
+      var args = Array.prototype.slice.call(arguments);
+      if (origConsole[level]) {
+        try { origConsole[level].apply(console, args); } catch (_) {}
+      }
+      try {
+        var msg = formatConsoleArgs(args);
+        if (msg) {
+          window.parent.postMessage({ type: "idea2app-preview-console", level: level, message: msg }, "*");
+        }
+      } catch (_) {}
+    };
+  });
 })();
 `;
 

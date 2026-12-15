@@ -7,6 +7,14 @@ import { assessProjectComplexity, type BuildQualityProfileId } from "@/lib/ai/bu
 import type { BusinessModuleId } from "@/lib/business-modules/catalog";
 import type { PreviewEditTarget } from "@/lib/edit-target";
 import {
+  addVisualAnnotation,
+  canSubmitVisualAnnotations,
+  composeMultiPinEditInstruction,
+  removeVisualAnnotation,
+  updateVisualAnnotationNote,
+  type VisualAnnotation,
+} from "@/lib/visual-annotations";
+import {
   agentRoleLabel,
   formatLocalizedDateTime,
   formatLocalizedNumber,
@@ -25,10 +33,11 @@ import { DiffSummaryPanel } from "./DiffSummaryPanel";
 import { InstantPublishCard } from "./InstantPublishCard";
 import { InteractiveProductPreview } from "./InteractiveProductPreview";
 import { Section } from "./parts";
+import { StudioBuilderRail } from "./StudioBuilderRail";
 import { estimateTokens } from "./token-estimate";
 
 type GeneratedFile = { path: string; content: string };
-type ViewMode = "product" | "source";
+type ViewMode = "studio" | "source" | "diff" | "tools";
 
 const INLINE_EDIT_CHIPS: Record<AppLanguage, string[]> = {
   fa: [
@@ -161,6 +170,7 @@ export function CodeSection({
   onToggleShowcase,
   onStartCloudApk,
   onRestoreGeneration,
+  onSaveManualFile,
   onEditRequirements,
   onContinue,
   providerLabel,
@@ -176,6 +186,7 @@ export function CodeSection({
   onToggleShowcase?: (input: { enabled: boolean; category?: ShowcaseCategory; tagline?: string }) => Promise<boolean>;
   onStartCloudApk?: () => Promise<boolean>;
   onRestoreGeneration?: (generationId: string) => Promise<boolean>;
+  onSaveManualFile?: (path: string, content: string) => Promise<boolean>;
   onEditRequirements?: () => void;
   onContinue?: () => void;
   providerLabel?: string;
@@ -183,18 +194,24 @@ export function CodeSection({
   const { lang } = useLanguage();
   const files = useMemo(() => project.generation?.files ?? [], [project.generation?.files]);
   const generations = useMemo(() => project.generations ?? [], [project.generations]);
-  const [viewMode, setViewMode] = useState<ViewMode>("product");
+  const [viewMode, setViewMode] = useState<ViewMode>("studio");
+  const [stageExpanded, setStageExpanded] = useState(false);
   const [selectedPath, setSelectedPath] = useState("");
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState(false);
   const [quickEdit, setQuickEdit] = useState("");
   const [selectedTarget, setSelectedTarget] = useState<PreviewEditTarget | null>(null);
+  const [annotations, setAnnotations] = useState<VisualAnnotation[]>([]);
   const [inspectedDiffId, setInspectedDiffId] = useState<string | null>(null);
   const [diffDismissedForId, setDiffDismissedForId] = useState<string | null>(null);
   const [showTokenDetails, setShowTokenDetails] = useState(false);
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [restoredBanner, setRestoredBanner] = useState<string | null>(null);
-  const quickEditInputRef = useRef<HTMLInputElement | null>(null);
+  const [editingCode, setEditingCode] = useState(false);
+  const [editorDraft, setEditorDraft] = useState("");
+  const [savingCode, setSavingCode] = useState(false);
+  const [savedCodeNotice, setSavedCodeNotice] = useState<string | null>(null);
+  const quickEditInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const advisorInput = useMemo(
     () => ({
@@ -220,6 +237,7 @@ export function CodeSection({
 
   useEffect(() => {
     setSelectedTarget(null);
+    setAnnotations([]);
     if (activeGenerationId && generations.length > 1) {
       setInspectedDiffId(activeGenerationId);
       setDiffDismissedForId(null);
@@ -239,6 +257,11 @@ export function CodeSection({
     const q = query.trim().toLowerCase();
     return q ? files.filter((file) => file.path.toLowerCase().includes(q)) : files;
   }, [files, query]);
+
+  useEffect(() => {
+    setEditingCode(false);
+    setSavedCodeNotice(null);
+  }, [selectedPath, activeGenerationId]);
 
   const current = files.find((file) => file.path === selectedPath) ?? files[0];
   const isWebsite = project.kind === "website";
@@ -632,7 +655,6 @@ export function CodeSection({
   const screenshots = project.workflow?.screenshots ?? [];
   const projectBase = base ?? `/api/projects/${project.id}`;
   const aiFileCount = files.filter((f) => isEditableSourcePath(f.path)).length;
-  const chipSep = lang === "en" ? "; " : "؛ ";
 
   function downloadProjectBundle() {
     const payload = {
@@ -660,13 +682,50 @@ export function CodeSection({
     }
   }
 
+  async function handleQuickEditSubmit() {
+    if (!onEdit || disabled || !canSubmitVisualAnnotations(annotations, quickEdit)) return;
+    const composed = composeMultiPinEditInstruction(annotations, quickEdit, lang);
+    const singleTarget = annotations.length === 1 ? annotations[0]!.target : selectedTarget;
+    const ok = await onEdit(composed, singleTarget);
+    if (ok) {
+      setQuickEdit("");
+      setSelectedTarget(null);
+      setAnnotations([]);
+    }
+  }
+
+  async function handleRestoreVersion(generationId: string, versionNumber: number) {
+    if (!onRestoreGeneration || disabled || restoringId !== null) return;
+    setRestoringId(generationId);
+    setRestoredBanner(null);
+    try {
+      const ok = await onRestoreGeneration(generationId);
+      if (ok) {
+        setRestoredBanner(
+          pickLang(
+            lang,
+            `نسخهٔ ${formatLocalizedNumber(versionNumber, lang)} با موفقیت بازیابی و فعال شد.`,
+            `تمت استعادة وتفعيل الإصدار ${formatLocalizedNumber(versionNumber, lang)} بنجاح.`,
+            `Version ${formatLocalizedNumber(versionNumber, lang)} restored and activated.`,
+          ),
+        );
+      }
+    } finally {
+      setRestoringId(null);
+    }
+  }
+
   return (
     <Section
       icon="code"
       title={
-        viewMode === "product"
-          ? pickLang(lang, "محصول ساخته‌شده و تأییدشده", "المنتج المبني والمعتمد", "Built & verified product")
-          : pickLang(lang, "مرورگر فایل‌های کد پروژه", "متصفّح ملفات كود المشروع", "Project source code explorer")
+        viewMode === "studio"
+          ? pickLang(lang, "استودیوی ساخت و پیش‌نمایش زنده", "استوديو البناء والمعاينة الحية", "Live Build & Preview Studio")
+          : viewMode === "source"
+            ? pickLang(lang, "مرورگر فایل‌های کد پروژه", "متصفّح ملفات كود المشروع", "Project source code explorer")
+            : viewMode === "diff"
+              ? pickLang(lang, "تغییرات نسخه‌ها و بازگشت ۱-کلیکی", "تغييرات الإصدارات والتراجع الفوري", "Version diffs & 1-click rollback")
+              : pickLang(lang, "انتشار، بیلد ابری و ابزارهای کسب‌وکار", "النشر والبناء السحابي وأدوات الأعمال", "Publish, cloud build & business tools")
       }
       description={
         <>
@@ -699,15 +758,15 @@ export function CodeSection({
           <div
             className="segmented"
             role="group"
-            aria-label={pickLang(lang, "حالت نمایش بخش کد", "وضع عرض قسم الكود", "Code section view mode")}
+            aria-label={pickLang(lang, "حالت نمایش استودیوی کد", "وضع عرض استوديو الكود", "Code studio view mode")}
           >
             <button
               type="button"
-              aria-pressed={viewMode === "product"}
-              onClick={() => setViewMode("product")}
+              aria-pressed={viewMode === "studio"}
+              onClick={() => setViewMode("studio")}
             >
               <Icon name="eye" size={14} />
-              {pickLang(lang, "نمای ساده محصول", "عرض المنتج", "Product view")}
+              {pickLang(lang, "استودیوی زنده", "الاستوديو الحي", "Live Studio")}
             </button>
             <button
               type="button"
@@ -717,277 +776,210 @@ export function CodeSection({
               <Icon name="code" size={14} />
               {pickLang(
                 lang,
-                `مشاهده کدها (${formatLocalizedNumber(files.length, lang)})`,
-                `عرض الأكواد (${formatLocalizedNumber(files.length, lang)})`,
-                `Source files (${formatLocalizedNumber(files.length, lang)})`,
+                `کدها (${formatLocalizedNumber(files.length, lang)})`,
+                `الأكواد (${formatLocalizedNumber(files.length, lang)})`,
+                `Code (${formatLocalizedNumber(files.length, lang)})`,
               )}
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === "diff"}
+              onClick={() => {
+                if (!inspectedDiffId && activeGenerationId) setInspectedDiffId(activeGenerationId);
+                setDiffDismissedForId(null);
+                setViewMode("diff");
+              }}
+            >
+              <Icon name="git-branch" size={14} />
+              {pickLang(
+                lang,
+                `تغییرات (${formatLocalizedNumber(generations.length, lang)})`,
+                `التغييرات (${formatLocalizedNumber(generations.length, lang)})`,
+                `Diff (${formatLocalizedNumber(generations.length, lang)})`,
+              )}
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === "tools"}
+              onClick={() => setViewMode("tools")}
+            >
+              <Icon name="rocket" size={14} />
+              {pickLang(lang, "انتشار و ابزارها", "النشر والأدوات", "Publish & Tools")}
             </button>
           </div>
           <button type="button" className="btn-secondary btn-sm" onClick={downloadProjectBundle}>
             <Icon name="download" size={14} />
-            {pickLang(lang, "دانلود سورس", "تنزيل الكود", "Download source")}
+            {pickLang(lang, "دانلود سورس", "تنزيل الكود", "Download")}
           </button>
           <button type="button" className="btn-secondary btn-sm" disabled={disabled} onClick={() => onGenerate(selectedProfile)}>
             <Icon name="refresh" size={14} />
-            {pickLang(lang, "ساخت مجدد از اول", "إعادة البناء من البداية", "Regenerate")}
+            {pickLang(lang, "ساخت مجدد", "إعادة البناء", "Regenerate")}
           </button>
         </div>
       }
     >
-      {viewMode === "product" ? (
-        <div className="flex flex-col gap-5">
-          {/* Verified Quality Success Banner */}
-          <div className="flex flex-col gap-4 rounded-2xl border border-success-line bg-success-soft/70 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-success-fg">
-                  <Icon name="check-circle" size={15} />
+      {viewMode === "studio" ? (
+        <div className="flex flex-col gap-4">
+          {/* Compact Google AI Studio–style Status & Quick Action Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-success-line/80 bg-success-soft/55 px-4 py-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-success-fg">
+                <Icon name="check-circle" size={15} />
+                {pickLang(
+                  lang,
+                  `${spec?.appName ?? project.name} آماده و تأییدشده`,
+                  `${spec?.appName ?? project.name} جاهز ومعتمد`,
+                  `${spec?.appName ?? project.name} verified & ready`,
+                )}
+              </span>
+              {totalChecks > 0 && (
+                <span className="rounded-full bg-surface px-2 py-0.5 text-[11px] font-bold text-success-fg ring-1 ring-success-line">
                   {pickLang(
                     lang,
-                    "ساخت کد و اعتبارسنجی فنی با موفقیت انجام شد",
-                    "تم توليد الكود والتحقّق التقني بنجاح",
-                    "Code generation & compiler verification succeeded",
+                    `${formatLocalizedNumber(passedChecks.length, lang)}/${formatLocalizedNumber(totalChecks, lang)} آزمون کامپایلر`,
+                    `${formatLocalizedNumber(passedChecks.length, lang)}/${formatLocalizedNumber(totalChecks, lang)} فحوصات`,
+                    `${formatLocalizedNumber(passedChecks.length, lang)}/${formatLocalizedNumber(totalChecks, lang)} checks`,
                   )}
                 </span>
-                {totalChecks > 0 && (
-                  <span className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-bold text-success-fg ring-1 ring-success-line">
-                    {pickLang(
-                      lang,
-                      `${formatLocalizedNumber(passedChecks.length, lang)} از ${formatLocalizedNumber(totalChecks, lang)} آزمون کامپایلر موفق`,
-                      `نجح ${formatLocalizedNumber(passedChecks.length, lang)} من ${formatLocalizedNumber(totalChecks, lang)} فحوصات للمُصرّف`,
-                      `${formatLocalizedNumber(passedChecks.length, lang)} / ${formatLocalizedNumber(totalChecks, lang)} compiler checks passed`,
-                    )}
-                  </span>
-                )}
-              </div>
-              <h3 className="mt-1.5 text-base font-extrabold text-fg">
-                {pickLang(
-                  lang,
-                  `${spec?.appName ?? project.name} آمادهٔ مرحلهٔ دریافت خروجی و انتشار است`,
-                  `${spec?.appName ?? project.name} جاهز الآن للبناء والنشر`,
-                  `${spec?.appName ?? project.name} is ready for build & launch`,
-                )}
-              </h3>
-              <p className="mt-1 text-xs leading-6 text-fg-2">
-                {pickLang(
-                  lang,
-                  "تمام فایل‌ها از نظر ساختار TypeScript، ایمپورت‌ها و کتابخانه‌های مجاز بررسی شده‌اند. می‌توانید همین‌جا درخواست تغییر بدهید یا مستقیم به مرحلهٔ بعد بروید.",
-                  "تم فحص جميع الملفات من حيث بنية TypeScript والاستيرادات والمكتبات المعتمدة. يمكنك طلب أي تعديل هنا أو الانتقال مباشرة للمرحلة التالية.",
-                  "All files passed TypeScript, import, and package checks. Request quick edits right here or continue straight to the next step.",
-                )}
-              </p>
+              )}
+              {autoFixes.length > 0 && (
+                <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary-soft-fg">
+                  {pickLang(
+                    lang,
+                    `${formatLocalizedNumber(autoFixes.length, lang)} بهینه‌سازی خودکار`,
+                    `${formatLocalizedNumber(autoFixes.length, lang)} إصلاحات تلقائية`,
+                    `${formatLocalizedNumber(autoFixes.length, lang)} auto-fixes`,
+                  )}
+                </span>
+              )}
             </div>
-            {onContinue && (
-              <button type="button" className="btn-primary shrink-0" onClick={onContinue}>
-                {isWebsite
-                  ? pickLang(lang, "مرحلهٔ بعد: ساخت و انتشار سایت", "الخطوة التالية: بناء ونشر الموقع", "Next: Build & deploy site")
-                  : pickLang(lang, "مرحلهٔ بعد: ساخت فایل نصب APK", "الخطوة التالية: بناء ملف APK", "Next: Build Android APK")}
-                <Icon name={lang === "en" ? "arrow-right" : "arrow-left"} size={16} />
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="btn-secondary btn-sm hidden xl:inline-flex"
+                onClick={() => setStageExpanded((prev) => !prev)}
+                aria-pressed={stageExpanded}
+              >
+                <Icon name={stageExpanded ? "grid" : "monitor"} size={14} />
+                {stageExpanded
+                  ? pickLang(lang, "نمایش پنل مکالمه", "إظهار لوحة المحادثة", "Show builder rail")
+                  : pickLang(lang, "گسترش پیش‌نمایش", "توسيع المعاينة", "Expand preview")}
               </button>
-            )}
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => setViewMode("tools")}
+              >
+                <Icon name="rocket" size={14} />
+                {pickLang(lang, "انتشار فوری و ماژول‌ها", "النشر الفوري والوحدات", "Publish & Modules")}
+              </button>
+              {onContinue && (
+                <button type="button" className="btn-primary btn-sm" onClick={onContinue}>
+                  {isWebsite
+                    ? pickLang(lang, "انتشار سایت", "نشر الموقع", "Deploy site")
+                    : pickLang(lang, "ساخت APK", "بناء APK", "Build APK")}
+                  <Icon name={lang === "en" ? "arrow-right" : "arrow-left"} size={14} />
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* Compiler Verification Checks Strip */}
-          {passedChecks.length > 0 && (
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              {passedChecks.map((check) => (
-                <div
-                  key={check.name}
-                  className="flex items-center gap-2 rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs"
-                >
-                  <span className="grid size-5 shrink-0 place-items-center rounded-md bg-success-soft text-success-fg">
-                    <Icon name="check" size={12} strokeWidth={3} />
-                  </span>
-                  <span className="truncate font-semibold text-fg">{friendlyCheckLabel(check.name, lang)}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {autoFixes.length > 0 && (
-            <div className="rounded-xl border border-primary-line/60 bg-primary-soft/35 px-3.5 py-2.5 text-xs text-fg-2">
-              <strong className="text-fg">
-                {pickLang(lang, "بهینه‌سازی خودکار موتور ساخت:", "تحسين تلقائي من محرّك البناء:", "Automatic engine optimization:")}
-              </strong>{" "}
-              {pickLang(
-                lang,
-                `${formatLocalizedNumber(autoFixes.length, lang)} اصلاح پیشگیرانه (مانند تنظیم کتابخانه‌ها و مسیرهای ایمپورت) به‌صورت خودکار انجام شد تا در مرحلهٔ Build خطایی رخ ندهد.`,
-                `تم تطبيق ${formatLocalizedNumber(autoFixes.length, lang)} إصلاحات استباقية تلقائياً (مثل ضبط المكتبات ومسارات الاستيراد) لمنع أي خطأ أثناء البناء.`,
-                `${formatLocalizedNumber(autoFixes.length, lang)} proactive fixes (such as package and import alignment) were applied automatically to prevent build errors.`,
-              )}
-            </div>
-          )}
-
-          {/* 1-Click Managed Instant Subdomain Publish (*.idea2app.ir) */}
-          {onPublishManaged && onUnpublishManaged && (
-            <InstantPublishCard
-              project={project}
-              disabled={disabled}
-              onPublish={onPublishManaged}
-              onUnpublish={onUnpublishManaged}
-              onToggleShowcase={onToggleShowcase}
-            />
-          )}
-
-          {/* 1-Click Managed Cloud APK Build (No Personal GitHub Needed) */}
-          {onStartCloudApk && (
-            <CloudApkBuildCard
-              project={project}
-              disabled={disabled}
-              compact
-              onStartCloudApk={onStartCloudApk}
-            />
-          )}
-
-          {/* Interactive Prototype Preview with Click-to-Edit & 1-Click Runtime Error Auto-Fix */}
-          <InteractiveProductPreview
-            project={project}
-            onContinue={onContinue}
-            selectedTarget={selectedTarget}
-            editDisabled={disabled || !onEdit}
-            onAutoFixRuntimeError={
-              onEdit
-                ? (detail) =>
-                    onEdit(
-                      pickLang(
-                        lang,
-                        `خطای زمان اجرای زیر در پیش‌نمایش زنده رخ داده است. علت اصلی را پیدا و با حداقل تغییر جراحی برطرف کن تا برنامه بدون خطا اجرا شود:\n${detail}`,
-                        `حدث خطأ التشغيل التالي في المعاينة المباشرة. حدّد السبب الجذري وأصلحه بأقل تعديل دقيق ليعمل التطبيق دون أخطاء:\n${detail}`,
-                        `The following runtime error occurred in live preview. Find the root cause and fix it with minimal surgical changes so the app runs cleanly:\n${detail}`,
-                      ),
-                      null,
-                    )
-                : undefined
-            }
-            onSelectTarget={
-              onEdit
-                ? (target) => {
-                    setSelectedTarget(target);
-                    if (target) {
-                      setTimeout(() => {
-                        quickEditInputRef.current?.focus();
-                        quickEditInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-                      }, 40);
-                    }
-                  }
-                : undefined
-            }
-          />
-
-          {/* Inline Plain-Language Quick Edit Bar (supports surgical Click-to-Edit target) */}
-          {onEdit && (
-            <form
-              className={`rounded-2xl border p-4 transition sm:p-5 ${
-                selectedTarget
-                  ? "border-primary bg-primary-soft/30 ring-1 ring-primary-line/60"
-                  : "border-line bg-surface-2"
-              }`}
-              onSubmit={async (event) => {
-                event.preventDefault();
-                if (quickEdit.trim().length < 5 || disabled) return;
-                const ok = await onEdit(quickEdit.trim(), selectedTarget);
-                if (ok) {
-                  setQuickEdit("");
-                  setSelectedTarget(null);
+          {/* Side-by-Side Split Build Studio (Builder Rail + Live Interactive Stage) */}
+          <div
+            className={`grid min-w-0 items-start gap-4 ${
+              onEdit && !stageExpanded ? "xl:grid-cols-[21rem_minmax(0,1fr)]" : "grid-cols-1"
+            }`}
+          >
+            {onEdit && !stageExpanded && (
+              <StudioBuilderRail
+                project={project}
+                disabled={disabled}
+                isBuildingCode={isBuildingCode}
+                passedChecksCount={passedChecks.length}
+                totalChecksCount={totalChecks}
+                quickEdit={quickEdit}
+                onQuickEditChange={setQuickEdit}
+                quickEditInputRef={quickEditInputRef}
+                selectedTarget={selectedTarget}
+                onClearTarget={() => setSelectedTarget(null)}
+                annotations={annotations}
+                onUpdateAnnotationNote={(id, note) =>
+                  setAnnotations((prev) => updateVisualAnnotationNote(prev, id, note))
                 }
-              }}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label htmlFor="code-studio-quick-edit" className="flex items-center gap-2 text-sm font-extrabold text-fg">
-                  <Icon name={selectedTarget ? "pencil" : "sparkles"} size={16} className="text-primary" />
-                  {selectedTarget
-                    ? pickLang(lang, "ویرایش نقطه‌ای بخش انتخاب‌شده از پیش‌نمایش", "تحرير دقيق للقسم المحدّد من المعاينة", "Targeted edit on selected preview element")
-                    : pickLang(lang, "می‌خواهید تغییری در برنامه ایجاد کنید؟ (بدون نیاز به کدنویسی)", "هل تريد تعديل شيء في التطبيق؟ (بدون برمجة)", "Want to tweak your app? (no coding required)")}
-                </label>
-                <span className="text-[11px] text-muted">
-                  {selectedTarget
-                    ? pickLang(lang, "تغییر دقیقاً روی همین بخش اعمال می‌شود", "يُطبَّق التعديل بدقة على هذا القسم فقط", "Changes apply strictly to this element")
-                    : pickLang(lang, "فقط فایل‌های مرتبط ویرایش و دوباره اعتبارسنجی می‌شوند", "تُعدَّل الملفات المرتبطة فقط ويُعاد فحصها", "Only relevant files are edited and re-verified")}
-                </span>
-              </div>
+                onRemoveAnnotation={(id) =>
+                  setAnnotations((prev) => removeVisualAnnotation(prev, id))
+                }
+                onClearAnnotations={() => setAnnotations([])}
+                chips={annotations.length > 0 || selectedTarget ? TARGETED_EDIT_CHIPS[lang] : INLINE_EDIT_CHIPS[lang]}
+                onSubmitEdit={handleQuickEditSubmit}
+                onInspectDiff={(genId) => {
+                  setInspectedDiffId(genId);
+                  setDiffDismissedForId(null);
+                  setViewMode("diff");
+                }}
+                onRestoreGeneration={onRestoreGeneration ? handleRestoreVersion : undefined}
+                restoringId={restoringId}
+                restoredBanner={restoredBanner}
+                onDismissRestoredBanner={() => setRestoredBanner(null)}
+              />
+            )}
 
-              {selectedTarget && (
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary-line bg-surface px-3 py-2 text-xs">
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="badge badge-brand !py-0 !text-[10px]">
-                      {pickLang(lang, "هدف انتخاب‌شده", "العنصر المحدّد", "Selected target")}
-                    </span>
-                    <strong className="truncate text-fg">{selectedTarget.label}</strong>
-                    {selectedTarget.sectionHint && (
-                      <span className="truncate text-[11px] text-muted">
-                        {pickLang(lang, `در ${selectedTarget.sectionHint}`, `في ${selectedTarget.sectionHint}`, `in ${selectedTarget.sectionHint}`)}
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedTarget(null)}
-                    className="btn-ghost btn-sm !min-h-6 !px-2 text-[11px]"
-                  >
-                    <Icon name="x" size={12} />
-                    {pickLang(lang, "لغو انتخاب", "إلغاء التحديد", "Clear selection")}
-                  </button>
-                </div>
-              )}
-
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {(selectedTarget ? TARGETED_EDIT_CHIPS[lang] : INLINE_EDIT_CHIPS[lang]).map((chip) => (
-                  <button
-                    key={chip}
-                    type="button"
-                    disabled={disabled}
-                    onClick={() =>
-                      setQuickEdit((cur) => (cur.includes(chip) ? cur : cur.trim() ? `${cur.trim()}${chipSep}${chip}` : chip))
-                    }
-                    className="rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] text-fg-2 transition hover:border-primary-line hover:bg-primary-soft hover:text-primary-soft-fg"
-                  >
-                    + {chip}
-                  </button>
-                ))}
-              </div>
-
-              <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-                <input
-                  ref={quickEditInputRef}
-                  id="code-studio-quick-edit"
-                  type="text"
-                  className="input flex-1 text-sm"
-                  placeholder={
-                    selectedTarget
-                      ? pickLang(
-                          lang,
-                          `چه تغییری روی ${selectedTarget.label} اعمال شود؟ مثلاً: رنگش را سبز کن یا متنش را کوتاه‌تر کن…`,
-                          `ما التعديل المطلوب على ${selectedTarget.label}؟ مثلاً: اجعل لونه أخضر أو اختصر نصّه…`,
-                          `What should change on ${selectedTarget.label}? e.g., make it green or shorten the text…`,
+            <div className="min-w-0 flex flex-col gap-4">
+              <InteractiveProductPreview
+                project={project}
+                onContinue={onContinue}
+                selectedTarget={selectedTarget}
+                annotations={annotations}
+                editDisabled={disabled || !onEdit}
+                onAddAnnotation={
+                  onEdit
+                    ? (target) => {
+                        setAnnotations((prev) => addVisualAnnotation(prev, target));
+                        setStageExpanded(false);
+                        setTimeout(() => {
+                          quickEditInputRef.current?.focus();
+                        }, 40);
+                      }
+                    : undefined
+                }
+                onRemoveAnnotation={(id) => setAnnotations((prev) => removeVisualAnnotation(prev, id))}
+                onClearAnnotations={() => setAnnotations([])}
+                onAutoFixRuntimeError={
+                  onEdit
+                    ? (detail) =>
+                        onEdit(
+                          pickLang(
+                            lang,
+                            `خطای زمان اجرای زیر در پیش‌نمایش زنده رخ داده است. علت اصلی را پیدا و با حداقل تغییر جراحی برطرف کن تا برنامه بدون خطا اجرا شود:\n${detail}`,
+                            `حدث خطأ التشغيل التالي في المعاينة المباشرة. حدّد السبب الجذري وأصلحه بأقل تعديل دقيق ليعمل التطبيق دون أخطاء:\n${detail}`,
+                            `The following runtime error occurred in live preview. Find the root cause and fix it with minimal surgical changes so the app runs cleanly:\n${detail}`,
+                          ),
+                          null,
                         )
-                      : pickLang(
-                          lang,
-                          "مثلاً: رنگ دکمه‌ها را آبی کن، یا بخش تخفیف به سبد خرید اضافه کن…",
-                          "مثلاً: اجعل لون الأزرار أزرق، أو أضف قسم خصومات إلى سلة التسوق…",
-                          "e.g., Make buttons blue, or add a promo code box to the checkout cart…",
-                        )
-                  }
-                  maxLength={3000}
-                  disabled={disabled}
-                  value={quickEdit}
-                  onChange={(e) => setQuickEdit(e.target.value)}
-                />
-                <button
-                  type="submit"
-                  className="btn-primary shrink-0"
-                  disabled={disabled || quickEdit.trim().length < 5}
-                >
-                  <Icon name="sparkles" size={15} />
-                  {selectedTarget
-                    ? pickLang(lang, "اعمال ویرایش نقطه‌ای", "تطبيق التعديل الموضعي", "Apply targeted edit")
-                    : pickLang(lang, "اعمال تغییر هوشمند", "تطبيق التعديل الذكي", "Apply AI edit")}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* Transparent File & Line Diff Summary for the latest or selected version */}
-          {inspectedDiffId && diffDismissedForId !== inspectedDiffId && (
+                    : undefined
+                }
+                onSelectTarget={
+                  onEdit
+                    ? (target) => {
+                        setSelectedTarget(target);
+                        if (target) {
+                          setStageExpanded(false);
+                          setTimeout(() => {
+                            quickEditInputRef.current?.focus();
+                            quickEditInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                          }, 40);
+                        }
+                      }
+                    : undefined
+                }
+              />
+            </div>
+          </div>
+        </div>
+      ) : viewMode === "diff" ? (
+        <div className="flex flex-col gap-5">
+          {inspectedDiffId && diffDismissedForId !== inspectedDiffId ? (
             <DiffSummaryPanel
               projectId={project.id}
               generationId={inspectedDiffId}
@@ -1001,28 +993,21 @@ export function CodeSection({
               }}
               onClose={() => setDiffDismissedForId(inspectedDiffId)}
             />
+          ) : (
+            <div className="rounded-2xl border border-line bg-surface-2 p-5 text-center text-xs text-muted">
+              {pickLang(
+                lang,
+                "یکی از نسخه‌های زیر را برای مشاهدهٔ مقایسهٔ خط‌به‌خط انتخاب کنید.",
+                "اختر أحد الإصدارات أدناه لعرض المقارنة سطراً بسطر.",
+                "Select any version below to inspect its line-by-line diff.",
+              )}
+            </div>
           )}
 
-          {/* Auto-Generated Brand & APK Assets Showcase */}
-          {spec && <BrandAssetsCard spec={spec} productKind={project.kind} slug={project.slug} />}
-
-          {/* Plug-and-Play Business Modules (1-click install / AI wire-up) */}
-          {onApplyModules && spec && (
-            <BusinessModulesPicker
-              mode="code"
-              selected={spec.businessModules ?? []}
-              disabled={disabled}
-              onApply={onApplyModules}
-            />
-          )}
-
-          {/* Version History & Instant 1-Click Rollback */}
+          {/* Full Version History & Instant 1-Click Rollback */}
           {generations.length > 0 && (
-            <details
-              className="rounded-2xl border border-line bg-surface p-4 shadow-xs"
-              open={generations.length > 1 && generations.length <= 4}
-            >
-              <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
+            <div className="rounded-2xl border border-line bg-surface p-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   <span className="grid size-8 place-items-center rounded-xl bg-primary-soft text-primary-soft-fg">
                     <Icon name="clock" size={16} />
@@ -1050,7 +1035,7 @@ export function CodeSection({
                   <Icon name="refresh" size={12} />
                   {pickLang(lang, "بدون مصرف توکن", "دون استهلاك رموز", "Zero token cost")}
                 </span>
-              </summary>
+              </div>
 
               {restoredBanner && (
                 <div
@@ -1156,25 +1141,7 @@ export function CodeSection({
                             type="button"
                             className="btn-secondary btn-sm shrink-0"
                             disabled={disabled || restoringId !== null}
-                            onClick={async () => {
-                              setRestoringId(item.id);
-                              setRestoredBanner(null);
-                              try {
-                                const ok = await onRestoreGeneration(item.id);
-                                if (ok) {
-                                  setRestoredBanner(
-                                    pickLang(
-                                      lang,
-                                      `نسخهٔ ${formatLocalizedNumber(versionNumber, lang)} با موفقیت بازیابی و فعال شد.`,
-                                      `تمت استعادة وتفعيل الإصدار ${formatLocalizedNumber(versionNumber, lang)} بنجاح.`,
-                                      `Version ${formatLocalizedNumber(versionNumber, lang)} restored and activated.`,
-                                    ),
-                                  );
-                                }
-                              } finally {
-                                setRestoringId(null);
-                              }
-                            }}
+                            onClick={() => void handleRestoreVersion(item.id, versionNumber)}
                           >
                             <Icon name="refresh" size={13} />
                             {isRestoringThis
@@ -1187,7 +1154,60 @@ export function CodeSection({
                   );
                 })}
               </ol>
-            </details>
+            </div>
+          )}
+        </div>
+      ) : viewMode === "tools" ? (
+        <div className="flex flex-col gap-5">
+          {/* Compiler Verification Checks Strip */}
+          {passedChecks.length > 0 && (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {passedChecks.map((check) => (
+                <div
+                  key={check.name}
+                  className="flex items-center gap-2 rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs"
+                >
+                  <span className="grid size-5 shrink-0 place-items-center rounded-md bg-success-soft text-success-fg">
+                    <Icon name="check" size={12} strokeWidth={3} />
+                  </span>
+                  <span className="truncate font-semibold text-fg">{friendlyCheckLabel(check.name, lang)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* 1-Click Managed Instant Subdomain Publish (*.idea2app.ir) */}
+          {onPublishManaged && onUnpublishManaged && (
+            <InstantPublishCard
+              project={project}
+              disabled={disabled}
+              onPublish={onPublishManaged}
+              onUnpublish={onUnpublishManaged}
+              onToggleShowcase={onToggleShowcase}
+            />
+          )}
+
+          {/* 1-Click Managed Cloud APK Build (No Personal GitHub Needed) */}
+          {onStartCloudApk && (
+            <CloudApkBuildCard
+              project={project}
+              disabled={disabled}
+              compact
+              onStartCloudApk={onStartCloudApk}
+            />
+          )}
+
+          {/* Auto-Generated Brand & APK Assets Showcase */}
+          {spec && <BrandAssetsCard spec={spec} productKind={project.kind} slug={project.slug} />}
+
+          {/* Plug-and-Play Business Modules (1-click install / AI wire-up) */}
+          {onApplyModules && spec && (
+            <BusinessModulesPicker
+              mode="code"
+              selected={spec.businessModules ?? []}
+              disabled={disabled}
+              onApply={onApplyModules}
+            />
           )}
 
           {screenshots.length > 0 && (
@@ -1345,20 +1365,88 @@ export function CodeSection({
           </nav>
 
           <div className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-code-line bg-code-bg">
-            <div className="flex items-center justify-between gap-3 border-b border-code-line px-4 py-2.5" dir="ltr">
-              <span className="min-w-0 truncate font-mono text-xs text-code-fg" title={current.path}>
-                {current.path}
-              </span>
-              <div className="flex shrink-0 items-center gap-3 text-[11px] text-code-fg/60">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-code-line px-4 py-2.5" dir="ltr">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 truncate font-mono text-xs text-code-fg" title={current.path}>
+                  {current.path}
+                </span>
+                {editingCode && editorDraft !== current.content && (
+                  <span className="rounded bg-warning/25 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                    {pickLang(lang, "ویرایش‌شده", "معدّل", "Modified")}
+                  </span>
+                )}
+                {savedCodeNotice && (
+                  <span className="rounded bg-success/25 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                    {savedCodeNotice}
+                  </span>
+                )}
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center gap-2 text-[11px] text-code-fg/60">
                 <span>
                   {formatLocalizedNumber(lines.length, lang)}{" "}
                   {pickLang(lang, "خط", "سطر", "lines")}
                 </span>
+                {onSaveManualFile && !editingCode && (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    className="touch-target inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-code-fg transition hover:bg-white/15 disabled:opacity-50"
+                    onClick={() => {
+                      setEditorDraft(current.content);
+                      setSavedCodeNotice(null);
+                      setEditingCode(true);
+                    }}
+                  >
+                    <Icon name="pencil" size={12} />
+                    {pickLang(lang, "ویرایش مستقیم", "تعديل مباشر", "Edit file")}
+                  </button>
+                )}
+                {onSaveManualFile && editingCode && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={savingCode || disabled || editorDraft === current.content}
+                      className="touch-target inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 font-bold text-primary-fg transition hover:opacity-90 disabled:opacity-50"
+                      onClick={async () => {
+                        if (savingCode || disabled || editorDraft === current.content) return;
+                        setSavingCode(true);
+                        try {
+                          const ok = await onSaveManualFile(current.path, editorDraft);
+                          if (ok) {
+                            setEditingCode(false);
+                            setSavedCodeNotice(
+                              pickLang(lang, "ذخیره شد · پیش‌نمایش به‌روز شد", "تم الحفظ وتحديث المعاينة", "Saved · preview updated"),
+                            );
+                          }
+                        } finally {
+                          setSavingCode(false);
+                        }
+                      }}
+                    >
+                      <Icon name="check" size={12} />
+                      {savingCode
+                        ? pickLang(lang, "در حال ذخیره…", "جارٍ الحفظ…", "Saving…")
+                        : pickLang(lang, "ذخیره و پیش‌نمایش (رایگان)", "حفظ ومعاينة (مجاني)", "Save & Preview (Free)")}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingCode}
+                      className="touch-target inline-flex items-center gap-1 rounded-md px-2 py-1 text-code-fg/75 transition hover:bg-white/10 hover:text-code-fg"
+                      onClick={() => {
+                        setEditingCode(false);
+                        setEditorDraft(current.content);
+                      }}
+                    >
+                      <Icon name="x" size={12} />
+                      {pickLang(lang, "انصراف", "إلغاء", "Cancel")}
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   className="touch-target inline-flex items-center gap-1 rounded-md px-2 py-1 text-code-fg/80 transition hover:bg-white/10 hover:text-code-fg"
                   onClick={() =>
-                    navigator.clipboard.writeText(current.content).then(() => {
+                    navigator.clipboard.writeText(editingCode ? editorDraft : current.content).then(() => {
                       setCopied(true);
                       setTimeout(() => setCopied(false), 1500);
                     })
@@ -1369,20 +1457,61 @@ export function CodeSection({
                 </button>
               </div>
             </div>
-            <div className="scroll-thin max-h-[34rem] min-h-[18rem] overflow-auto" dir="ltr">
-              <pre className="min-w-max py-3 text-left font-mono text-xs leading-6 text-code-fg">
-                <code>
-                  {lines.map((line, index) => (
-                    <span key={index} className="flex">
-                      <span className="sticky left-0 w-12 shrink-0 select-none bg-code-bg pe-3 text-right text-code-fg/30">
-                        {index + 1}
+            {editingCode ? (
+              <div className="flex flex-col" dir="ltr">
+                <textarea
+                  aria-label={`Edit ${current.path}`}
+                  spellCheck={false}
+                  value={editorDraft}
+                  onChange={(e) => setEditorDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+                      e.preventDefault();
+                      if (onSaveManualFile && !savingCode && !disabled && editorDraft !== current.content) {
+                        setSavingCode(true);
+                        void onSaveManualFile(current.path, editorDraft)
+                          .then((ok) => {
+                            if (ok) {
+                              setEditingCode(false);
+                              setSavedCodeNotice(
+                                pickLang(lang, "ذخیره شد · پیش‌نمایش به‌روز شد", "تم الحفظ وتحديث المعاينة", "Saved · preview updated"),
+                              );
+                            }
+                          })
+                          .finally(() => setSavingCode(false));
+                      }
+                    }
+                  }}
+                  className="scroll-thin min-h-[26rem] max-h-[34rem] w-full resize-y bg-code-bg p-4 font-mono text-xs leading-6 text-code-fg focus:outline-none"
+                />
+                <div className="flex items-center justify-between border-t border-code-line bg-white/5 px-4 py-1.5 text-[10px] text-code-fg/60">
+                  <span>Ctrl/Cmd + S</span>
+                  <span>
+                    {pickLang(
+                      lang,
+                      "ذخیره به‌عنوان نسخهٔ جدید در تاریخچه (بدون مصرف توکن)",
+                      "يُحفظ كإصدار جديد في السجل (بدون استهلاك رموز)",
+                      "Saves as a new version checkpoint (zero AI token cost)",
+                    )}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="scroll-thin max-h-[34rem] min-h-[18rem] overflow-auto" dir="ltr">
+                <pre className="min-w-max py-3 text-left font-mono text-xs leading-6 text-code-fg">
+                  <code>
+                    {lines.map((line, index) => (
+                      <span key={index} className="flex">
+                        <span className="sticky left-0 w-12 shrink-0 select-none bg-code-bg pe-3 text-right text-code-fg/30">
+                          {index + 1}
+                        </span>
+                        <span className="pe-6 whitespace-pre">{line || " "}</span>
                       </span>
-                      <span className="pe-6 whitespace-pre">{line || " "}</span>
-                    </span>
-                  ))}
-                </code>
-              </pre>
-            </div>
+                    ))}
+                  </code>
+                </pre>
+              </div>
+            )}
           </div>
         </div>
       )}

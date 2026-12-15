@@ -5,7 +5,15 @@ import { useLanguage } from "@/components/LanguageProvider";
 import { BLUEPRINT_SELECT_EVENT, COMMERCIAL_BLUEPRINTS, type BlueprintKind } from "@/lib/blueprints";
 import { formatLocalizedNumber, pickLang, type AppLanguage } from "@/lib/i18n";
 import { IDEA_DRAFT_KEY, IDEA_DRAFT_PRODUCT_KEY, type ProductTypeChoice } from "@/lib/idea-draft";
+import {
+  composeIdeaWithCapabilities,
+  getCapabilityChipsForProduct,
+  pickLuckyIdea,
+  type CapabilityChipId,
+} from "@/lib/studio-prompt";
+import { appendVoiceTranscript } from "@/lib/voice-input";
 import { Icon } from "./ui/Icon";
+import { VoiceInputButton } from "./ui/VoiceInputButton";
 
 const QUICK_BLUEPRINT_I18N: Record<string, Record<Exclude<AppLanguage, "fa">, { title: string; idea: string }>> = {
   shop: {
@@ -54,10 +62,26 @@ export function IdeaStarter({ focusLogin = false }: { focusLogin?: boolean }) {
   const { lang } = useLanguage();
   const [idea, setIdea] = useState("");
   const [productType, setProductType] = useState<ProductTypeChoice>("website");
+  const [selectedChips, setSelectedChips] = useState<CapabilityChipId[]>([]);
   const [error, setError] = useState("");
   const [storageUnavailable, setStorageUnavailable] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const arrowForward = lang === "en" ? "arrow-right" : "arrow-left";
+  const capabilityChips = getCapabilityChipsForProduct(productType);
+
+  function toggleChip(id: CapabilityChipId) {
+    setSelectedChips((cur) => (cur.includes(id) ? cur.filter((item) => item !== id) : [...cur, id]));
+  }
+
+  function handleFeelingLucky() {
+    const lucky = pickLuckyIdea(productType, lang, idea);
+    const nextIdea = lucky.idea[lang];
+    setIdea(nextIdea);
+    setSelectedChips(lucky.suggestedChips);
+    setError("");
+    saveDraft(composeIdeaWithCapabilities(nextIdea, lucky.suggestedChips, lang), productType);
+    field.current?.focus();
+  }
 
   useEffect(() => {
     if (!focusLogin) return;
@@ -108,22 +132,23 @@ export function IdeaStarter({ focusLogin = false }: { focusLogin?: boolean }) {
       field.current?.focus();
       return;
     }
+    const enriched = composeIdeaWithCapabilities(clean, selectedChips, lang);
     const prefixed =
-      productType === "app" && !/اپلیکیشن|\bاپ\b|اندروید|موبایل|تطبيق|أندرويد|android|mobile|\bapp\b/i.test(clean)
+      productType === "app" && !/اپلیکیشن|\bاپ\b|اندروید|موبایل|تطبيق|أندرويد|android|mobile|\bapp\b/i.test(enriched)
         ? pickLang(
             lang,
-            `اپلیکیشن موبایل اندروید: ${clean}`,
-            `تطبيق موبايل أندرويد: ${clean}`,
-            `Android mobile app: ${clean}`,
+            `اپلیکیشن موبایل اندروید: ${enriched}`,
+            `تطبيق موبايل أندرويد: ${enriched}`,
+            `Android mobile app: ${enriched}`,
           )
-        : productType === "webapp" && !/وب‌اپلیکیشن|سامانه|پنل|تطبيق ويب|نظام|لوحة|web ?app|portal|dashboard/i.test(clean)
+        : productType === "webapp" && !/وب‌اپلیکیشن|سامانه|پنل|تطبيق ويب|نظام|لوحة|web ?app|portal|dashboard/i.test(enriched)
           ? pickLang(
               lang,
-              `وب‌اپلیکیشن و سامانه آنلاین: ${clean}`,
-              `تطبيق ويب ونظام إلكتروني: ${clean}`,
-              `Web application & portal: ${clean}`,
+              `وب‌اپلیکیشن و سامانه آنلاین: ${enriched}`,
+              `تطبيق ويب ونظام إلكتروني: ${enriched}`,
+              `Web application & portal: ${enriched}`,
             )
-          : clean;
+          : enriched;
     saveDraft(prefixed, productType);
     setError("");
     document
@@ -184,21 +209,42 @@ export function IdeaStarter({ focusLogin = false }: { focusLogin?: boolean }) {
               {pickLang(lang, "اپ اندروید (APK)", "تطبيق أندرويد (APK)", "Android App (APK)")}
             </button>
           </div>
-          <span className="text-[11px] font-medium text-muted">
-            {idea.trim().length > 0
-              ? pickLang(
-                  lang,
-                  `${formatLocalizedNumber(idea.trim().length, lang)} کاراکتر آمادهٔ تحلیل`,
-                  `${formatLocalizedNumber(idea.trim().length, lang)} حرفاً جاهزاً للتحليل`,
-                  `${formatLocalizedNumber(idea.trim().length, lang)} characters ready`,
-                )
-              : pickLang(
-                  lang,
-                  "تبدیل ایده به محصول واقعی بدون کدنویسی",
-                  "حوّل فكرتك إلى منتج حقيقي بدون برمجة",
-                  "Turn your idea into a real product with no code",
-                )}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleFeelingLucky}
+              className="inline-flex items-center gap-1.5 rounded-full border border-primary-line/70 bg-primary-soft/60 px-2.5 py-1 text-[11px] font-bold text-primary-soft-fg transition hover:bg-primary-soft"
+            >
+              <Icon name="sparkles" size={13} />
+              {pickLang(lang, "پیشنهاد شانسی ایده", "فكرة عشوائية ملهمة", "I'm Feeling Lucky")}
+            </button>
+            <VoiceInputButton
+              onTranscript={(chunk) => {
+                setIdea((prev) => {
+                  const next = appendVoiceTranscript(prev, chunk, 5000);
+                  saveDraft(next, productType);
+                  return next;
+                });
+                setError("");
+                field.current?.focus();
+              }}
+            />
+            <span className="text-[11px] font-medium text-muted">
+              {idea.trim().length > 0
+                ? pickLang(
+                    lang,
+                    `${formatLocalizedNumber(idea.trim().length, lang)} کاراکتر آمادهٔ تحلیل`,
+                    `${formatLocalizedNumber(idea.trim().length, lang)} حرفاً جاهزاً للتحليل`,
+                    `${formatLocalizedNumber(idea.trim().length, lang)} characters ready`,
+                  )
+                : pickLang(
+                    lang,
+                    "تبدیل ایده به محصول واقعی بدون کدنویسی",
+                    "حوّل فكرتك إلى منتج حقيقي بدون برمجة",
+                    "Turn your idea into a real product with no code",
+                  )}
+            </span>
+          </div>
         </div>
 
         <label htmlFor="starting-idea" className="sr-only">
@@ -242,6 +288,32 @@ export function IdeaStarter({ focusLogin = false }: { focusLogin?: boolean }) {
           aria-invalid={Boolean(error)}
           aria-describedby={error ? "starting-idea-error" : "starting-idea-hint"}
         />
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-line/70 pt-2.5">
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted">
+            <Icon name="zap" size={12} className="text-primary" />
+            {pickLang(lang, "تقویت ایده:", "تعزيز الفكرة:", "Supercharge:")}
+          </span>
+          {capabilityChips.map((chip) => {
+            const active = selectedChips.includes(chip.id);
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => toggleChip(chip.id)}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                  active
+                    ? "border-primary bg-primary-soft font-bold text-primary-soft-fg"
+                    : "border-line bg-surface-2 text-fg-2 hover:border-primary-line hover:text-fg"
+                }`}
+              >
+                <Icon name={active ? "check" : chip.icon} size={12} />
+                {chip.label[lang]}
+              </button>
+            );
+          })}
+        </div>
+
         <div className="composer-footer">
           <span id="starting-idea-hint" className="composer-hint">
             <Icon name="sparkles" size={15} className="text-primary" />{" "}

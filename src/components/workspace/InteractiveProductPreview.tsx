@@ -5,10 +5,18 @@ import { useLanguage } from "@/components/LanguageProvider";
 import { parsePreviewEditTarget, type PreviewEditTarget } from "@/lib/edit-target";
 import { formatLocalizedNumber, pickLang } from "@/lib/i18n";
 import type { ProjectView } from "@/lib/projects";
+import { MAX_VISUAL_ANNOTATIONS, type VisualAnnotation } from "@/lib/visual-annotations";
 import { Icon } from "../ui/Icon";
 
 type PreviewDevice = "mobile" | "tablet" | "desktop";
 type PreviewMode = "live" | "blueprint";
+
+interface ConsoleEntry {
+  id: number;
+  level: "error" | "warn" | "log";
+  message: string;
+  time: string;
+}
 
 interface LivePreviewPayload {
   ok: boolean;
@@ -43,6 +51,10 @@ export function InteractiveProductPreview({
   onContinue,
   selectedTarget,
   onSelectTarget,
+  annotations = [],
+  onAddAnnotation,
+  onRemoveAnnotation,
+  onClearAnnotations,
   onAutoFixRuntimeError,
   editDisabled = false,
 }: {
@@ -50,6 +62,10 @@ export function InteractiveProductPreview({
   onContinue?: () => void;
   selectedTarget?: PreviewEditTarget | null;
   onSelectTarget?: (target: PreviewEditTarget | null) => void;
+  annotations?: VisualAnnotation[];
+  onAddAnnotation?: (target: PreviewEditTarget) => void;
+  onRemoveAnnotation?: (id: string) => void;
+  onClearAnnotations?: () => void;
   onAutoFixRuntimeError?: (errorDetail: string) => Promise<boolean>;
   editDisabled?: boolean;
 }) {
@@ -69,6 +85,9 @@ export function InteractiveProductPreview({
   const [liveRuntimeDetail, setLiveRuntimeDetail] = useState<string | null>(null);
   const [fixingRuntimeError, setFixingRuntimeError] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [consoleOpen, setConsoleOpen] = useState(false);
+  const [consoleEntries, setConsoleEntries] = useState<ConsoleEntry[]>([]);
+  const consoleSeqRef = useRef(0);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
   const liveError =
@@ -159,6 +178,7 @@ export function InteractiveProductPreview({
 
   // Automatically re-compile live preview whenever active generationId changes (build / edit / rollback)
   useEffect(() => {
+    setConsoleEntries([]);
     if (!supportsLive) {
       setMode("blueprint");
       return;
@@ -185,7 +205,7 @@ export function InteractiveProductPreview({
     const onMessage = (event: MessageEvent) => {
       if (iframeRef.current && event.source !== iframeRef.current.contentWindow) return;
       if (!event.data || typeof event.data !== "object") return;
-      const msg = event.data as { type?: string; message?: string; target?: unknown };
+      const msg = event.data as { type?: string; message?: string; level?: string; target?: unknown };
       if (msg.type === "idea2app-preview-ready") {
         postSelectModeToFrame(selectMode);
         return;
@@ -198,18 +218,36 @@ export function InteractiveProductPreview({
         const parsed = parsePreviewEditTarget(msg.target);
         setSelectMode(false);
         if (parsed) {
-          onSelectTarget?.(parsed);
+          if (onAddAnnotation) {
+            onAddAnnotation(parsed);
+          } else {
+            onSelectTarget?.(parsed);
+          }
+        }
+        return;
+      }
+      if (msg.type === "idea2app-preview-console" && msg.message) {
+        const level = msg.level === "error" || msg.level === "warn" ? msg.level : "log";
+        const text = String(msg.message).trim().slice(0, 420);
+        if (text) {
+          consoleSeqRef.current += 1;
+          const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+          setConsoleEntries((prev) => [...prev.slice(-49), { id: consoleSeqRef.current, level, message: text, time }]);
         }
         return;
       }
       if (msg.type === "idea2app-preview-error" && msg.message) {
-        setLiveRuntimeDetail(String(msg.message).trim().slice(0, 320));
+        const detail = String(msg.message).trim().slice(0, 320);
+        setLiveRuntimeDetail(detail);
         setLiveErrorKind("runtime");
+        consoleSeqRef.current += 1;
+        const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        setConsoleEntries((prev) => [...prev.slice(-49), { id: consoleSeqRef.current, level: "error", message: detail, time }]);
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [onSelectTarget, postSelectModeToFrame, selectMode]);
+  }, [onAddAnnotation, onSelectTarget, postSelectModeToFrame, selectMode]);
 
   if (screens.length === 0 && !supportsLive) return null;
 
@@ -296,17 +334,17 @@ export function InteractiveProductPreview({
             ))}
           </div>
 
-          {effectiveMode === "live" && onSelectTarget && liveHtml && !liveLoading && !liveError && (
+          {effectiveMode === "live" && (onAddAnnotation || onSelectTarget) && liveHtml && !liveLoading && !liveError && (
             <button
               type="button"
-              disabled={editDisabled}
+              disabled={editDisabled || (onAddAnnotation !== undefined && annotations.length >= MAX_VISUAL_ANNOTATIONS)}
               aria-pressed={selectMode}
               onClick={() => setSelectMode((cur) => !cur)}
               title={pickLang(
                 lang,
-                "حالت انتخاب مستقیم روی پیش‌نمایش برای ویرایش دقیق همان بخش",
-                "وضع التحديد المباشر على المعاينة لتعديل ذلك القسم بدقة",
-                "Select any element on the preview to edit it directly",
+                "نشانه‌گذاری بصری روی پیش‌نمایش برای ویرایش دقیق یک یا چند بخش",
+                "التعليق البصري على المعاينة لتعديل عنصر أو أكثر بدقة",
+                "Visually annotate one or more elements on the preview",
               )}
               className={`btn-sm !min-h-8 !px-2.5 text-xs ${
                 selectMode ? "btn-primary shadow-xs" : "btn-secondary"
@@ -315,27 +353,52 @@ export function InteractiveProductPreview({
               <Icon name="pencil" size={13} />
               <span>
                 {selectMode
-                  ? pickLang(lang, "در حال انتخاب بخش… (لغو)", "جارٍ تحديد القسم… (إلغاء)", "Selecting element… (Cancel)")
-                  : pickLang(lang, "انتخاب روی صفحه برای ویرایش", "تحديد على الصفحة للتعديل", "Click to edit")}
+                  ? pickLang(lang, "در حال نشانه‌گذاری… (لغو)", "جارٍ التحديد… (إلغاء)", "Annotating… (Cancel)")
+                  : pickLang(lang, "نشانه‌گذاری بصری", "تحديد بصري", "Annotate")}
               </span>
+              {annotations.length > 0 && (
+                <span className="rounded-full bg-primary px-1.5 py-0 text-[10px] font-bold text-primary-fg">
+                  {formatLocalizedNumber(annotations.length, lang)}
+                </span>
+              )}
             </button>
           )}
 
           {effectiveMode === "live" && (
-            <button
-              type="button"
-              className="btn-secondary btn-sm !min-h-8 !px-2.5 text-xs"
-              disabled={liveLoading}
-              title={pickLang(lang, "بارگذاری مجدد پیش‌نمایش زنده", "إعادة تحميل المعاينة الحية", "Reload live preview")}
-              onClick={() => {
-                setSelectMode(false);
-                setReloadNonce((n) => n + 1);
-                void loadLivePreview();
-              }}
-            >
-              <Icon name="refresh" size={13} />
-              <span className="hidden md:inline">{pickLang(lang, "تازه‌سازی", "تحديث", "Refresh")}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                aria-pressed={consoleOpen}
+                className={`btn-sm !min-h-8 !px-2.5 text-xs ${
+                  consoleOpen ? "btn-primary" : "btn-secondary"
+                }`}
+                onClick={() => setConsoleOpen((open) => !open)}
+                title={pickLang(lang, "نمایش کنسول و خطاهای پیش‌نمایش زنده", "عرض وحدة التحكم وأخطاء المعاينة", "Toggle live preview console")}
+              >
+                <Icon name="terminal" size={13} />
+                <span className="hidden md:inline">{pickLang(lang, "کنسول", "وحدة التحكم", "Console")}</span>
+                {consoleEntries.filter((e) => e.level === "error").length > 0 && (
+                  <span className="rounded-full bg-danger px-1.5 py-0 text-[10px] font-bold text-white">
+                    {formatLocalizedNumber(consoleEntries.filter((e) => e.level === "error").length, lang)}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                className="btn-secondary btn-sm !min-h-8 !px-2.5 text-xs"
+                disabled={liveLoading}
+                title={pickLang(lang, "بارگذاری مجدد پیش‌نمایش زنده", "إعادة تحميل المعاينة الحية", "Reload live preview")}
+                onClick={() => {
+                  setSelectMode(false);
+                  setConsoleEntries([]);
+                  setReloadNonce((n) => n + 1);
+                  void loadLivePreview();
+                }}
+              >
+                <Icon name="refresh" size={13} />
+                <span className="hidden md:inline">{pickLang(lang, "تازه‌سازی", "تحديث", "Refresh")}</span>
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -365,8 +428,67 @@ export function InteractiveProductPreview({
         </div>
       )}
 
-      {/* Selected element confirmation strip */}
-      {selectedTarget && !selectMode && onSelectTarget && (
+      {/* Multi-Pin Visual Annotations Bar */}
+      {annotations.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary-line/70 bg-primary-soft/40 px-4 py-2 text-xs">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span className="badge badge-brand !py-0 !text-[10px]">
+              {pickLang(
+                lang,
+                `${formatLocalizedNumber(annotations.length, lang)} بخش نشانه‌گذاری‌شده`,
+                `${formatLocalizedNumber(annotations.length, lang)} عناصر محدّدة`,
+                `${formatLocalizedNumber(annotations.length, lang)} annotated`,
+              )}
+            </span>
+            {annotations.map((pin, idx) => (
+              <span
+                key={pin.id}
+                className="inline-flex max-w-[14rem] items-center gap-1 rounded-full border border-primary-line bg-surface px-2 py-0.5 text-[11px] font-semibold text-fg"
+              >
+                <span className="grid size-4 shrink-0 place-items-center rounded-full bg-primary text-[9px] font-bold text-primary-fg">
+                  {formatLocalizedNumber(idx + 1, lang)}
+                </span>
+                <span className="truncate">{pin.target.label}</span>
+                {onRemoveAnnotation && (
+                  <button
+                    type="button"
+                    onClick={() => onRemoveAnnotation(pin.id)}
+                    aria-label={pickLang(lang, "حذف نشانه", "حذف التحديد", "Remove pin")}
+                    className="text-muted hover:text-danger-fg"
+                  >
+                    <Icon name="x" size={11} />
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+          <div className="flex items-center gap-1.5">
+            {effectiveMode === "live" && annotations.length < MAX_VISUAL_ANNOTATIONS && !editDisabled && (
+              <button
+                type="button"
+                onClick={() => setSelectMode(true)}
+                className="btn-secondary btn-sm !min-h-6 !px-2 text-[11px]"
+              >
+                <Icon name="plus" size={11} />
+                {pickLang(lang, "افزودن بخش دیگر", "إضافة عنصر آخر", "Add pin")}
+              </button>
+            )}
+            {onClearAnnotations && (
+              <button
+                type="button"
+                onClick={onClearAnnotations}
+                className="btn-ghost btn-sm !min-h-6 !px-2 text-[11px]"
+              >
+                <Icon name="x" size={12} />
+                {pickLang(lang, "پاک کردن همه", "مسح الكل", "Clear all")}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Selected element confirmation strip (fallback when single-target mode is used) */}
+      {annotations.length === 0 && selectedTarget && !selectMode && onSelectTarget && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary-line/70 bg-primary-soft/45 px-4 py-2 text-xs">
           <div className="flex min-w-0 items-center gap-2">
             <span className="badge badge-brand !py-0 !text-[10px]">
@@ -665,6 +787,97 @@ export function InteractiveProductPreview({
             </div>
           ) : null}
         </div>
+
+        {/* Collapsible Live Preview Console Drawer */}
+        {effectiveMode === "live" && consoleOpen && (
+          <div className="mt-3 overflow-hidden rounded-xl border border-code-line bg-code-bg text-code-fg">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-code-line px-3 py-2 text-[11px]">
+              <div className="flex items-center gap-2 font-bold">
+                <Icon name="terminal" size={13} className="text-primary" />
+                <span>{pickLang(lang, "کنسول پیش‌نمایش زنده", "وحدة تحكم المعاينة الحية", "Live Preview Console")}</span>
+                <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-mono">
+                  {formatLocalizedNumber(consoleEntries.length, lang)}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {onAutoFixRuntimeError &&
+                  !editDisabled &&
+                  consoleEntries.some((entry) => entry.level === "error") && (
+                    <button
+                      type="button"
+                      disabled={fixingRuntimeError}
+                      onClick={async () => {
+                        const errorSummary = consoleEntries
+                          .filter((entry) => entry.level === "error")
+                          .slice(-5)
+                          .map((entry) => entry.message)
+                          .join("\n");
+                        if (!errorSummary || fixingRuntimeError) return;
+                        setFixingRuntimeError(true);
+                        try {
+                          await onAutoFixRuntimeError(errorSummary);
+                        } finally {
+                          setFixingRuntimeError(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md bg-primary px-2 py-1 text-[10px] font-bold text-primary-fg transition hover:opacity-90 disabled:opacity-50"
+                    >
+                      <Icon name="sparkles" size={11} />
+                      {fixingRuntimeError
+                        ? pickLang(lang, "در حال ارسال…", "جارٍ الإرسال…", "Sending…")
+                        : pickLang(lang, "اصلاح خطاها با هوش مصنوعی", "إصلاح الأخطاء بالذكاء الاصطناعي", "Fix errors with AI")}
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  onClick={() => setConsoleEntries([])}
+                  className="rounded-md px-2 py-1 text-[10px] text-code-fg/70 transition hover:bg-white/10 hover:text-code-fg"
+                >
+                  {pickLang(lang, "پاک کردن", "مسح", "Clear")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConsoleOpen(false)}
+                  aria-label={pickLang(lang, "بستن کنسول", "إغلاق وحدة التحكم", "Close console")}
+                  className="rounded-md p-1 text-code-fg/70 transition hover:bg-white/10 hover:text-code-fg"
+                >
+                  <Icon name="x" size={12} />
+                </button>
+              </div>
+            </div>
+            <div className="scroll-thin max-h-44 overflow-y-auto p-2.5 font-mono text-[11px] leading-5" dir="ltr">
+              {consoleEntries.length === 0 ? (
+                <div className="py-3 text-center text-code-fg/50" dir={lang === "en" ? "ltr" : "rtl"}>
+                  {pickLang(
+                    lang,
+                    "هنوز هیچ خطا یا لاگی از پیش‌نمایش ثبت نشده است.",
+                    "لم يُسجَّل أي خطأ أو سجل من المعاينة بعد.",
+                    "No console logs or errors captured yet.",
+                  )}
+                </div>
+              ) : (
+                <ul className="space-y-1">
+                  {consoleEntries.map((entry) => (
+                    <li
+                      key={entry.id}
+                      className={`flex items-start gap-2 rounded px-2 py-1 ${
+                        entry.level === "error"
+                          ? "bg-danger/20 text-red-300"
+                          : entry.level === "warn"
+                            ? "bg-warning/20 text-amber-200"
+                            : "text-code-fg/85"
+                      }`}
+                    >
+                      <span className="shrink-0 text-[10px] opacity-60">{entry.time}</span>
+                      <span className="shrink-0 uppercase text-[10px] font-bold">[{entry.level}]</span>
+                      <span className="min-w-0 flex-1 break-words whitespace-pre-wrap">{entry.message}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
 
         {onContinue && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">

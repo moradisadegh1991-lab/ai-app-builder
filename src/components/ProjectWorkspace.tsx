@@ -14,6 +14,7 @@ import {
 } from "@/lib/i18n";
 import type { ProjectView } from "@/lib/projects";
 import { api, type ProviderInfo, type ProvidersResponse } from "./api";
+import { FAST_TRACK_QUERY_PARAM, fastTrackStorageKey, nextFastTrackAction } from "@/lib/fast-track";
 import { friendlyError } from "./friendly-error";
 import { StatusBadge } from "./StatusBadge";
 import { Icon } from "./ui/Icon";
@@ -803,6 +804,8 @@ export function ProjectWorkspace({
   const [section, setSection] = useState<SectionId>(() => currentSection(initialProject));
   const [estimate, setEstimate] = useState<{ kind: "spec" | "code"; feedback?: string } | null>(null);
   const [showAdvancedEngine, setShowAdvancedEngine] = useState(false);
+  const [fastTrackActive, setFastTrackActive] = useState(false);
+  const fastTrackLastFiredRef = useRef<string | null>(null);
   const error = errorState?.message ?? null;
 
   const setRequestError = useCallback((message: string | null) => {
@@ -876,7 +879,50 @@ export function ProjectWorkspace({
   useEffect(() => {
     const hash = window.location.hash.slice(1) as SectionId;
     if (SECTION_IDS.includes(hash)) setSection(hash);
-  }, []);
+
+    const params = new URLSearchParams(window.location.search);
+    const key = fastTrackStorageKey(initialProject.id);
+    const storage = safeStorage("session");
+    const requestedByQuery = params.get(FAST_TRACK_QUERY_PARAM) === "1";
+    const requestedByStorage = storage?.getItem(key) === "1";
+
+    if ((requestedByQuery || requestedByStorage) && !initialProject.generation?.files?.length) {
+      setFastTrackActive(true);
+      try {
+        storage?.setItem(key, "1");
+        if (requestedByQuery) {
+          params.delete(FAST_TRACK_QUERY_PARAM);
+          const cleanQuery = params.toString();
+          const nextUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${window.location.hash}`;
+          window.history.replaceState(null, "", nextUrl);
+        }
+      } catch {
+        /* ignore storage/history errors */
+      }
+    }
+  }, [initialProject.id, initialProject.generation?.files?.length]);
+
+  const stopFastTrack = useCallback(() => {
+    setFastTrackActive(false);
+    fastTrackLastFiredRef.current = null;
+    try {
+      window.sessionStorage.removeItem(fastTrackStorageKey(project.id));
+    } catch {
+      /* ignore */
+    }
+  }, [project.id]);
+
+  const startFastTrack = useCallback(() => {
+    fastTrackLastFiredRef.current = null;
+    setErrorState(null);
+    setEstimate(null);
+    setFastTrackActive(true);
+    try {
+      safeStorage("session")?.setItem(fastTrackStorageKey(project.id), "1");
+    } catch {
+      /* ignore */
+    }
+  }, [project.id]);
 
   /** Runs an action and, on success, moves to the section where its result is shown. */
   const runThen = useCallback(
@@ -887,6 +933,40 @@ export function ProjectWorkspace({
     },
     [run, go],
   );
+
+  // ---------------------------------------------------------------- Fast-Track Prompt-to-Live orchestrator
+  useEffect(() => {
+    const action = nextFastTrackAction({
+      enabled: fastTrackActive,
+      busy: busy !== null,
+      teamActive,
+      hasError: Boolean(error),
+      project,
+    });
+
+    if (action === "done") {
+      stopFastTrack();
+      go("code");
+      return;
+    }
+    if (action === "stop-error") {
+      stopFastTrack();
+      return;
+    }
+    if (action === "wait") return;
+
+    const stageSignature = `${action}:${project.spec ? "1" : "0"}:${project.specApprovedAt ?? ""}:${project.generation?.id ?? ""}`;
+    if (fastTrackLastFiredRef.current === stageSignature) return;
+    fastTrackLastFiredRef.current = stageSignature;
+
+    if (action === "generate-spec") {
+      void run("spec", `${base}/spec`, "POST", { provider });
+    } else if (action === "approve-spec") {
+      void runThen("code", "approve", `${base}/spec`, "PUT", {});
+    } else if (action === "generate-code") {
+      void runThen("code", "code", `${base}/generate`, "POST", { provider });
+    }
+  }, [fastTrackActive, busy, teamActive, error, project, base, provider, run, runThen, go, stopFastTrack]);
 
   // ---------------------------------------------------------------- automatic build repair
   // After a failed build the page repairs it by itself, up to project.autoFix.max rounds in a row.
@@ -1050,6 +1130,17 @@ export function ProjectWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+          {!facts.hasCode && !fastTrackActive && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={startFastTrack}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-primary-line bg-primary-soft px-3.5 text-xs font-bold text-primary-soft-fg transition hover:bg-primary hover:text-primary-fg disabled:opacity-50"
+            >
+              <Icon name="rocket" size={14} />
+              <span>{pickLang(lang, "ساخت سریع تا پیش‌نمایش زنده", "بناء سريع للمعاينة الحية", "Fast-Track to Live Preview")}</span>
+            </button>
+          )}
           <button
             type="button"
             aria-expanded={showAdvancedEngine}
@@ -1118,6 +1209,53 @@ export function ProjectWorkspace({
           </div>
           <AgentModelPreferences needsBackend={project.spec?.needsBackend ?? project.needsCloud ?? false} />
         </section>
+      )}
+
+      {/* Fast-Track Live Progress Banner (Google AI Studio Prompt-to-Live Mode) */}
+      {fastTrackActive && (
+        <div
+          role="status"
+          className="flex flex-col gap-3 rounded-2xl border border-primary bg-primary-soft/50 p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl bg-primary text-primary-fg">
+              <Spinner size="sm" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold text-fg sm:text-sm">
+                <span>
+                  {pickLang(
+                    lang,
+                    "حالت ساخت سریع فعال است — در حال تبدیل خودکار ایده به پیش‌نمایش زنده",
+                    "وضع البناء السريع نشط — جارٍ التحويل التلقائي إلى المعاينة الحية",
+                    "Fast-Track Mode active — building straight to Live Preview",
+                  )}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-fg-2">
+                <span className={project.spec ? "text-success-fg" : "text-primary"}>
+                  {project.spec ? "✓" : "●"} {pickLang(lang, "۱. تحلیل ایده", "١. تحليل الفكرة", "1. Analyze idea")}
+                </span>
+                <span className="text-muted">←</span>
+                <span className={facts.specApproved ? "text-success-fg" : project.spec ? "text-primary" : "text-muted"}>
+                  {facts.specApproved ? "✓" : "●"} {pickLang(lang, "۲. تأیید نقشه", "٢. اعتماد الخطة", "2. Approve blueprint")}
+                </span>
+                <span className="text-muted">←</span>
+                <span className={facts.hasCode ? "text-success-fg" : facts.specApproved ? "text-primary" : "text-muted"}>
+                  {facts.hasCode ? "✓" : "●"} {pickLang(lang, "۳. ساخت کد و پیش‌نمایش", "٣. توليد الكود والمعاينة", "3. Generate code & preview")}
+                </span>
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={stopFastTrack}
+            className="btn-secondary btn-sm shrink-0"
+          >
+            <Icon name="x" size={14} />
+            {pickLang(lang, "توقف حالت سریع", "إيقاف الوضع السريع", "Pause Fast-Track")}
+          </button>
+        </div>
       )}
 
       {/* Current state, visual 4-step journey, single primary next action, and compact cost summary */}
@@ -1413,6 +1551,9 @@ export function ProjectWorkspace({
                 onStartCloudApk={() => run("cloudApk", `${base}/cloud-apk`, "POST")}
                 onRestoreGeneration={(generationId) =>
                   run("restore", `${base}/generations/${generationId}/restore`, "POST")
+                }
+                onSaveManualFile={(path, content) =>
+                  run("approve", `${base}/files`, "PATCH", { path, content })
                 }
                 onEditRequirements={() => go("requirements")}
                 onContinue={() => go("build")}
