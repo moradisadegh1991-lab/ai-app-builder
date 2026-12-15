@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useLanguage } from "@/components/LanguageProvider";
-import { UNLIMITED_TOKENS, WINDOW_HOURS } from "@/lib/billing/plans";
+import { DEFAULT_FREE_TIER_RPD, DEFAULT_FREE_TIER_RPM, UNLIMITED_TOKENS, WINDOW_HOURS } from "@/lib/billing/plans";
 import type { UsageSummary } from "@/lib/billing/subscription";
 import {
   formatLocalizedDate,
   formatLocalizedDateTime,
+  formatLocalizedNumber,
   formatLocalizedTokens,
   localizedPlanMeta,
   USAGE_COPY,
@@ -134,6 +135,15 @@ export function UsageMeter({ usage }: { usage: UsageSummary }) {
       </div>
       <Bar label={t.windowLabel(WINDOW_HOURS)} {...usage.window} lang={lang} />
       <Bar label={t.weekLabel} {...usage.week} lang={lang} />
+      {usage.plan.id === "free" && !isUnlimited && (
+        <div className="rounded-xl border border-primary-line/50 bg-primary-soft/35 px-3 py-2 text-[11px] leading-5 text-fg-2">
+          {lang === "en"
+            ? `AI Studio Free Tier: up to ${DEFAULT_FREE_TIER_RPM} req/min & ${DEFAULT_FREE_TIER_RPD} req/day on economy models. Charge your wallet anytime to lift rate limits.`
+            : lang === "ar"
+              ? `الحصة المجانية (أسلوب AI Studio): حتى ${formatLocalizedNumber(DEFAULT_FREE_TIER_RPM, lang)} طلبات/دقيقة و${formatLocalizedNumber(DEFAULT_FREE_TIER_RPD, lang)} طلباً/يوم على النماذج الاقتصادية. اشحن محفظتك لرفع الحد فوراً.`
+              : `سهمیهٔ رایگان (سبک AI Studio): تا ${formatLocalizedNumber(DEFAULT_FREE_TIER_RPM, lang)} درخواست در دقیقه و ${formatLocalizedNumber(DEFAULT_FREE_TIER_RPD, lang)} درخواست در روز روی مدل‌های اقتصادی. با شارژ کیف پول، این محدودیت برداشته می‌شود.`}
+        </div>
+      )}
       <p className="text-[11px] text-muted">{footerNote}</p>
     </section>
   );

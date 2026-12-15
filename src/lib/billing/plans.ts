@@ -30,6 +30,8 @@ export interface Plan {
 }
 
 export const WINDOW_HOURS = 5;
+export const DEFAULT_FREE_TIER_RPM = 5;
+export const DEFAULT_FREE_TIER_RPD = 25;
 export const PERIOD_DAYS = 30;
 
 export const PLANS: Record<PlanId, Plan> = {

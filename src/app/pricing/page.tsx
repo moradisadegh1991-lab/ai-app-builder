@@ -14,6 +14,7 @@ import {
 } from "@/lib/billing/effective-plans";
 import { configuredCryptoNetworks, resolvedPaymentGateways } from "@/lib/billing/crypto-payments";
 import { BILLING_CURRENCY_COOKIE, formatPerMillionRate, resolveDisplayCurrency } from "@/lib/billing/currency";
+import { DEFAULT_FREE_TIER_RPD, DEFAULT_FREE_TIER_RPM } from "@/lib/billing/free-tier";
 import { listPublicModelPrices, paygMarginPercent } from "@/lib/billing/model-pricing";
 import { availableGateways } from "@/lib/billing/payments";
 import { CurrencyToggle } from "@/components/billing/CurrencyToggle";
@@ -895,6 +896,7 @@ export default async function PricingPage({
                     <li>• Every payment activates 30 calendar days with zero automatic recurring charges.</li>
                     <li>• Renewing the same plan adds 30 days on top of your remaining period.</li>
                     <li>• Upgrading to a higher tier takes effect immediately with expanded quotas.</li>
+                    <li>• Free tier includes up to {DEFAULT_FREE_TIER_RPM} requests/min and {DEFAULT_FREE_TIER_RPD} requests/day on economy models; charging your wallet lifts free-tier rate limits immediately.</li>
                     <li>• Adding your personal API key (BYOK) in Settings removes platform token caps.</li>
                   </>
                 ) : isAr ? (
@@ -909,6 +911,7 @@ export default async function PricingPage({
                     <li>• هر پرداخت برای ۳۰ روز تقویمی فعال است و هیچ برداشت خودکاری انجام نمی‌شود.</li>
                     <li>• خرید مجدد همان طرح، ۳۰ روز به تاریخ انقضای فعلی شما اضافه می‌کند.</li>
                     <li>• ارتقا به طرح بالاتر از همان لحظه فعال شده و سهمیهٔ جدید بلافاصله در دسترس قرار می‌گیرد.</li>
+                    <li>• طرح رایگان شامل تا {formatLocalizedNumber(DEFAULT_FREE_TIER_RPM, lang)} درخواست در دقیقه و {formatLocalizedNumber(DEFAULT_FREE_TIER_RPD, lang)} درخواست در روز روی مدل‌های اقتصادی است؛ با شارژ کیف پول، محدودیت نرخ برداشته می‌شود.</li>
                     <li>• در صورت ثبت کلید API شخصی در بخش تنظیمات، محدودیت توکن مرکزی پلتفرم اعمال نخواهد شد.</li>
                   </>
                 )}

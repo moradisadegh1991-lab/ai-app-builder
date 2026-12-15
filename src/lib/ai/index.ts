@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { enforceFreeTierRateLimit } from "../billing/free-tier";
 import { activePlan, usageSummary } from "../billing/subscription";
 import { walletBalanceToman } from "../billing/wallet";
 import { env } from "../env";
@@ -135,23 +136,34 @@ function formatReset(iso: string | null) {
  * has no purchased token credit left. Whether the credit covers the call is decided
  * atomically by `reserve_ai_usage`.
  */
-async function assertWithinPlan(userId: string) {
-  const usage = await usageSummary(userId);
-  if (usage.creditTokens > 0) return;
-  if ((await walletBalanceToman(userId)) > 0) return;
-  const hint = "برای ادامه، کیف پول را شارژ کنید، بستهٔ توکن بخرید، طرح را ارتقا دهید یا کلید API شخصی وارد کنید.";
-  if (usage.window.used >= usage.window.limit) {
-    throw new HttpError(
-      429,
-      `سقف مصرف ۵ ساعته طرح «${usage.plan.name}» پر شده است${formatReset(usage.window.resetsAt)}. ${hint}`,
-    );
+async function safeWalletBalanceToman(userId: string): Promise<number> {
+  try {
+    return await walletBalanceToman(userId);
+  } catch {
+    return 0;
   }
-  if (usage.week.used >= usage.week.limit) {
+}
+
+async function assertWithinPlan(userId: string): Promise<{ hasWalletOrCredit: boolean }> {
+  const usage = await usageSummary(userId);
+  if (usage.creditTokens > 0) return { hasWalletOrCredit: true };
+  const overWindow = usage.window.used >= usage.window.limit;
+  const overWeek = usage.week.used >= usage.week.limit;
+  if (overWindow || overWeek) {
+    if ((await safeWalletBalanceToman(userId)) > 0) return { hasWalletOrCredit: true };
+    const hint = "برای ادامه، کیف پول را شارژ کنید، بستهٔ توکن بخرید، طرح را ارتقا دهید یا کلید API شخصی وارد کنید.";
+    if (overWindow) {
+      throw new HttpError(
+        429,
+        `سقف مصرف ۵ ساعته طرح «${usage.plan.name}» پر شده است${formatReset(usage.window.resetsAt)}. ${hint}`,
+      );
+    }
     throw new HttpError(
       429,
       `سقف مصرف هفتگی طرح «${usage.plan.name}» پر شده است${formatReset(usage.week.resetsAt)}. ${hint}`,
     );
   }
+  return { hasWalletOrCredit: false };
 }
 
 /** Lists providers with where their key would come from, for the UI. */
@@ -274,7 +286,20 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
     await enforce("ai", options.userId, 60, 3600, "درخواست هوش مصنوعی");
   }
   const key = await resolveKey(options.userId, options.provider);
-  if (key.usedPlatformKey && !isDeveloper) await assertWithinPlan(options.userId);
+  let hasWalletOrCredit = false;
+  if (key.usedPlatformKey && !isDeveloper) {
+    ({ hasWalletOrCredit } = await assertWithinPlan(options.userId));
+    if (callerPlan.id === "free" && !hasWalletOrCredit) {
+      hasWalletOrCredit = (await safeWalletBalanceToman(options.userId)) > 0;
+    }
+    await enforceFreeTierRateLimit({
+      userId: options.userId,
+      planId: callerPlan.id,
+      isDeveloper,
+      usedPlatformKey: key.usedPlatformKey,
+      hasWalletOrCredit,
+    });
+  }
   const useArvan = Boolean(key.usedPlatformKey && key.gatewayBaseUrl && arvanEnabled());
   if (options.role) {
     const economy = !isDeveloper && key.usedPlatformKey && callerPlan.modelTier === "economy";
