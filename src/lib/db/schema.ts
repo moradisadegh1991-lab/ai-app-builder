@@ -300,8 +300,8 @@ export const payments = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     /** Set for kind="plan"; null for token packs. */
     plan: planId("plan"),
-    /** plan = 30-day subscription; topup = consumable token pack (token_credit_ledger). */
-    kind: text("kind").$type<"plan" | "topup">().notNull().default("plan"),
+    /** plan = 30-day subscription; topup = consumable token pack; wallet = Toman wallet deposit. */
+    kind: text("kind").$type<"plan" | "topup" | "wallet">().notNull().default("plan"),
     tokens: bigint("tokens", { mode: "number" }),
     // zarinpal | stripe | crypto
     provider: text("provider").notNull(),
@@ -471,6 +471,25 @@ export const tokenCreditLedger = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("token_credit_ledger_user_idx").on(t.userId, t.createdAt)],
+);
+
+export const walletLedger = pgTable(
+  "wallet_ledger",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    amountToman: bigint("amount_toman", { mode: "number" }).notNull(),
+    kind: text("kind").$type<"deposit" | "grant" | "hold" | "settle" | "refund" | "adjust">().notNull(),
+    reference: text("reference").notNull().unique(),
+    paymentId: uuid("payment_id").references(() => payments.id, { onDelete: "set null" }),
+    reservationId: uuid("reservation_id"),
+    note: text("note"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("wallet_ledger_user_idx").on(t.userId, t.createdAt)],
 );
 
 export const managedPublishes = pgTable(

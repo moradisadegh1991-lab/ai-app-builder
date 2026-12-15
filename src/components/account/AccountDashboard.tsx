@@ -27,6 +27,7 @@ import type {
 } from "@/lib/platform/shared";
 import { TopUpAndCryptoPanel } from "@/components/billing/TopUpAndCryptoPanel";
 import type { BillingRegion, CryptoNetwork } from "@/lib/billing/region";
+import type { WalletLedgerEntryView } from "@/lib/billing/wallet";
 import { useLanguage } from "@/components/LanguageProvider";
 import { UsageMeter } from "@/components/UsageMeter";
 import { Icon, type IconName } from "@/components/ui/Icon";
@@ -45,7 +46,7 @@ function formatPlanName(plan: string | undefined, lang: AppLanguage): string {
 export interface AccountPaymentRow {
   id: string;
   plan: string | null;
-  kind: "plan" | "topup";
+  kind: "plan" | "topup" | "wallet";
   tokens: number | null;
   provider: string;
   amount: number;
@@ -74,6 +75,7 @@ export function AccountDashboard({
   extraTokenPricing,
   plans,
   billing,
+  wallet,
 }: {
   user: {
     id: string;
@@ -95,6 +97,8 @@ export function AccountDashboard({
   plans?: Record<PlanId, DynamicPlanConfig>;
   /** Region-specific payment methods (Iran: bank + crypto; abroad: crypto only). */
   billing?: { region: BillingRegion; zarinpalAvailable: boolean; cryptoNetworks: CryptoNetwork[] };
+  /** Toman pay-as-you-go wallet balance and recent ledger entries. */
+  wallet?: { balanceToman: number; entries: WalletLedgerEntryView[] };
 }) {
   const { lang } = useLanguage();
   const [tab, setTab] = useState<AccountTab>("profile");
@@ -422,6 +426,48 @@ export function AccountDashboard({
             <UsageMeter usage={usage} />
           )}
 
+          {wallet && (
+            <div className="rounded-2xl border border-primary-line/70 bg-surface p-5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-muted">
+                    {pickLang(lang, "موجودی کیف پول ریالی (پرداخت بر اساس مصرف)", "رصيد المحفظة (الدفع حسب الاستخدام)", "Pay-as-you-go Wallet Balance")}
+                  </div>
+                  <div className="mt-1 text-2xl font-black text-primary">
+                    {formatLocalizedToman(wallet.balanceToman, lang)}
+                  </div>
+                </div>
+                <span className="badge badge-brand">
+                  {pickLang(lang, "دفتر کل تراکنشی", "دفتر أستاذ آمن", "Append-only Ledger")}
+                </span>
+              </div>
+              {wallet.entries.length > 0 && (
+                <div className="mt-4 space-y-2 border-t border-line pt-3 text-xs">
+                  {wallet.entries.slice(0, 8).map((entry) => (
+                    <div key={entry.id} className="flex items-center justify-between gap-2 rounded-xl bg-surface-2 px-3 py-2">
+                      <div className="min-w-0">
+                        <span className="font-bold text-fg">
+                          {entry.kind === "deposit"
+                            ? pickLang(lang, "شارژ کیف پول", "شحن المحفظة", "Wallet deposit")
+                            : entry.kind === "grant"
+                              ? pickLang(lang, "اعتبار هدیه / مدیر", "رصيد إضافي", "Admin grant")
+                              : entry.kind === "refund"
+                                ? pickLang(lang, "بازگشت اعتبار", "استرداد رصيد", "Refund")
+                                : pickLang(lang, "مصرف سرویس", "استخدام الخدمة", "Usage settlement")}
+                        </span>
+                        {entry.note && <span className="ms-2 text-[11px] text-muted">({entry.note})</span>}
+                      </div>
+                      <span className={`font-extrabold ${entry.amountToman >= 0 ? "text-success-fg" : "text-danger-fg"}`}>
+                        {entry.amountToman >= 0 ? "+" : ""}
+                        {formatLocalizedToman(entry.amountToman, lang)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           <TopUpAndCryptoPanel
             payments={paymentGateways}
             extraTokenPricing={extraTokenPricing}
@@ -487,19 +533,21 @@ export function AccountDashboard({
                   <div key={p.id} className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface-2 p-3">
                     <div>
                       <div className="font-bold text-fg">
-                        {p.kind === "topup"
-                          ? pickLang(
-                              lang,
-                              `+${formatLocalizedNumber(p.tokens ?? 0, lang)} توکن`,
-                              `+${formatLocalizedNumber(p.tokens ?? 0, lang)} رمز`,
-                              `+${formatLocalizedNumber(p.tokens ?? 0, lang)} tokens`,
-                            )
-                          : pickLang(
-                              lang,
-                              `طرح ${formatPlanName(p.plan ?? "free", lang)}`,
-                              `باقة ${formatPlanName(p.plan ?? "free", lang)}`,
-                              `${formatPlanName(p.plan ?? "free", lang)} Plan`,
-                            )}{" "}
+                        {p.kind === "wallet"
+                          ? pickLang(lang, "شارژ کیف پول", "شحن المحفظة", "Wallet deposit")
+                          : p.kind === "topup"
+                            ? pickLang(
+                                lang,
+                                `+${formatLocalizedNumber(p.tokens ?? 0, lang)} توکن`,
+                                `+${formatLocalizedNumber(p.tokens ?? 0, lang)} رمز`,
+                                `+${formatLocalizedNumber(p.tokens ?? 0, lang)} tokens`,
+                              )
+                            : pickLang(
+                                lang,
+                                `طرح ${formatPlanName(p.plan ?? "free", lang)}`,
+                                `باقة ${formatPlanName(p.plan ?? "free", lang)}`,
+                                `${formatPlanName(p.plan ?? "free", lang)} Plan`,
+                              )}{" "}
                         ({paymentProviderLabel(p.provider, lang)})
                       </div>
                       <div className="text-[11px] text-muted">

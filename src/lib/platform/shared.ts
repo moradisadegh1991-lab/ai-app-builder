@@ -67,7 +67,7 @@ export interface CryptoPaymentRequest {
   id: string;
   userId: string;
   userEmail: string;
-  kind: "plan" | "topup";
+  kind: "plan" | "topup" | "wallet";
   plan?: PlanId;
   tokens?: number;
   amountUsd: number;

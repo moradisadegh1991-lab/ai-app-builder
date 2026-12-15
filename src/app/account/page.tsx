@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { configuredCryptoNetworks, listCryptoOrders, resolvedPaymentGateways } from "@/lib/billing/crypto-payments";
 import { availableGateways } from "@/lib/billing/payments";
 import { BILLING_REGION_COOKIE, paymentMethodsFor, resolveBillingRegion } from "@/lib/billing/region";
+import { listWalletLedger, walletBalanceToman } from "@/lib/billing/wallet";
 import { getServerLanguage } from "@/lib/i18n-server";
 import { usageSummary } from "@/lib/billing/subscription";
 import { db, schema } from "@/lib/db";
@@ -25,7 +26,7 @@ export default async function AccountPage() {
     crypto: cryptoNetworks.length > 0,
   });
 
-  const [usage, projects, payments, myCryptoOrders] = await Promise.all([
+  const [usage, projects, payments, myCryptoOrders, walletToman, walletEntries] = await Promise.all([
     usageSummary(user.id),
     db()
       .select({
@@ -56,6 +57,8 @@ export default async function AccountPage() {
       .orderBy(desc(schema.payments.createdAt))
       .limit(20),
     listCryptoOrders({ userId: user.id, limit: 20 }),
+    walletBalanceToman(user.id),
+    listWalletLedger(user.id, 15),
   ]);
   const myTickets = cfg.supportTickets.filter(
     (t) => t.userId === user.id || t.email.toLowerCase() === user.email.toLowerCase(),
@@ -85,6 +88,7 @@ export default async function AccountPage() {
           extraTokenPricing={cfg.extraTokenPricing}
           plans={cfg.plans}
           billing={{ region, zarinpalAvailable: methods.includes("zarinpal"), cryptoNetworks }}
+          wallet={{ balanceToman: walletToman, entries: walletEntries }}
         />
       </main>
     </div>

@@ -10,6 +10,7 @@ import { requireApiUser } from "@/lib/session";
 const bodySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("plan"), plan: z.enum(["plus", "pro", "max"]), gateway: z.literal("zarinpal") }),
   z.object({ kind: z.literal("topup"), tokens: z.number().int(), gateway: z.literal("zarinpal") }),
+  z.object({ kind: z.literal("wallet"), amountToman: z.number().int(), gateway: z.literal("zarinpal") }),
 ]);
 
 function cookieValue(request: Request, name: string) {
@@ -32,7 +33,11 @@ export async function POST(request: Request) {
     }
     const redirectUrl = await startCheckout(
       user,
-      body.kind === "plan" ? { kind: "plan", plan: body.plan } : { kind: "topup", tokens: body.tokens },
+      body.kind === "plan"
+        ? { kind: "plan", plan: body.plan }
+        : body.kind === "wallet"
+          ? { kind: "wallet", amountToman: body.amountToman }
+          : { kind: "topup", tokens: body.tokens },
       body.gateway,
     );
     return NextResponse.json({ redirectUrl });

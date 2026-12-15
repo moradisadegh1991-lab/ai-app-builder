@@ -89,7 +89,7 @@ function toRequest(row: PaymentRow, email: string): CryptoPaymentRequest {
 
 export async function createCryptoOrder(input: {
   userId: string;
-  kind: "plan" | "topup";
+  kind: "plan" | "topup" | "wallet";
   plan?: "plus" | "pro" | "max";
   tokens?: number;
   network: CryptoNetwork;

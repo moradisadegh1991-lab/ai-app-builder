@@ -23,6 +23,8 @@ const TOKEN_PACKS = [
   { tokens: 1_000_000, labelFa: "۱ میلیون توکن", labelAr: "١ مليون توكن", labelEn: "1M Tokens" },
 ];
 
+const WALLET_PRESETS_TOMAN = [100_000, 300_000, 1_000_000, 3_000_000] as const;
+
 const PAID_PLAN_IDS = ["plus", "pro", "max"] as const;
 
 /**
@@ -51,7 +53,8 @@ export function TopUpAndCryptoPanel({
   const inIran = region === "IR";
   const bankEnabled = inIran && zarinpalAvailable;
   const [bankBusy, setBankBusy] = useState(false);
-  const [kind, setKind] = useState<"topup" | "plan">("topup");
+  const [kind, setKind] = useState<"wallet" | "topup" | "plan">("wallet");
+  const [walletToman, setWalletToman] = useState(300_000);
   const [tokens, setTokens] = useState(500_000);
   const [plan, setPlan] = useState<"plus" | "pro" | "max">("plus");
   const [network, setNetwork] = useState<CryptoNetwork>(cryptoNetworks[0] ?? "USDT-TRC20");
@@ -63,6 +66,11 @@ export function TopUpAndCryptoPanel({
   const units = tokens / 100_000;
   const topupToman = Math.round(units * extraTokenPricing.tomanPer100k);
   const topupUsd = Number((units * extraTokenPricing.usdPer100k).toFixed(2));
+  const usdRateApprox =
+    extraTokenPricing.usdPer100k > 0
+      ? Math.max(10_000, Math.round(extraTokenPricing.tomanPer100k / extraTokenPricing.usdPer100k))
+      : 65_000;
+  const walletUsd = Number(Math.max(1, walletToman / usdRateApprox).toFixed(2));
   const selectedPlanCfg = plans[plan] ?? DEFAULT_DYNAMIC_PLANS[plan];
 
   const walletAddress = (
@@ -86,7 +94,11 @@ export function TopUpAndCryptoPanel({
       const res = await fetch("/api/billing/checkout", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ kind: "topup", tokens, gateway: "zarinpal" }),
+        body: JSON.stringify(
+          kind === "wallet"
+            ? { kind: "wallet", amountToman: walletToman, gateway: "zarinpal" }
+            : { kind: "topup", tokens, gateway: "zarinpal" },
+        ),
       });
       const json = (await res.json()) as { redirectUrl?: string; error?: string };
       if (!res.ok || !json.redirectUrl) throw new Error(json.error ?? "اتصال به درگاه پرداخت ناموفق بود.");
@@ -109,6 +121,7 @@ export function TopUpAndCryptoPanel({
           kind,
           tokens: kind === "topup" ? tokens : undefined,
           plan: kind === "plan" ? plan : undefined,
+          amountToman: kind === "wallet" ? walletToman : undefined,
           network,
           txHash,
         }),
@@ -170,16 +183,67 @@ export function TopUpAndCryptoPanel({
         </div>
 
         <div className="segmented" role="group">
+          <button type="button" aria-pressed={kind === "wallet"} onClick={() => setKind("wallet")}>
+            {lang === "en" ? "Charge Wallet" : lang === "ar" ? "شحن المحفظة" : "شارژ کیف پول"}
+          </button>
           <button type="button" aria-pressed={kind === "topup"} onClick={() => setKind("topup")}>
-            {lang === "en" ? "Extra Token Pack" : lang === "ar" ? "شراء توكن إضافي" : "خرید توکن اضافی"}
+            {lang === "en" ? "Extra Token Pack" : lang === "ar" ? "شراء توكن إضافي" : "بسته توکن اضافی"}
           </button>
           <button type="button" aria-pressed={kind === "plan"} onClick={() => setKind("plan")}>
-            {lang === "en" ? "Plan via Crypto" : lang === "ar" ? "تفعيل باقة بالكريبتو" : "خرید طرح با رمزارز"}
+            {lang === "en" ? "Plan via Crypto" : lang === "ar" ? "تفعيل باقة بالكريبتو" : "طرح با رمزارز"}
           </button>
         </div>
       </div>
 
-      {kind === "topup" ? (
+      {kind === "wallet" ? (
+        <div className="mt-5 space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {WALLET_PRESETS_TOMAN.map((amt) => {
+              const selected = walletToman === amt;
+              const estUsd = Number(Math.max(1, amt / usdRateApprox).toFixed(2));
+              return (
+                <button
+                  key={amt}
+                  type="button"
+                  onClick={() => setWalletToman(amt)}
+                  className={`rounded-2xl border p-4 text-start transition ${
+                    selected ? "border-primary bg-primary-soft/50" : "border-line bg-surface-2 hover:border-primary-line"
+                  }`}
+                >
+                  <div className="text-sm font-black text-fg">
+                    {formatLocalizedToman(amt, lang)}
+                  </div>
+                  <div className="mt-1 text-[11px] text-muted" dir="ltr">
+                    ≈ ${estUsd} USDT
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface-2 px-3.5 py-2.5 text-xs">
+            <label htmlFor="wallet-custom-toman" className="font-bold text-fg">
+              {lang === "en" ? "Custom amount (Toman):" : lang === "ar" ? "مبلغ مخصّص (تومان):" : "مبلغ دلخواه (تومان):"}
+            </label>
+            <input
+              id="wallet-custom-toman"
+              type="number"
+              min={50_000}
+              max={100_000_000}
+              step={50_000}
+              value={walletToman}
+              onChange={(e) => {
+                const parsed = Number(e.target.value);
+                if (Number.isFinite(parsed) && parsed >= 0) setWalletToman(Math.round(parsed));
+              }}
+              className="input !min-h-8 w-44 text-xs font-bold"
+              dir="ltr"
+            />
+            <span className="text-[11px] text-muted">
+              {lang === "en" ? "(Min 50,000 Toman)" : lang === "ar" ? "(الحد الأدنى ٥٠ ألف تومان)" : "(حداقل ۵۰ هزار تومان)"}
+            </span>
+          </div>
+        </div>
+      ) : kind === "topup" ? (
         <div className="mt-5 grid gap-3 sm:grid-cols-3">
           {TOKEN_PACKS.map((pack) => {
             const pToman = Math.round((pack.tokens / 100_000) * extraTokenPricing.tomanPer100k);
@@ -240,7 +304,7 @@ export function TopUpAndCryptoPanel({
         </div>
       )}
 
-      {kind === "topup" && bankEnabled && (
+      {(kind === "wallet" || kind === "topup") && bankEnabled && (
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface-2 p-4">
           <span className="text-xs font-extrabold text-fg">
             {lang === "en" ? "Pay with an Iranian bank card" : lang === "ar" ? "الدفع بالبطاقة المصرفية الإيرانية" : `پرداخت با کارت بانکی (${payments.bankGateway.name})`}
@@ -248,13 +312,13 @@ export function TopUpAndCryptoPanel({
           <button
             type="button"
             className="btn-primary btn-sm"
-            disabled={!signedIn || bankBusy}
+            disabled={!signedIn || bankBusy || (kind === "wallet" && walletToman < 50_000)}
             onClick={payWithBank}
           >
             {bankBusy
               ? "…"
               : signedIn
-                ? `${lang === "en" ? "Pay" : lang === "ar" ? "ادفع" : "پرداخت"} ${formatLocalizedToman(topupToman, lang)}`
+                ? `${lang === "en" ? "Pay" : lang === "ar" ? "ادفع" : "پرداخت"} ${formatLocalizedToman(kind === "wallet" ? walletToman : topupToman, lang)}`
                 : lang === "en"
                   ? "Sign in to buy"
                   : lang === "ar"
@@ -377,7 +441,7 @@ export function TopUpAndCryptoPanel({
               {submitting
                 ? "…"
                 : `${lang === "en" ? "Submit" : lang === "ar" ? "تأكيد التحويل" : "ثبت تراکنش"} ($${
-                    kind === "topup" ? topupUsd : selectedPlanCfg.priceUsd
+                    kind === "wallet" ? walletUsd : kind === "topup" ? topupUsd : selectedPlanCfg.priceUsd
                   })`}
             </button>
           </div>

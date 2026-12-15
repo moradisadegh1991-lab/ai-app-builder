@@ -6,6 +6,8 @@ import {
   createCryptoOrder,
   tokenPackPrice,
 } from "@/lib/billing/crypto-payments";
+import { validateWalletTopupAmount } from "@/lib/billing/wallet";
+import { env } from "@/lib/env";
 import { HttpError, handleRoute, readJson } from "@/lib/http";
 import { getPlatformConfig, hasFeatureAccess } from "@/lib/platform/config";
 import { requireApiUser } from "@/lib/session";
@@ -14,9 +16,10 @@ export const dynamic = "force-dynamic";
 
 /** Crypto payment (all regions): the user submits a TX hash; an administrator verifies it on-chain. */
 const submitOrderSchema = z.object({
-  kind: z.enum(["plan", "topup"]),
+  kind: z.enum(["plan", "topup", "wallet"]),
   plan: z.enum(["plus", "pro", "max"]).optional(),
   tokens: z.number().int().optional(),
+  amountToman: z.number().int().optional(),
   network: z.enum(CRYPTO_NETWORKS),
   txHash: z
     .string()
@@ -46,6 +49,10 @@ export async function POST(request: Request) {
       const planCfg = cfg.plans[body.plan];
       amountUsdCents = Math.round(planCfg.priceUsd * 100);
       amountToman = planCfg.priceToman;
+    } else if (body.kind === "wallet") {
+      amountToman = validateWalletTopupAmount(body.amountToman ?? 0);
+      const rate = env.usdToToman() || 65_000;
+      amountUsdCents = Math.max(100, Math.round((amountToman / rate) * 100));
     } else {
       const price = tokenPackPrice(cfg, body.tokens ?? 0);
       amountUsdCents = price.usdCents;

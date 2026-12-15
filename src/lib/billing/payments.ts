@@ -6,6 +6,7 @@ import { HttpError } from "../http";
 import { getPlatformConfig } from "../platform/config";
 import { getEffectivePlan, resolvePlanTomanPrice, type EffectivePlan } from "./effective-plans";
 import { tokenPackPrice } from "./crypto-payments";
+import { validateWalletTopupAmount } from "./wallet";
 
 export type Gateway = "zarinpal" | "stripe";
 
@@ -50,7 +51,7 @@ async function zarinpalCall(path: string, body: Record<string, unknown>) {
 }
 
 interface ZarinpalOrder {
-  kind: "plan" | "topup";
+  kind: "plan" | "topup" | "wallet";
   plan: EffectivePlan["id"] | null;
   tokens: number | null;
   amountToman: number;
@@ -69,6 +70,7 @@ async function startZarinpal(user: schema.User, order: ZarinpalOrder): Promise<s
       tokens: order.tokens,
       provider: "zarinpal",
       amount,
+      amountToman: amount,
       currency: "IRT",
     })
     .returning();
@@ -209,11 +211,23 @@ async function completePayment(paymentId: string, receipt: string) {
 
 export type CheckoutRequest =
   | { kind: "plan"; plan: "plus" | "pro" | "max" }
-  | { kind: "topup"; tokens: number };
+  | { kind: "topup"; tokens: number }
+  | { kind: "wallet"; amountToman: number };
 
 /** Bank-gateway checkout (Iran). Crypto orders are submitted separately for manual review. */
 export async function startCheckout(user: schema.User, request: CheckoutRequest, gateway: Gateway) {
   if (!availableGateways().includes(gateway)) throw new HttpError(400, "این درگاه پرداخت فعال نیست.");
+  if (request.kind === "wallet") {
+    if (gateway !== "zarinpal") throw new HttpError(400, "شارژ ریالی کیف پول فقط از طریق درگاه بانکی یا رمزارز ممکن است.");
+    const amountToman = validateWalletTopupAmount(request.amountToman);
+    return startZarinpal(user, {
+      kind: "wallet",
+      plan: null,
+      tokens: null,
+      amountToman,
+      description: `شارژ کیف پول Idea2App AI (${amountToman.toLocaleString("fa-IR")} تومان)`,
+    });
+  }
   if (request.kind === "topup") {
     if (gateway !== "zarinpal") throw new HttpError(400, "خرید بستهٔ توکن فقط با درگاه بانکی یا رمزارز ممکن است.");
     const { toman } = tokenPackPrice(getPlatformConfig(), request.tokens);
