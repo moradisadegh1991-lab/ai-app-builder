@@ -3,7 +3,7 @@ import { CompletionTruncatedError } from "@/lib/ai/errors";
 import { salvageCompletedFilesFromTruncatedJson } from "@/lib/ai/json";
 import { codeOutputSchema } from "@/lib/ai/prompts";
 import { buildDeterministicFrontendFoundation } from "@/lib/agents/frontend-foundation";
-import { runAgents, type AgentContext } from "@/lib/agents/orchestrator";
+import { ARCHITECTURE_MAX_OUTPUT_TOKENS, runAgents, type AgentContext } from "@/lib/agents/orchestrator";
 import {
   buildProjectSymbolManifest,
   extractErrorSnippets,
@@ -410,5 +410,9 @@ export default function App() {
     // Anti-wipeout guard preserved the working 69-line App.tsx instead of replacing it with the 4-line stub!
     expect(result.code?.aiFiles.find((f) => f.path === "src/App.tsx")?.content).toBe(bigAppContent);
     expect(result.code?.warnings.some((w) => w.includes("بازنویسی ناقص"))).toBe(true);
+  });
+
+  it("allocates sufficient output tokens for reasoning models on the architecture stage", () => {
+    expect(ARCHITECTURE_MAX_OUTPUT_TOKENS).toBeGreaterThanOrEqual(10000);
   });
 });

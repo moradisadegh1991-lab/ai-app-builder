@@ -94,6 +94,7 @@ export interface AgentResult {
 
 export const MAX_REPAIR_ROUNDS = 2;
 
+export const ARCHITECTURE_MAX_OUTPUT_TOKENS = 10000;
 export const FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS = 10000;
 export const FRONTEND_SCREENS_MAX_OUTPUT_TOKENS = 16000;
 export const FRONTEND_SINGLE_PASS_MAX_OUTPUT_TOKENS = 18000;
@@ -549,7 +550,7 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
         "architect",
         architectureSchema,
         archContext,
-        3500,
+        ARCHITECTURE_MAX_OUTPUT_TOKENS,
         requireCapacityProbe ? ROLE_PROMPTS.architect + CAPACITY_CONTRACT : undefined,
         undefined,
         stagedBackend
