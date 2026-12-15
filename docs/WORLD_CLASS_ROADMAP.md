@@ -6,10 +6,10 @@
 
 ## ایستگاه فعلی (Current Checkpoint)
 
-- **پیشرفت کل**: `21 / 25` بخش تکمیل و تست‌شده (فازهای ۰ تا ۴ کامل؛ `P5-1`، `P5-2a` و `P5-2b` از فاز ۵ تکمیل شدند)
+- **پیشرفت کل**: `22 / 25` بخش تکمیل و تست‌شده (فازهای ۰ تا ۴ کامل؛ `P5-1` تا `P5-3` از فاز ۵ تکمیل شدند)
 - **فاز فعال**: فاز ۵ — پرداخت بر اساس مصرف به سبک Google AI Studio
-- **کار بعدی آمادهٔ اجرا**: `P5-3` — جدول قیمت عمومی هر مدل و کسر ریالی هر تماس
-- **آخرین بخش تأییدشده**: `P5-2b` (ثبت‌شده در جدول پیشرفت پایین)
+- **کار بعدی آمادهٔ اجرا**: `P5-4` — سهمیهٔ رایگان و محدودیت نرخ به سبک AI Studio
+- **آخرین بخش تأییدشده**: `P5-3` (ثبت‌شده در جدول پیشرفت پایین)
 
 ---
 
@@ -208,8 +208,11 @@
   - سرویس `src/lib/billing/wallet.ts` (`walletBalanceToman`، `walletBalancesToman`، `listWalletLedger`، `grantWalletToman`، `validateWalletTopupAmount`).
   - اتصال شارژ کیف پول به درگاه زرین‌پال (`POST /api/billing/checkout`) و پرداخت رمزارزی (`POST /api/billing/topup`) + تب «شارژ کیف پول» در `TopUpAndCryptoPanel.tsx` و کارت موجودی و ریز تراکنش‌ها در `AccountDashboard.tsx`.
   - تست‌های کامل PGlite (`tests/wallet-ledger.test.ts` — ۳ تست جدید).
-- [ ] **P5-3 — جدول قیمت عمومی هر مدل و کسر ریالی هر تماس**
-  - قیمت ورودی/خروجی هر ۱ میلیون توکن برای هر مدل (از snapshot آروان + حاشیهٔ سود)، صفحهٔ عمومی قیمت‌ها، رزرو ریالی پیش از تماس و تسویه با مصرف واقعی.
+- [x] **P5-3 — جدول قیمت عمومی هر مدل، کسر ریالی از کیف پول و انتخاب واحد قیمت (تومان / تتر)**
+  - ماژول `src/lib/billing/currency.ts` و کامپوننت `CurrencyToggle.tsx` برای انتخاب واحد نمایش قیمت‌ها (**تومان IRT** یا **تتر USDT**) در تنظیمات کاربر (`/settings`)، `/pricing` و `/account` با کوکی `billing_currency`.
+  - کاتالوگ عمومی قیمت هر مدل (`src/lib/billing/model-pricing.ts`) از روی تعرفه‌های تأییدشدهٔ آروان + حاشیهٔ سود قابل تنظیم (`PAYG_MARGIN_PERCENT`) و جدول شفاف قیمت هر ۱ میلیون توکن روی `/pricing`.
+  - migration `0024_wallet_payg_deduction`: کسر اتمیک (hold) از `wallet_ledger` در `reserve_ai_money` هنگام اتمام سهمیهٔ طرح، بازگردانی مابه‌التفاوت در `settleUsage` و بازپرداخت کامل در `releaseUsage` (`budgets.ts` + `ai/index.ts`).
+  - تست‌های کامل واحد و PGlite (`tests/payg-wallet-pricing.test.ts` — ۳ تست جامع).
 - [ ] **P5-4 — سهمیهٔ رایگان و محدودیت نرخ به سبک AI Studio**
   - سهمیهٔ رایگان روزانه روی مدل‌های اقتصادی با محدودیت RPM/RPD به جای سهمیهٔ ۵ ساعته؛ پیام‌های روشن برای پایان سهمیه.
 - [ ] **P5-5 — سقف هزینه و هشدار**
@@ -244,4 +247,5 @@
 | `P4-4` | 2026-12-15 | ✅ تکمیل | `working-tree` | `typecheck` (۰ خطا) · `npm test` (۴۵۹/۴۵۹ پاس) · `build:selfhost` تأییدشده |
 | `P5-1` | 2026-12-15 | ✅ تکمیل | `5cd1f5b` | `typecheck` (۰ خطا) · `npm test` (۴۸۰/۴۸۰ پاس، ۱۱ رد شده) · `build:selfhost` موفق |
 | `P5-2a` | 2026-12-15 | ✅ تکمیل | `8a017c1` | `typecheck` (۰ خطا) · `npm test` (۴۸۵/۴۸۵ پاس) · `build:selfhost` تأییدشده |
-| `P5-2b` | 2026-12-15 | ✅ تکمیل | `working-tree` | `typecheck` (۰ خطا) · `npm test` (۴۸۸/۴۸۸ پاس) · `build:selfhost` تأییدشده |
+| `P5-2b` | 2026-12-15 | ✅ تکمیل | `4ffa503` | `typecheck` (۰ خطا) · `npm test` (۴۸۸/۴۸۸ پاس) · `build:selfhost` تأییدشده |
+| `P5-3` | 2026-12-15 | ✅ تکمیل | `working-tree` | `typecheck` (۰ خطا) · `npm test` (۴۹۱/۴۹۱ پاس) · `build:selfhost` تأییدشده |

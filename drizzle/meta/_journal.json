@@ -169,6 +169,13 @@
       "when": 1795000000090,
       "tag": "0023_toman_wallet_ledger",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795000000100,
+      "tag": "0024_wallet_payg_deduction",
+      "breakpoints": true
     }
   ]
 }

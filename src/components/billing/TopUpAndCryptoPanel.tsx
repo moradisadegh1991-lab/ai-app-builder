@@ -16,6 +16,7 @@ import {
 import { useLanguage } from "@/components/LanguageProvider";
 import { Icon } from "@/components/ui/Icon";
 import { BILLING_REGION_COOKIE, type BillingRegion, type CryptoNetwork } from "@/lib/billing/region";
+import { formatLocalizedUsdt, type DisplayCurrency } from "@/lib/billing/currency";
 
 const TOKEN_PACKS = [
   { tokens: 100_000, labelFa: "۱۰۰ هزار توکن", labelAr: "١٠٠ ألف توكن", labelEn: "100K Tokens" },
@@ -37,6 +38,7 @@ export function TopUpAndCryptoPanel({
   signedIn,
   plans = DEFAULT_DYNAMIC_PLANS,
   region = "IR",
+  currency,
   zarinpalAvailable = false,
   cryptoNetworks = [],
 }: {
@@ -45,12 +47,14 @@ export function TopUpAndCryptoPanel({
   signedIn: boolean;
   plans?: Record<PlanId, DynamicPlanConfig>;
   region?: BillingRegion;
+  currency?: DisplayCurrency;
   zarinpalAvailable?: boolean;
   cryptoNetworks?: CryptoNetwork[];
 }) {
   const { lang } = useLanguage();
   const router = useRouter();
   const inIran = region === "IR";
+  const showUsdtPrimary = currency ? currency === "USDT" : !inIran;
   const bankEnabled = inIran && zarinpalAvailable;
   const [bankBusy, setBankBusy] = useState(false);
   const [kind, setKind] = useState<"wallet" | "topup" | "plan">("wallet");
@@ -211,10 +215,10 @@ export function TopUpAndCryptoPanel({
                   }`}
                 >
                   <div className="text-sm font-black text-fg">
-                    {formatLocalizedToman(amt, lang)}
+                    {showUsdtPrimary ? formatLocalizedUsdt(estUsd, lang) : formatLocalizedToman(amt, lang)}
                   </div>
                   <div className="mt-1 text-[11px] text-muted" dir="ltr">
-                    ≈ ${estUsd} USDT
+                    {showUsdtPrimary ? formatLocalizedToman(amt, lang) : `≈ $${estUsd} USDT`}
                   </div>
                 </button>
               );
@@ -262,7 +266,7 @@ export function TopUpAndCryptoPanel({
                   {lang === "en" ? pack.labelEn : lang === "ar" ? pack.labelAr : pack.labelFa}
                 </div>
                 <div className="mt-1 text-base font-extrabold text-primary">
-                  {inIran ? formatLocalizedToman(pToman, lang) : formatLocalizedUsd(pUsd, lang)}
+                  {showUsdtPrimary ? formatLocalizedUsdt(pUsd, lang) : formatLocalizedToman(pToman, lang)}
                 </div>
                 <div className="text-[11px] text-muted" dir="ltr">
                   ${pUsd} USDT

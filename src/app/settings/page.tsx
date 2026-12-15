@@ -1,12 +1,15 @@
 
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { Header } from "@/components/Header";
 import { Icon } from "@/components/ui/Icon";
+import { CurrencyToggle } from "@/components/billing/CurrencyToggle";
 import { SettingsForm } from "@/components/SettingsForm";
 import { UsageMeter } from "@/components/UsageMeter";
 import { GuideToggle } from "@/components/guides/Guide";
 import { ServiceHealthPanel } from "@/components/ServiceHealthPanel";
 import { providerAvailability } from "@/lib/ai";
+import { BILLING_CURRENCY_COOKIE, resolveDisplayCurrency } from "@/lib/billing/currency";
 import { usageSummary } from "@/lib/billing/subscription";
 import { listIntegrations } from "@/lib/integrations/store";
 import { requirePageUser } from "@/lib/session";
@@ -159,11 +162,13 @@ export default async function SettingsPage({
   ]);
   const { github, detail } = resolvedSearchParams;
 
-  const [integrations, providers, usage] = await Promise.all([
+  const [integrations, providers, usage, cookieStore] = await Promise.all([
     listIntegrations(user.id),
     providerAvailability(user.id),
     usageSummary(user.id),
+    cookies(),
   ]);
+  const displayCurrency = resolveDisplayCurrency(cookieStore.get(BILLING_CURRENCY_COOKIE)?.value, lang);
 
   const githubConnected = integrations.some(
     (integration) => integration.provider === "github",
@@ -244,6 +249,28 @@ export default async function SettingsPage({
             </Link>
           </div>
         </header>
+
+        {/* User Price Display Currency Preference (Toman / USDT) */}
+        <section
+          id="billing-currency"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-primary-line/70 bg-surface p-5 shadow-xs"
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-sm font-extrabold text-fg">
+              <Icon name="credit-card" size={16} className="text-primary" />
+              {pickLang(lang, "واحد نمایش قیمت‌ها (تومان / تتر)", "عملة عرض الأسعار (تومان / تيثر)", "Price display currency (Toman / USDT)")}
+            </div>
+            <p className="mt-1 text-xs leading-6 text-muted">
+              {pickLang(
+                lang,
+                "انتخاب کنید قیمت مدل‌های هوش مصنوعی، بسته‌ها و کیف پول به تومان نمایش داده شود یا به تتر (USDT).",
+                "اختر ما إذا كنت تريد عرض أسعار النماذج والباقات والمحفظة بالتومان الإيراني أو بالتيثر (USDT).",
+                "Choose whether AI model rates, packs, and wallet amounts display in Iranian Toman or Tether (USDT).",
+              )}
+            </p>
+          </div>
+          <CurrencyToggle initialCurrency={displayCurrency} />
+        </section>
 
         {/* Account summary */}
         <section className="mb-6 grid gap-4 md:grid-cols-[1.5fr_1fr_1fr]">

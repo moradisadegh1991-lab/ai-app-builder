@@ -246,34 +246,50 @@ export async function settleUsage(
   // A single statement prevents a retry from recording usage twice.
   // A credit-funded reservation debited its full held size; the settle entry returns the
   // unused part (or charges the excess) so the ledger matches measured usage.
+  // Wallet-funded reservations settle their Toman hold delta in `wallet_ledger`.
   const actualTokens = details.inputTokens + details.outputTokens;
+  const settledToman =
+    typeof details.estimatedCostToman === "number" && Number.isSafeInteger(details.estimatedCostToman) && details.estimatedCostToman >= 0
+      ? details.estimatedCostToman
+      : null;
   await queryRows(sql`with guard as (select pg_advisory_xact_lock(19871205)),
-    prior as (select tokens as held_tokens from usage_reservations where id=${id}::uuid and state='held'),
+    prior as (select tokens as held_tokens, reserved_toman as held_toman from usage_reservations where id=${id}::uuid and state='held'),
     settled as (
     update usage_reservations set state='settled',tokens=${actualTokens},
-      reserved_toman=case when reserved_toman is null then null else greatest(reserved_toman, coalesce(${details.estimatedCostToman ?? null}::bigint,0)) end
-    from guard where id=${id}::uuid and state='held' returning user_id,used_platform_key,credit_funded
+      reserved_toman=case when reserved_toman is null then null else greatest(reserved_toman, coalesce(${settledToman}::bigint,0)) end
+    from guard where id=${id}::uuid and state='held' returning user_id,used_platform_key,credit_funded,wallet_funded
   ), credit as (
     insert into token_credit_ledger(user_id,tokens,kind,reference,reservation_id)
     select s.user_id,p.held_tokens-${actualTokens},'settle','settle:'||${id}::text,${id}::uuid
-    from settled s cross join prior p where s.credit_funded and p.held_tokens<>${actualTokens}
+    from settled s cross join prior p where s.credit_funded and not s.wallet_funded and p.held_tokens<>${actualTokens}
     on conflict (reference) do nothing returning id
-  ) insert into usage_records(user_id,project_id,provider,model,purpose,input_tokens,output_tokens,used_platform_key,credit_funded,
+  ), wallet_settle as (
+    insert into wallet_ledger(user_id,amount_toman,kind,reference,reservation_id,note)
+    select s.user_id,p.held_toman - coalesce(${settledToman}::bigint, p.held_toman),'settle','usage_settle:'||${id}::text,${id}::uuid,${details.model}
+    from settled s cross join prior p
+    where s.wallet_funded and p.held_toman is not null and (p.held_toman - coalesce(${settledToman}::bigint, p.held_toman)) <> 0
+    on conflict (reference) do nothing returning id
+  ) insert into usage_records(user_id,project_id,provider,model,purpose,input_tokens,output_tokens,used_platform_key,credit_funded,wallet_funded,
       reservation_id,run_id,agent_role,gateway,estimated_cost_toman,tariff_snapshot,step_key,provider_request_id)
     select user_id,${details.projectId ?? null}::uuid,${details.provider},${details.model},${details.purpose},
-      ${details.inputTokens},${details.outputTokens},used_platform_key,credit_funded,${id}::uuid,${details.runId ?? null}::uuid,
+      ${details.inputTokens},${details.outputTokens},used_platform_key,credit_funded,wallet_funded,${id}::uuid,${details.runId ?? null}::uuid,
       ${details.role ?? null},${details.gateway ?? null},${details.estimatedCostToman ?? null},
       ${details.tariffSnapshot ? JSON.stringify(details.tariffSnapshot) : null}::jsonb,
       ${details.stepKey ?? null},${details.requestId ?? null} from settled returning id`);
 }
 export async function releaseUsage(id: string) {
-  // A released credit-funded reservation returns its whole debit to the balance.
+  // A released credit- or wallet-funded reservation returns its whole debit to the matching ledger.
   await queryRows(sql`with released as (
       update usage_reservations set state='released' where id=${id}::uuid and state='held'
-      returning id,user_id,tokens,credit_funded
-    ), refund as (
+      returning id,user_id,tokens,reserved_toman,credit_funded,wallet_funded
+    ), refund_credit as (
       insert into token_credit_ledger(user_id,tokens,kind,reference,reservation_id)
-      select user_id,tokens,'refund','release:'||id::text,id from released where credit_funded
+      select user_id,tokens,'refund','release:'||id::text,id from released where credit_funded and not wallet_funded
+      on conflict (reference) do nothing returning id
+    ), refund_wallet as (
+      insert into wallet_ledger(user_id,amount_toman,kind,reference,reservation_id,note)
+      select user_id,reserved_toman,'refund','usage_refund:'||id::text,id,'Cancelled call refund'
+      from released where wallet_funded and reserved_toman is not null and reserved_toman > 0
       on conflict (reference) do nothing returning id
     ) select id from released`);
 }

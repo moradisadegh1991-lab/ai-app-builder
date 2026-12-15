@@ -343,6 +343,7 @@ export const usageRecords = pgTable(
     outputTokens: integer("output_tokens").notNull().default(0),
     usedPlatformKey: boolean("used_platform_key").notNull(),
     creditFunded: boolean("credit_funded").notNull().default(false),
+    walletFunded: boolean("wallet_funded").notNull().default(false),
     reservationId: uuid("reservation_id"),
     runId: uuid("run_id").references(() => workflowRuns.id, { onDelete: "set null" }),
     agentRole: text("agent_role"),
@@ -446,6 +447,8 @@ export const usageReservations = pgTable(
     usedPlatformKey: boolean("used_platform_key").notNull(),
     /** Admitted beyond the plan windows and debited from the token credit ledger. */
     creditFunded: boolean("credit_funded").notNull().default(false),
+    /** Admitted beyond plan windows & token credits and debited from the Toman wallet ledger. */
+    walletFunded: boolean("wallet_funded").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("usage_reservations_user_idx").on(t.userId, t.createdAt)],

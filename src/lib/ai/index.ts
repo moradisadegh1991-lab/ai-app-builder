@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { activePlan, usageSummary } from "../billing/subscription";
+import { walletBalanceToman } from "../billing/wallet";
 import { env } from "../env";
 import { HttpError } from "../http";
 import { enforce } from "../rate-limit";
@@ -137,7 +138,8 @@ function formatReset(iso: string | null) {
 async function assertWithinPlan(userId: string) {
   const usage = await usageSummary(userId);
   if (usage.creditTokens > 0) return;
-  const hint = "برای ادامه، بستهٔ توکن بخرید، طرح را ارتقا دهید یا کلید API شخصی وارد کنید.";
+  if ((await walletBalanceToman(userId)) > 0) return;
+  const hint = "برای ادامه، کیف پول را شارژ کنید، بستهٔ توکن بخرید، طرح را ارتقا دهید یا کلید API شخصی وارد کنید.";
   if (usage.window.used >= usage.window.limit) {
     throw new HttpError(
       429,

@@ -27,6 +27,7 @@ import type {
 } from "@/lib/platform/shared";
 import { TopUpAndCryptoPanel } from "@/components/billing/TopUpAndCryptoPanel";
 import type { BillingRegion, CryptoNetwork } from "@/lib/billing/region";
+import type { DisplayCurrency } from "@/lib/billing/currency";
 import type { WalletLedgerEntryView } from "@/lib/billing/wallet";
 import { useLanguage } from "@/components/LanguageProvider";
 import { UsageMeter } from "@/components/UsageMeter";
@@ -96,7 +97,7 @@ export function AccountDashboard({
   extraTokenPricing: { tomanPer100k: number; usdPer100k: number };
   plans?: Record<PlanId, DynamicPlanConfig>;
   /** Region-specific payment methods (Iran: bank + crypto; abroad: crypto only). */
-  billing?: { region: BillingRegion; zarinpalAvailable: boolean; cryptoNetworks: CryptoNetwork[] };
+  billing?: { region: BillingRegion; currency?: DisplayCurrency; zarinpalAvailable: boolean; cryptoNetworks: CryptoNetwork[] };
   /** Toman pay-as-you-go wallet balance and recent ledger entries. */
   wallet?: { balanceToman: number; entries: WalletLedgerEntryView[] };
 }) {
@@ -474,6 +475,7 @@ export function AccountDashboard({
             plans={plans}
             signedIn
             region={billing?.region}
+            currency={billing?.currency}
             zarinpalAvailable={billing?.zarinpalAvailable}
             cryptoNetworks={billing?.cryptoNetworks}
           />

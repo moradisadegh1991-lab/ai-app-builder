@@ -13,7 +13,10 @@ import {
   type EffectivePlan,
 } from "@/lib/billing/effective-plans";
 import { configuredCryptoNetworks, resolvedPaymentGateways } from "@/lib/billing/crypto-payments";
+import { BILLING_CURRENCY_COOKIE, formatPerMillionRate, resolveDisplayCurrency } from "@/lib/billing/currency";
+import { listPublicModelPrices, paygMarginPercent } from "@/lib/billing/model-pricing";
 import { availableGateways } from "@/lib/billing/payments";
+import { CurrencyToggle } from "@/components/billing/CurrencyToggle";
 import { BILLING_REGION_COOKIE, paymentMethodsFor, resolveBillingRegion } from "@/lib/billing/region";
 import { isPaidPlan, WINDOW_HOURS } from "@/lib/billing/plans";
 import { usageSummary } from "@/lib/billing/subscription";
@@ -369,6 +372,7 @@ export default async function PricingPage({
   ]);
   // Iran: bank gateway (Zarinpal) + crypto. Outside Iran: crypto only (for now).
   const region = resolveBillingRegion(cookieStore.get(BILLING_REGION_COOKIE)?.value, lang);
+  const displayCurrency = resolveDisplayCurrency(cookieStore.get(BILLING_CURRENCY_COOKIE)?.value, lang);
   const cryptoNetworks = configuredCryptoNetworks(getPlatformConfig());
   const methods = paymentMethodsFor(region, {
     zarinpal: availableGateways().includes("zarinpal"),
@@ -378,6 +382,8 @@ export default async function PricingPage({
 
   const { payment } = await searchParams;
   const rate = env.usdToToman();
+  const modelPrices = listPublicModelPrices(rate);
+  const marginPct = paygMarginPercent();
   const platformCfg = getPlatformConfig();
   const effectiveList = getAllEffectivePlans();
   const effectiveById = Object.fromEntries(effectiveList.map((p) => [p.id, p])) as Record<PlanId, EffectivePlan>;
@@ -783,6 +789,82 @@ export default async function PricingPage({
           </div>
         </section>
 
+        {/* Public Pay-as-You-Go Per-Model Pricing Table (Toman / USDT) */}
+        {modelPrices.length > 0 && (
+          <section id="model-pricing" className="rounded-3xl border border-line bg-surface p-6 shadow-card">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <span className="eyebrow">
+                  {isEn ? "PAY-AS-YOU-GO MODEL RATES" : isAr ? "أسعار النماذج حسب الاستخدام" : "تعرفهٔ شفاف پرداخت بر اساس مصرف"}
+                </span>
+                <h2 className="mt-1 text-xl font-black text-fg">
+                  {isEn
+                    ? "Per-Model Token Pricing (per 1M tokens)"
+                    : isAr
+                      ? "سعر كل نموذج ذكاء اصطناعي (لكل مليون توكن)"
+                      : "جدول قیمت عمومی هر مدل هوش مصنوعی (به ازای هر ۱ میلیون توکن)"}
+                </h2>
+                <p className="mt-1 text-xs leading-6 text-muted">
+                  {isEn
+                    ? `Charged from your wallet only when you exceed plan quotas — transparent gateway tariff + ${marginPct}% platform margin.`
+                    : isAr
+                      ? `يُخصم من محفظتك فقط عند تجاوز حصة الباقة — تعرفة البوابة + هامش ${marginPct}٪.`
+                      : `پس از پایان سهمیهٔ طرح، هزینهٔ واقعی هر تماس به‌صورت دقیق از کیف پول کسر می‌شود (تعرفهٔ درگاه + ${marginPct}٪ کارمزد زیرساخت).`}
+                </p>
+              </div>
+              <CurrencyToggle initialCurrency={displayCurrency} compact />
+            </div>
+
+            <div className="mt-5 overflow-x-auto">
+              <table className="w-full min-w-[36rem] border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-line text-muted">
+                    <th className="py-2.5 text-start font-bold">
+                      {isEn ? "Model" : isAr ? "النموذج" : "مدل هوش مصنوعی"}
+                    </th>
+                    <th className="py-2.5 text-start font-bold">
+                      {isEn ? "Tier" : isAr ? "الفئة" : "رده"}
+                    </th>
+                    <th className="py-2.5 text-start font-bold">
+                      {isEn ? "Input / 1M tokens" : isAr ? "الإدخال / ١ مليون" : "ورودی (هر ۱ میلیون توکن)"}
+                    </th>
+                    <th className="py-2.5 text-start font-bold">
+                      {isEn ? "Output / 1M tokens" : isAr ? "الإخراج / ١ مليون" : "خروجی (هر ۱ میلیون توکن)"}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line/70">
+                  {modelPrices.map((row) => (
+                    <tr key={row.model} className="hover:bg-surface-2/60">
+                      <td className="py-3 font-bold text-fg">
+                        <div>{row.displayName}</div>
+                        <div className="font-mono text-[10px] text-muted" dir="ltr">
+                          {row.model}
+                        </div>
+                      </td>
+                      <td className="py-3">
+                        <span className={`badge text-[10px] ${row.tier === "economy" ? "badge-success" : row.tier === "balanced" ? "badge-brand" : ""}`}>
+                          {row.tier === "economy"
+                            ? isEn ? "Economy" : isAr ? "اقتصادي" : "اقتصادی"
+                            : row.tier === "balanced"
+                              ? isEn ? "Balanced" : isAr ? "متوازن" : "متعادل"
+                              : isEn ? "Flagship" : isAr ? "متقدّم" : "پیشرفته"}
+                        </span>
+                      </td>
+                      <td className="py-3 font-extrabold text-fg">
+                        {formatPerMillionRate(row.inputTomanPerMillion, displayCurrency, rate, lang)}
+                      </td>
+                      <td className="py-3 font-extrabold text-primary">
+                        {formatPerMillionRate(row.outputTomanPerMillion, displayCurrency, rate, lang)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
         {/* Extra Token Top-Up & Crypto Checkout */}
         <TopUpAndCryptoPanel
           payments={resolvedPaymentGateways(platformCfg)}
@@ -790,6 +872,7 @@ export default async function PricingPage({
           plans={platformCfg.plans}
           signedIn={Boolean(user)}
           region={region}
+          currency={displayCurrency}
           zarinpalAvailable={methods.includes("zarinpal")}
           cryptoNetworks={cryptoNetworks}
         />
