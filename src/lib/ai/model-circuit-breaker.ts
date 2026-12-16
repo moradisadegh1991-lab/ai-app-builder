@@ -9,6 +9,8 @@
  *   `ARVAN_MODEL_404_COOLDOWN_MS`).
  * - HTTP 424 opens the circuit after 3 consecutive failures for 10 minutes
  *   (configurable via `ARVAN_MODEL_424_THRESHOLD` and `ARVAN_MODEL_424_COOLDOWN_MS`).
+ * - Transient gateway/transport failures (502, 503, 504, 599) open the circuit after 2
+ *   consecutive failures for 5 minutes (`ARVAN_MODEL_TRANSIENT_THRESHOLD`, `ARVAN_MODEL_TRANSIENT_COOLDOWN_MS`).
  * - Any successful call clears the model's failure/cooldown state.
  * - After cooldown expires, the model naturally enters a Half-Open probe state.
  */
@@ -24,6 +26,8 @@ export interface ModelCooldownEntry {
 const DEFAULT_404_COOLDOWN_MS = 15 * 60_000;
 const DEFAULT_424_COOLDOWN_MS = 10 * 60_000;
 const DEFAULT_424_THRESHOLD = 3;
+const DEFAULT_TRANSIENT_COOLDOWN_MS = 5 * 60_000;
+const DEFAULT_TRANSIENT_THRESHOLD = 2;
 
 interface CircuitRecord {
   model: string;
@@ -82,6 +86,22 @@ export function recordModelFailure(model: string, status: number, now = Date.now
       model: trimmed,
       consecutive424: nextCount,
       lastStatus: 424,
+      openedAt: opened ? now : (prev?.openedAt ?? 0),
+      cooldownUntil: opened ? now + cooldownMs : (prev?.cooldownUntil ?? 0),
+    });
+    return opened;
+  }
+
+  if (status === 502 || status === 503 || status === 504 || status === 599) {
+    const threshold = readPositiveInt(process.env.ARVAN_MODEL_TRANSIENT_THRESHOLD, DEFAULT_TRANSIENT_THRESHOLD);
+    const cooldownMs = readPositiveInt(process.env.ARVAN_MODEL_TRANSIENT_COOLDOWN_MS, DEFAULT_TRANSIENT_COOLDOWN_MS);
+    const prev = circuits.get(key);
+    const nextCount = (prev?.consecutive424 ?? 0) + 1;
+    const opened = nextCount >= threshold;
+    circuits.set(key, {
+      model: trimmed,
+      consecutive424: nextCount,
+      lastStatus: status,
       openedAt: opened ? now : (prev?.openedAt ?? 0),
       cooldownUntil: opened ? now + cooldownMs : (prev?.cooldownUntil ?? 0),
     });

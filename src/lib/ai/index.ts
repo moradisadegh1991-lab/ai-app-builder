@@ -221,6 +221,9 @@ export interface StructuredCallOptions<T> {
 const MAX_ARVAN_RATE_LIMIT_RETRIES = 2;
 const MAX_RETRY_AFTER_WAIT_MS = 15_000;
 const DEFAULT_ARVAN_RETRY_WAIT_MS = 1_000;
+const MAX_TRANSPORT_RETRIES = 2;
+const MAX_GATEWAY_ERROR_RETRIES = 2;
+const MAX_SCHEMA_RETRIES = 2;
 
 function envFlagEnabled(value: string | undefined): boolean {
   const normalized = (value ?? "").trim().toLowerCase();
@@ -229,6 +232,7 @@ function envFlagEnabled(value: string | undefined): boolean {
 
 const autoFallbackDisabled = () => envFlagEnabled(process.env.AI_DISABLE_AUTO_FALLBACK);
 const autoRetryDisabled = () => envFlagEnabled(process.env.AI_DISABLE_AUTO_RETRY);
+const resilientRecoveryEnabled = () => envFlagEnabled(process.env.AI_RESILIENT_RECOVERY);
 
 function waitForRetry(ms: number, signal?: AbortSignal): Promise<void> {
   if (ms <= 0) {
@@ -332,10 +336,15 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
       key.model = healthyCandidate;
     }
   }
+  let effectivePrompt = options.prompt;
   let maxOutputTokens = options.maxOutputTokens;
   let truncationRetries = 0;
   let arvanRateLimitRetries = 0;
   let arvan404Fallbacks = 0;
+  let transportRetries = 0;
+  let gatewayErrorRetries = 0;
+  let schemaRetries = 0;
+  let truncationFallbackUsed = false;
   let switchedToFallback = false;
   const triedModels = new Set<string>([key.model]);
   // Bounded retries: at most one retry for output truncation and bounded retries
@@ -344,7 +353,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
   // Every attempt is separately reserved before calling the provider.
   for (;;) {
     options.signal?.throwIfAborted();
-    const reserved = tokenReservation(options.system, options.prompt, maxOutputTokens, options.images);
+    const reserved = tokenReservation(options.system, effectivePrompt, maxOutputTokens, options.images);
     // Refuse platform-funded calls when model pricing or vision billing is unknown (non-developers).
     const quote = key.usedPlatformKey && !options.images?.length
       ? await gatewayPrice(key.gatewayBaseUrl, "platform", key.model) : null;
@@ -360,7 +369,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
         }
       : null;
     // Include a fixed allowance for protocol overhead; unknown image charges are not estimated.
-    const inputTokenBound = Buffer.byteLength(options.system + options.prompt, "utf8") + (options.images?.length ?? 0) * 4096 + 4096;
+    const inputTokenBound = Buffer.byteLength(options.system + effectivePrompt, "utf8") + (options.images?.length ?? 0) * 4096 + 4096;
     const maxCost = key.usedPlatformKey ? estimateToman(maxRateQuote, inputTokenBound, maxOutputTokens) : null;
     const runHardCap = key.usedPlatformKey ? effectiveRunHardCapToman(runOverrides?.runHardCapToman) : null;
     if (key.usedPlatformKey && (!isDeveloper || runHardCap !== null) && (!maxCost || maxCost < 1))
@@ -405,7 +414,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
         gatewayKind: useArvan ? "arvan" : undefined,
         model: key.model,
         system: options.system,
-        prompt: options.prompt,
+        prompt: effectivePrompt,
         images: options.images,
         maxOutputTokens,
         signal: options.signal,
@@ -419,13 +428,18 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
           error instanceof Error && "status" in error
             ? Number(error.status)
             : Number(String(error).match(/AI provider error (\d{3}):/)?.[1]);
+        const isTransportError =
+          (error instanceof AiProviderError && error.reason === "transport_error") ||
+          (error instanceof TypeError && /fetch failed/i.test(error.message));
+        const preConnectTransport =
+          error instanceof AiProviderError && error.reason === "transport_error" && Boolean(error.preConnect);
         if (useArvan && options.runId) await recordFinanceAttempt(reservation, {
           model: key.model, role: options.role, step: options.workload?.step,
           requestId: error instanceof AiProviderError ? error.requestId : undefined,
           httpStatus: Number.isFinite(status) ? status : undefined,
         });
         // Rejections before inference consume no generated tokens. Unknown failures keep their hold.
-        const releasedBeforeInference = [400, 401, 402, 403, 404, 422, 429].includes(status);
+        const releasedBeforeInference = [400, 401, 402, 403, 404, 422, 429].includes(status) || preConnectTransport;
         if (releasedBeforeInference) {
           await releaseUsage(reservation);
         } else if (key.usedPlatformKey) {
@@ -443,12 +457,23 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
               maxOutputTokens,
               status: Number.isFinite(status) ? status : null,
               requestId: error instanceof AiProviderError ? (error.requestId ?? null) : null,
+              causeCode: error instanceof AiProviderError ? (error.causeCode ?? null) : null,
               fallbackAttempt: switchedToFallback,
             }),
           );
         }
         if (useArvan && (status === 404 || status === 424)) {
           recordModelFailure(key.model, status);
+        }
+        if (useArvan && isTransportError) {
+          recordModelFailure(key.model, 599);
+        }
+        if (
+          useArvan &&
+          resilientRecoveryEnabled() &&
+          (status === 502 || status === 503 || status === 504 || (error instanceof Error && error.name === "TimeoutError"))
+        ) {
+          recordModelFailure(key.model, Number.isFinite(status) ? status : 504);
         }
         if (
           useArvan &&
@@ -514,6 +539,56 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
           }
           continue;
         }
+        if (
+          isTransportError &&
+          !disableRetry &&
+          !options.signal?.aborted &&
+          transportRetries < MAX_TRANSPORT_RETRIES
+        ) {
+          transportRetries++;
+          await waitForRetry(process.env.VITEST ? 0 : 1000 * transportRetries, options.signal);
+          if (useArvan && !disableFallback) {
+            const candidate = resolveArvanFallbackCandidate(options.role, key.model, options.workload, triedModels);
+            const fallbackQuote =
+              candidate && (isDeveloper || !key.usedPlatformKey || Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate)));
+            if (fallbackQuote && candidate) {
+              triedModels.add(candidate);
+              key.model = candidate;
+              switchedToFallback = true;
+            }
+          }
+          continue;
+        }
+        const isResilientGatewayError =
+          (error instanceof AiProviderError && error.reason === "gateway_error" && [502, 503, 504].includes(error.status)) ||
+          (error instanceof Error && error.name === "TimeoutError");
+        if (
+          resilientRecoveryEnabled() &&
+          isResilientGatewayError &&
+          !disableRetry &&
+          !options.signal?.aborted &&
+          gatewayErrorRetries < MAX_GATEWAY_ERROR_RETRIES
+        ) {
+          gatewayErrorRetries++;
+          const waitMs = process.env.VITEST
+            ? 0
+            : Math.min(
+                error instanceof AiProviderError && error.retryAfterMs ? error.retryAfterMs : 1500 * gatewayErrorRetries,
+                MAX_RETRY_AFTER_WAIT_MS,
+              );
+          await waitForRetry(waitMs, options.signal);
+          if (useArvan && !disableFallback) {
+            const candidate = resolveArvanFallbackCandidate(options.role, key.model, options.workload, triedModels);
+            const fallbackQuote =
+              candidate && (isDeveloper || !key.usedPlatformKey || Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate)));
+            if (fallbackQuote && candidate) {
+              triedModels.add(candidate);
+              key.model = candidate;
+              switchedToFallback = true;
+            }
+          }
+          continue;
+        }
         throw error;
       }
     }
@@ -561,18 +636,70 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
     if (truncated) {
       if (disableRetry) throw truncated;
       const nextLimit = Math.min(maxOutputTokens * 2, 32768);
-      if (truncationRetries >= 1 || nextLimit <= maxOutputTokens) throw truncated;
-      truncationRetries++;
-      maxOutputTokens = nextLimit;
-      continue;
+      if (truncationRetries < 1 && nextLimit > maxOutputTokens) {
+        truncationRetries++;
+        maxOutputTokens = nextLimit;
+        continue;
+      }
+      if (
+        resilientRecoveryEnabled() &&
+        useArvan &&
+        !disableFallback &&
+        !truncationFallbackUsed &&
+        !options.signal?.aborted
+      ) {
+        const candidate = resolveArvanFallbackCandidate(options.role, key.model, options.workload, triedModels);
+        const priced = candidate && Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate));
+        if (priced && candidate) {
+          truncationFallbackUsed = true;
+          triedModels.add(candidate);
+          key.model = candidate;
+          switchedToFallback = true;
+          effectivePrompt = `${options.prompt}\n\n[CONCISE JSON MODE]: Keep string values and comments concise so the entire valid JSON object completes well within the output token limit.`;
+          continue;
+        }
+      }
+      throw truncated;
     }
-    const parsed = options.schema.safeParse(extractJsonObject(result.text));
-    if (!parsed.success) {
-      const issues = parsed.error.issues
-        .slice(0, 5)
-        .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
-        .join("; ");
-      throw new HttpError(502, `خروجی مدل با ساختار مورد انتظار مطابقت نداشت (${issues}). دوباره تلاش کنید.`);
+    let extracted: unknown;
+    let extractError: unknown;
+    try {
+      extracted = extractJsonObject(result.text);
+    } catch (error) {
+      extractError = error;
+    }
+    const parsed = extractError ? null : options.schema.safeParse(extracted);
+    if (!parsed || !parsed.success) {
+      const errorDetail = extractError
+        ? extractError instanceof Error
+          ? extractError.message
+          : String(extractError)
+        : parsed!.error.issues
+            .slice(0, 5)
+            .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+            .join("; ");
+      if (
+        resilientRecoveryEnabled() &&
+        !disableRetry &&
+        !options.signal?.aborted &&
+        schemaRetries < MAX_SCHEMA_RETRIES
+      ) {
+        schemaRetries++;
+        effectivePrompt = `${options.prompt}\n\n[JSON REPAIR #${schemaRetries}]: Your previous output was invalid (${errorDetail.slice(0, 400)}). Return ONLY a single valid JSON object strictly matching the required schema, with no markdown fences or commentary.`;
+        if (schemaRetries >= 2 && useArvan && !disableFallback) {
+          const candidate = resolveArvanFallbackCandidate(options.role, key.model, options.workload, triedModels);
+          const fallbackQuote =
+            candidate && (isDeveloper || !key.usedPlatformKey || Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate)));
+          if (fallbackQuote && candidate) {
+            triedModels.add(candidate);
+            key.model = candidate;
+            switchedToFallback = true;
+          }
+        }
+        continue;
+      }
+      if (extractError) throw extractError;
+      throw new HttpError(502, `خروجی مدل با ساختار مورد انتظار مطابقت نداشت (${errorDetail}). دوباره تلاش کنید.`);
     }
     return { data: parsed.data, model: result.model };
   }

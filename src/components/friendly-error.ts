@@ -19,7 +19,7 @@ export function friendlyError(value: unknown): string {
     return "پاسخ مدل به سقف خروجی رسید و این مرحله کامل نشد. مرحله‌های ذخیره‌شده در نقطهٔ بازیابی در دسترس‌اند.";
   if (/TimeoutError|operation (?:was aborted due to timeout|timed out)/i.test(message))
     return "پاسخ سرویس هوش مصنوعی در مهلت مقرر به ساخت نرسید. وضعیت مرحله و درخواست‌های در حال تسویه را بررسی کنید.";
-  if (/fetch failed/i.test(message))
+  if (/fetch failed|اتصال به درگاه هوش مصنوعی.*قطع شد|اتصال به سرویس هوش مصنوعی.*قطع شد/i.test(message))
     return "ارتباط با سرویس هوش مصنوعی قطع شد. وضعیت درخواست‌های در حال تسویه را بررسی کنید.";
   if (/اعتبارسنجی فرانت‌اند ناموفق بود/i.test(message))
     return "کد تولیدشدهٔ رابط کاربری از بررسی ساختار TypeScript عبور نکرد.";

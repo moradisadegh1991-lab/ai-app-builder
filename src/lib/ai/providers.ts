@@ -31,6 +31,50 @@ function requestTimeoutMs(): number {
 }
 
 const CREDIT_EXHAUSTED_RE = /insufficient.*(credit|balance|funds|quota)|balance must be higher|out of credit/i;
+const TRANSPORT_CAUSE_RE =
+  /^(?:UND_ERR_|ECONNRESET|ETIMEDOUT|EPIPE|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ERR_STREAM_PREMATURE_CLOSE|ERR_SOCKET_CLOSED)/i;
+const PRE_CONNECT_CAUSE_RE = /^(?:ENOTFOUND|ECONNREFUSED|EAI_AGAIN|UND_ERR_CONNECT_TIMEOUT)$/i;
+
+function extractCauseCode(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const record = error as { code?: unknown; cause?: unknown };
+  if (typeof record.code === "string" && record.code) return record.code;
+  if (record.cause && typeof record.cause === "object") {
+    const cause = record.cause as { code?: unknown; cause?: unknown };
+    if (typeof cause.code === "string" && cause.code) return cause.code;
+    if (cause.cause && typeof cause.cause === "object") {
+      const nested = cause.cause as { code?: unknown };
+      if (typeof nested.code === "string" && nested.code) return nested.code;
+    }
+  }
+  return undefined;
+}
+
+function classifyTransportError(error: unknown, gatewayKind?: string, signal?: AbortSignal): unknown {
+  if (signal?.aborted) return error;
+  if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+    return error;
+  }
+  if (error instanceof AiProviderError || error instanceof CompletionTruncatedError) {
+    return error;
+  }
+  const causeCode = extractCauseCode(error);
+  const isFetchFailed = error instanceof TypeError && /fetch failed/i.test(error.message);
+  if (!isFetchFailed && !(causeCode && TRANSPORT_CAUSE_RE.test(causeCode))) {
+    return error;
+  }
+  const preConnect = Boolean(causeCode && PRE_CONNECT_CAUSE_RE.test(causeCode));
+  const message =
+    gatewayKind === "arvan"
+      ? "اتصال به درگاه هوش مصنوعی آروان موقتاً قطع شد."
+      : "اتصال به سرویس هوش مصنوعی موقتاً قطع شد.";
+  return new AiProviderError(503, message, {
+    gatewayKind,
+    reason: "transport_error",
+    causeCode,
+    preConnect,
+  });
+}
 
 async function postJson(
   url: string,
@@ -39,15 +83,21 @@ async function postJson(
   signal?: AbortSignal,
   gatewayKind?: string,
 ): Promise<any> {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...headers },
-    body: JSON.stringify(body),
-    signal: signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs())])
-      : AbortSignal.timeout(requestTimeoutMs()),
-  });
-  const text = await response.text();
+  let response: Response;
+  let text: string;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs())])
+        : AbortSignal.timeout(requestTimeoutMs()),
+    });
+    text = await response.text();
+  } catch (error) {
+    throw classifyTransportError(error, gatewayKind, signal);
+  }
   if (!response.ok) {
     const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
     const rawRequestId = response.headers.get("x-request-id");
@@ -265,6 +315,48 @@ function parseGatewaySse(rawSse: string, fallbackModel: string) {
   };
 }
 
+async function readGatewaySseStream(
+  response: Response,
+  fallbackModel: string,
+  signal?: AbortSignal,
+  gatewayKind?: string,
+) {
+  if (!response.body) {
+    try {
+      const text = await response.text();
+      return parseGatewaySse(text, fallbackModel);
+    } catch (error) {
+      throw classifyTransportError(error, gatewayKind, signal);
+    }
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let accumulated = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value) accumulated += decoder.decode(value, { stream: true });
+    }
+    accumulated += decoder.decode();
+    return parseGatewaySse(accumulated, fallbackModel);
+  } catch (error) {
+    if (!signal?.aborted) {
+      const partial = parseGatewaySse(accumulated, fallbackModel);
+      const partialText = partial.choices?.[0]?.message?.content ?? "";
+      if (partialText.trim().length > 0) {
+        return {
+          ...partial,
+          choices: [{ ...partial.choices[0], finish_reason: "length" }],
+        };
+      }
+    }
+    throw classifyTransportError(error, gatewayKind, signal);
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 async function postGateway(
   url: string,
   headers: Record<string, string>,
@@ -273,17 +365,34 @@ async function postGateway(
   signal?: AbortSignal,
   gatewayKind?: string,
 ): Promise<{ data: any; requestId?: string }> {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...headers },
-    body: JSON.stringify(body),
-    signal: signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs())])
-      : AbortSignal.timeout(requestTimeoutMs()),
-  });
-  const text = await response.text();
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs())])
+        : AbortSignal.timeout(requestTimeoutMs()),
+    });
+  } catch (error) {
+    throw classifyTransportError(error, gatewayKind, signal);
+  }
   const rawRequestId = response.headers.get("x-request-id");
   const requestId = rawRequestId && /^[A-Za-z0-9._-]{1,128}$/.test(rawRequestId) ? rawRequestId : undefined;
+  const contentType = response.headers.get("content-type") ?? "";
+  if (response.ok && contentType.includes("text/event-stream")) {
+    return {
+      data: await readGatewaySseStream(response, fallbackModel, signal, gatewayKind),
+      requestId,
+    };
+  }
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    throw classifyTransportError(error, gatewayKind, signal);
+  }
   if (!response.ok) {
     const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
     if (response.status === 402 || (response.status === 429 && CREDIT_EXHAUSTED_RE.test(text))) {
@@ -319,7 +428,6 @@ async function postGateway(
     }
     throw new Error(`AI provider error ${response.status}: ${text.slice(0, 500)}`);
   }
-  const contentType = response.headers.get("content-type") ?? "";
   if (contentType.includes("text/event-stream") || text.trimStart().startsWith("data:")) {
     return { data: parseGatewaySse(text, fallbackModel), requestId };
   }
@@ -348,7 +456,13 @@ async function callGateway(req: CompletionRequest): Promise<CompletionResult> {
   } catch (error) {
     const retryDisabled = ["1", "true"].includes((process.env.AI_DISABLE_AUTO_RETRY ?? "").trim().toLowerCase());
     if (retryDisabled || !(error instanceof Error) || !/ 400:/.test(error.message)) throw error;
-    response = await postGateway(url, headers, body, req.model, req.signal, req.gatewayKind);
+    try {
+      response = await postGateway(url, headers, body, req.model, req.signal, req.gatewayKind);
+    } catch (secondError) {
+      if (!streamingEnabled || !(secondError instanceof Error) || !/ 400:/.test(secondError.message)) throw secondError;
+      const { stream: _s, stream_options: _so, ...nonStreamingBody } = body;
+      response = await postGateway(url, headers, nonStreamingBody, req.model, req.signal, req.gatewayKind);
+    }
   }
   const { data, requestId } = response;
   const choice = data.choices?.[0];

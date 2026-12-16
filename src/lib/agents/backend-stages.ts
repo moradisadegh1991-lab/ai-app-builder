@@ -176,6 +176,137 @@ export function validateArchitectureContract(architecture: Architecture, needsBa
   return architecture;
 }
 
+function toSnakeCase(name: string): string {
+  return name
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/[^a-zA-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .toLowerCase();
+}
+
+function addNumberForms(base: string, target: Set<string>) {
+  if (!base) return;
+  target.add(base);
+  const compact = base.replace(/_/g, "");
+  if (compact) target.add(compact);
+  if (base.endsWith("ies") && base.length > 3) {
+    target.add(`${base.slice(0, -3)}y`);
+  } else if (base.endsWith("y") && base.length > 1 && !/[aeiou]y$/.test(base)) {
+    target.add(`${base.slice(0, -1)}ies`);
+  }
+  if (base.endsWith("es") && base.length > 2) {
+    target.add(base.slice(0, -2));
+    target.add(base.slice(0, -1));
+  } else if (base.endsWith("s") && base.length > 1) {
+    target.add(base.slice(0, -1));
+  } else {
+    target.add(`${base}s`);
+    target.add(`${base}es`);
+  }
+}
+
+export function tableNameVariants(name: string): Set<string> {
+  const clean = name.trim().replace(/^"+|"+$/g, "").toLowerCase();
+  const snake = toSnakeCase(name);
+  const variants = new Set<string>();
+  addNumberForms(clean, variants);
+  addNumberForms(snake, variants);
+  for (const existing of [...variants]) {
+    const compacted = existing.replace(/_/g, "");
+    if (compacted) variants.add(compacted);
+  }
+  return variants;
+}
+
+export function extractDefinedSqlTables(sqlContent: string): string[] {
+  const tables: string[] = [];
+  const re = /\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"?[a-zA-Z0-9_]+"?\.)?"?([a-zA-Z_][a-zA-Z0-9_]*)"?/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(sqlContent)) !== null) {
+    if (match[1]) tables.push(match[1]);
+  }
+  return tables;
+}
+
+export function findMissingArchitectureTables(
+  sqlContent: string,
+  architecture: Architecture | null,
+): { name: string; columns: string[] }[] {
+  const definedTables = extractDefinedSqlTables(sqlContent);
+  const definedVariantSet = new Set<string>();
+  for (const defined of definedTables) {
+    for (const v of tableNameVariants(defined)) {
+      definedVariantSet.add(v);
+    }
+  }
+  const missing: { name: string; columns: string[] }[] = [];
+  for (const table of architecture?.tables ?? []) {
+    const cleanName = table.name.trim().replace(/^"+|"+$/g, "");
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(cleanName)) continue;
+    const variants = tableNameVariants(cleanName);
+    const matched = [...variants].some((v) => definedVariantSet.has(v));
+    if (!matched) {
+      missing.push({ name: cleanName, columns: table.columns ?? [] });
+    }
+  }
+  return missing;
+}
+
+function inferPostgresColumnType(colName: string): string {
+  const snake = toSnakeCase(colName);
+  if (
+    /(?:^|_)(?:toman|price|amount|total|count|qty|quantity|sort|order|minutes|duration|stock|capacity|remaining|age|year|rating)(?:$|_)/.test(
+      snake,
+    )
+  ) {
+    return "INTEGER NOT NULL DEFAULT 0";
+  }
+  if (/^(?:is|has|can|should|active|enabled)_/.test(snake) || /^(?:isactive|active|enabled)$/.test(snake.replace(/_/g, ""))) {
+    return "BOOLEAN NOT NULL DEFAULT true";
+  }
+  if (/(?:_json|^items$|^metadata$|^services$)/.test(snake)) {
+    return "JSONB NOT NULL DEFAULT '[]'::jsonb";
+  }
+  if (/(?:created_at|updated_at)$/.test(snake)) {
+    return "TIMESTAMPTZ NOT NULL DEFAULT now()";
+  }
+  return "TEXT";
+}
+
+/**
+ * Deterministically synthesizes idempotent PostgreSQL DDL for any architecture table
+ * still absent from `db/schema.sql` after model self-repair passes.
+ */
+export function ensureDeclaredTablesInSchema(
+  sqlContent: string,
+  architecture: Architecture | null,
+): { sql: string; synthesizedTables: string[] } {
+  const missing = findMissingArchitectureTables(sqlContent, architecture);
+  if (missing.length === 0) return { sql: sqlContent, synthesizedTables: [] };
+  const synthesizedTables: string[] = [];
+  const blocks: string[] = [];
+  for (const table of missing) {
+    const sqlTableName = toSnakeCase(table.name) || table.name.toLowerCase();
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(sqlTableName)) continue;
+    synthesizedTables.push(sqlTableName);
+    const seenCols = new Set<string>(["id"]);
+    const colLines: string[] = ["  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text"];
+    for (const rawCol of table.columns) {
+      const colSnake = toSnakeCase(rawCol);
+      if (!colSnake || seenCols.has(colSnake) || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(colSnake)) continue;
+      seenCols.add(colSnake);
+      colLines.push(`  ${colSnake} ${inferPostgresColumnType(rawCol)}`);
+    }
+    if (!seenCols.has("created_at")) {
+      colLines.push("  created_at TIMESTAMPTZ NOT NULL DEFAULT now()");
+    }
+    blocks.push(`CREATE TABLE IF NOT EXISTS ${sqlTableName} (\n${colLines.join(",\n")}\n);`);
+  }
+  const appended = `${sqlContent.trimEnd()}\n\n${blocks.join("\n\n")}\n`;
+  return { sql: appended, synthesizedTables };
+}
+
 /**
  * Validates the `backend-schema` sub-step (`db/schema.sql`) before checkpoint persistence.
  */
@@ -215,17 +346,13 @@ export function validateBackendSchemaStep(
       (_m, unique: string | undefined) => `CREATE ${unique ?? ""}INDEX IF NOT EXISTS `,
     );
 
-  // Verify every table declared in the shared architecture contract is defined in db/schema.sql.
-  const declaredTables = (architecture?.tables ?? [])
-    .map((table) => table.name.trim().replace(/^"+|"+$/g, ""))
-    .filter((name) => /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name));
-  for (const tableName of declaredTables) {
-    const tableRe = new RegExp(`\\bCREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(?:"?[a-zA-Z0-9_]+"?\\.)?"?${tableName}"?\\b`, "i");
-    if (!tableRe.test(sqlContent)) {
-      throw new Error(
-        `اعتبارسنجی زیرمرحلهٔ اسکیما ناموفق بود: جدول «${tableName}» از قرارداد معماری در db/schema.sql تعریف نشده است.`,
-      );
-    }
+  // Verify every table declared in the shared architecture contract is defined in db/schema.sql
+  // (allowing camelCase <-> snake_case and singular <-> plural equivalents).
+  const missingTables = findMissingArchitectureTables(sqlContent, architecture);
+  if (missingTables.length > 0) {
+    throw new Error(
+      `اعتبارسنجی زیرمرحلهٔ اسکیما ناموفق بود: جدول «${missingTables[0]!.name}» از قرارداد معماری در db/schema.sql تعریف نشده است.`,
+    );
   }
 
   return {

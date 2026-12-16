@@ -33,11 +33,13 @@ import {
 import {
   BACKEND_LOGIC_MAX_OUTPUT_TOKENS,
   BACKEND_SCHEMA_MAX_OUTPUT_TOKENS,
+  ensureDeclaredTablesInSchema,
   validateArchitectureContract,
   validateBackendIntegrationStep,
   validateBackendLogicStep,
   validateBackendSchemaStep,
 } from "./backend-stages";
+import { isResilientRecoveryEnabled, isUserLimitOrHardStopError } from "../workflows/error-policy";
 import { buildDeterministicFrontendFoundation } from "./frontend-foundation";
 import { ROLE_PROMPTS } from "./prompts";
 import {
@@ -93,6 +95,8 @@ export interface AgentResult {
 }
 
 export const MAX_REPAIR_ROUNDS = 2;
+const MAX_RESILIENT_REPAIR_ROUNDS = 4;
+const MAX_STAGE_VALIDATION_REPAIRS = 2;
 
 export const ARCHITECTURE_MAX_OUTPUT_TOKENS = 10000;
 export const FRONTEND_FOUNDATION_MAX_OUTPUT_TOKENS = 10000;
@@ -350,6 +354,7 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
     images?: { mime: string; data: string }[],
     validate?: (res: { data: T; model: string }) => { data: T; model: string },
     canReplay?: (res: { data: unknown; model: string }) => boolean,
+    onValidationFallback?: (generated: { data: T; model: string }, error: Error) => { data: T; model: string } | null,
   ) {
     const provider = roleProvider(role, input.provider);
     const stepInput = { provider, prompt, system, images, schemaVersion: 2 };
@@ -358,8 +363,8 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
       if (!checkpoint.hit) throw new MissingBaseCall();
       return { ...checkpoint.output, data: output.parse(checkpoint.output.data) };
     }
-    const result = await store.step(key, role, stepInput, async () => {
-      const generated = await generateStructured({
+    const runStructured = (stepPrompt: string) =>
+      generateStructured({
         userId: ctx.userId,
         projectId: project.id,
         runId: ctx.runId,
@@ -367,7 +372,7 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
         provider,
         purpose: input.kind,
         system: system ?? ROLE_PROMPTS[role],
-        prompt,
+        prompt: stepPrompt,
         schema: output,
         maxOutputTokens,
         images,
@@ -377,7 +382,7 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
         workload: {
           step: key,
           role,
-          promptBytes: Buffer.byteLength(prompt),
+          promptBytes: Buffer.byteLength(stepPrompt),
           screens: project.spec?.screens.length ?? 0,
           features: project.spec?.features ?? [],
           entities: project.spec?.dataModel?.length ?? 0,
@@ -388,7 +393,35 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
           hasImages: Boolean(images?.length),
         },
       });
-      return validate ? validate(generated) : generated;
+    const allowValidationRepair =
+      isResilientRecoveryEnabled() &&
+      !autoRetryDisabledForRun(runOverrides) &&
+      runOverrides?.maxGatewayCalls === undefined;
+    const result = await store.step(key, role, stepInput, async () => {
+      let generated = await runStructured(prompt);
+      if (!validate) return generated;
+      let repairAttempt = 0;
+      for (;;) {
+        try {
+          return validate(generated);
+        } catch (error) {
+          if (ctx.signal.aborted || isUserLimitOrHardStopError(error) || !allowValidationRepair) {
+            throw error;
+          }
+          const err = error instanceof Error ? error : new Error(String(error));
+          if (repairAttempt < MAX_STAGE_VALIDATION_REPAIRS) {
+            repairAttempt++;
+            const repairPrompt = `${prompt}\n\nVALIDATION REPAIR REQUIRED (attempt ${repairAttempt}): Your previous output failed stage validation with:\n${err.message}\nFix this exact issue while keeping all other requirements intact and return the complete valid JSON output.`;
+            generated = await runStructured(repairPrompt);
+            continue;
+          }
+          if (onValidationFallback) {
+            const rescued = onValidationFallback(generated, err);
+            if (rescued) return rescued;
+          }
+          throw error;
+        }
+      }
     }, canReplay);
     // Normalize replayed PostgreSQL jsonb outputs back through the Zod schema so
     // downstream JSON.stringify prompts keep identical key order and input_hash on Resume.
@@ -628,6 +661,21 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
         if (first) throw new Error(`اعتبارسنجی فرانت‌اند ناموفق بود: ${first.file}:${first.line ?? 1} — ${first.message}`);
         return { ...result, data };
       } : undefined;
+      // Under resilient recovery, defer unresolved frontend syntax issues to Stage 3 Surgical Debugger
+      // instead of discarding the entire generated frontend batch.
+      const fallbackFrontendValidation = stagedBackend
+        ? (generated: FrontendOutput) => {
+            const repairedFiles = generated.data.files.map(repairMissingFrontendClosingBrace);
+            return {
+              ...generated,
+              data: {
+                ...generated.data,
+                files: repairedFiles,
+                notes: `${generated.data.notes ? `${generated.data.notes} — ` : ""}ارجاع خطای نحوی باقی‌مانده به مرحلهٔ اصلاح خودکار.`,
+              },
+            };
+          }
+        : undefined;
       // Preserve valid old checkpoints and use the same test for planning and execution.
       const canReplayFrontend = stagedBackend ? (result: { data: unknown; model: string }) => {
         const parsed = codeOutputSchema.safeParse(result?.data);
@@ -654,6 +702,7 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
               undefined,
               validateFrontend,
               canReplayFrontend,
+              fallbackFrontendValidation,
             );
             return {
               files: out.data.files,
@@ -702,6 +751,7 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
               undefined,
               validateFrontend,
               canReplayFrontend,
+              fallbackFrontendValidation,
             );
 
             return {
@@ -840,7 +890,7 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
             ...sharedContract,
             backendPhase: {
               phase: "schema",
-              goal: "Generate ONLY db/schema.sql with idempotent PostgreSQL DDL (CREATE TABLE IF NOT EXISTS, constraints, indexes, and minimal seed data) matching architecture.tables. Do NOT output server/*.ts or frontend files.",
+              goal: "Generate ONLY db/schema.sql with idempotent PostgreSQL DDL (CREATE TABLE IF NOT EXISTS, constraints, indexes, and minimal seed data) implementing every table in architecture.tables (use snake_case or the exact table names from architecture.tables). Do NOT output server/*.ts or frontend files.",
             },
             existingFiles: existingSchemaFiles,
           }),
@@ -848,6 +898,26 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
           `${backendBaseSystem}\nBACKEND STAGE 1 OF 2 (DATA & SCHEMA ONLY): Output ONLY db/schema.sql with valid, idempotent PostgreSQL DDL implementing every table in architecture.tables. Do NOT output server/app.ts or frontend files yet.`,
           undefined,
           (res) => ({ ...res, data: validateBackendSchemaStep(res.data, architectureData) }),
+          undefined,
+          (generated) => {
+            const schemaFile = generated.data.files.find((f) => f.path.trim().replace(/^\.\/+/, "") === "db/schema.sql");
+            if (!schemaFile) return null;
+            const { sql: synthesizedSql, synthesizedTables } = ensureDeclaredTablesInSchema(
+              schemaFile.content,
+              architectureData,
+            );
+            if (synthesizedTables.length === 0) return null;
+            const updatedData = {
+              ...generated.data,
+              files: generated.data.files.map((f) =>
+                f.path.trim().replace(/^\.\/+/, "") === "db/schema.sql"
+                  ? { path: "db/schema.sql", content: synthesizedSql }
+                  : f,
+              ),
+              notes: `${generated.data.notes ? `${generated.data.notes} — ` : ""}جدول‌های تکمیلی (${synthesizedTables.join(", ")}) به‌صورت خودکار افزوده شدند.`,
+            };
+            return { ...generated, data: validateBackendSchemaStep(updatedData, architectureData) };
+          },
         ).catch((error: unknown) => {
           if (error instanceof MissingBaseCall) throw new MissingBaseCall(2);
           throw error;
@@ -920,7 +990,7 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
         }
       }
 
-      if (stagedBackend && runBackend) {
+      if (stagedBackend && runBackend && !isResilientRecoveryEnabled()) {
         const lockedSet = new Set(templateLockedPaths(project.template, project.slug, spec, libraries));
         await store.step(
           "backend-integration",
@@ -957,8 +1027,9 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
     ...(architectureData ? { architecture: architectureData } : {}),
     instruction: input.instruction,
   };
+  const maxRepairRounds = isResilientRecoveryEnabled() ? MAX_RESILIENT_REPAIR_ROUNDS : MAX_REPAIR_ROUNDS;
 
-  for (let round = 0; round <= MAX_REPAIR_ROUNDS; round++) {
+  for (let round = 0; round <= maxRepairRounds; round++) {
     ctx.signal.throwIfAborted();
     let checkResult: StaticVerificationResult;
     try {
@@ -1045,7 +1116,52 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
       }
     }
 
-    const passed = checkResult.verification.status === "passed" && Boolean(checkResult.rendered);
+    let passed = checkResult.verification.status === "passed" && Boolean(checkResult.rendered);
+    if (
+      passed &&
+      isResilientRecoveryEnabled() &&
+      stagedBackend &&
+      spec.needsBackend &&
+      input.kind !== "fix" &&
+      aiFiles.some((file) => file.path === "server/app.ts")
+    ) {
+      try {
+        const lockedSet = new Set(templateLockedPaths(project.template, project.slug, spec, libraries));
+        await store.step(
+          "backend-integration",
+          "reviewer",
+          {
+            schemaVersion: 2,
+            architecture: architectureData,
+            libraries,
+            files: aiFiles.map(({ path, content }) => ({ path, content })),
+          },
+          async () => {
+            const { checkpoint } = validateBackendIntegrationStep({
+              template: project.template,
+              slug: project.slug,
+              spec,
+              architecture: architectureData,
+              aiFiles,
+              libraries,
+              lockedPaths: lockedSet,
+            });
+            return checkpoint;
+          },
+        );
+      } catch (integrationError) {
+        const detail = integrationError instanceof Error ? integrationError.message : String(integrationError);
+        passed = false;
+        checkResult.verification.status = "failed";
+        checkResult.issues.push({
+          severity: "blocking",
+          category: "entry",
+          file: "server/app.ts",
+          message: detail,
+          fix: "Implement every route declared in architecture.api inside server/app.ts and keep frontend/backend response shapes aligned.",
+        });
+      }
+    }
     const summary = passed
       ? summarizeVerification(checkResult, modelNotes)
       : `تعداد ${checkResult.issues.filter((i) => i.severity === "blocking").length.toLocaleString("fa-IR")} خطای فنی در بررسی خودکار شناسایی شد و برای اصلاح ارسال گردید.`;
@@ -1117,19 +1233,25 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
       };
     }
 
-    if (round >= MAX_REPAIR_ROUNDS) {
+    if (round >= maxRepairRounds) {
       const topErrors = checkResult.issues
         .filter((i) => i.severity === "blocking")
         .slice(0, 3)
         .map((i) => `${i.file}: ${i.message}`)
         .join(" | ");
       throw new Error(
-        `پس از دو دور اصلاح خودکار، هنوز خطای فنی در کد باقی مانده است (${topErrors || "خطای ساختار فایل‌ها"}).`,
+        maxRepairRounds === MAX_REPAIR_ROUNDS
+          ? `پس از دو دور اصلاح خودکار، هنوز خطای فنی در کد باقی مانده است (${topErrors || "خطای ساختار فایل‌ها"}).`
+          : `پس از ${maxRepairRounds.toLocaleString("fa-IR")} دور اصلاح خودکار، هنوز خطای فنی در کد باقی مانده است (${topErrors || "خطای ساختار فایل‌ها"}).`,
       );
     }
 
     // Surgical Debugger pass driven by exact deterministic compiler, semantic type, export & bundle diagnostics
     const diagnosticFiles = checkResult.rendered?.files ?? aiFiles;
+    const escalationPrompt =
+      round >= 2
+        ? `${codingRules}\n${ROLE_PROMPTS.debugger}\nESCALATION MODE (round ${round + 1}): Previous partial edits did not resolve all issues. Cleanly rewrite each failing file in full using availableExports and blueprint so zero TypeScript, bundle, or route contract errors remain.`
+        : `${codingRules}\n${ROLE_PROMPTS.debugger}`;
     const patch = await call(
       `repair-${round}`,
       "debugger",
@@ -1144,7 +1266,7 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
         issues: checkResult.issues,
       }),
       24000,
-      `${codingRules}\n${ROLE_PROMPTS.debugger}`,
+      escalationPrompt,
     );
     applyChanges(patch.data.files, "debugger");
     libraries = [...new Set([...libraries, ...patch.data.libraries])].filter((name) =>

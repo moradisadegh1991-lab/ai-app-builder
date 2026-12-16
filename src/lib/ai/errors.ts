@@ -9,13 +9,15 @@ export class CompletionTruncatedError extends Error {
   }
 }
 
-export type AiProviderErrorReason = "rate_limit" | "credit" | "gateway_error" | "provider_error";
+export type AiProviderErrorReason = "rate_limit" | "credit" | "gateway_error" | "provider_error" | "transport_error";
 
 export interface AiProviderErrorOptions {
   gatewayKind?: string;
   retryAfterMs?: number;
   reason?: AiProviderErrorReason;
   requestId?: string;
+  causeCode?: string;
+  preConnect?: boolean;
 }
 
 /** Structured upstream AI provider/gateway error kept distinct from internal platform quotas. */
@@ -24,6 +26,8 @@ export class AiProviderError extends HttpError {
   public readonly retryAfterMs?: number;
   public readonly reason: AiProviderErrorReason;
   public readonly requestId?: string;
+  public readonly causeCode?: string;
+  public readonly preConnect?: boolean;
 
   constructor(status: number, message: string, options: AiProviderErrorOptions = {}) {
     super(status, message);
@@ -32,6 +36,8 @@ export class AiProviderError extends HttpError {
     this.retryAfterMs = options.retryAfterMs;
     this.reason = options.reason ?? "provider_error";
     this.requestId = options.requestId;
+    this.causeCode = options.causeCode;
+    this.preConnect = options.preConnect;
   }
 }
 

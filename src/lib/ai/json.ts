@@ -69,11 +69,75 @@ function stripOuterFence(text: string): string | null {
 }
 
 /**
+ * Strips `<think>...</think>` and `<thinking>...</thinking>` reasoning blocks
+ * before JSON extraction, including an unclosed leading think block when a `{` follows.
+ */
+function stripThinkingBlocks(raw: string): string {
+  let cleaned = raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<thinking>[\s\S]*?<\/thinking>/gi, "");
+  if (/^\s*<think(?:ing)?>/i.test(cleaned)) {
+    const braceIdx = cleaned.indexOf("{");
+    if (braceIdx !== -1) cleaned = cleaned.slice(braceIdx);
+  }
+  return cleaned;
+}
+
+/**
+ * Extracts balanced top-level `{...}` blocks from arbitrary prose, returning the
+ * last block that parses cleanly as JSON.
+ */
+function extractBalancedJsonObject(text: string): unknown | undefined {
+  const candidates: string[] = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === "{") {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (ch === "}") {
+      if (depth > 0) {
+        depth--;
+        if (depth === 0 && start !== -1) {
+          candidates.push(text.slice(start, i + 1));
+          start = -1;
+        }
+      }
+    }
+  }
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    try {
+      return parseEncodedJson(candidates[i]!);
+    } catch {
+      // try earlier candidate
+    }
+  }
+  return undefined;
+}
+
+/**
  * Extracts the JSON object from a model response. Models sometimes wrap JSON
- * in markdown fences or add a sentence before/after it even in JSON mode.
+ * in markdown fences, reasoning `<think>` tags, or add a sentence before/after it.
  */
 export function extractJsonObject(raw: string): unknown {
-  const trimmed = raw.replace(/^\uFEFF/, "").trim();
+  const trimmed = stripThinkingBlocks(raw.replace(/^\uFEFF/, "")).trim();
   try {
     return parseEncodedJson(trimmed);
   } catch {
@@ -93,7 +157,13 @@ export function extractJsonObject(raw: string): unknown {
   const start = trimmed.indexOf("{");
   const end = trimmed.lastIndexOf("}");
   if (start !== -1 && end > start) {
-    return parseEncodedJson(trimmed.slice(start, end + 1));
+    try {
+      return parseEncodedJson(trimmed.slice(start, end + 1));
+    } catch {
+      const balanced = extractBalancedJsonObject(trimmed);
+      if (balanced !== undefined) return balanced;
+      throw new Error("پاسخ مدل هوش مصنوعی JSON معتبر نبود.");
+    }
   }
   throw new Error("پاسخ مدل هوش مصنوعی JSON معتبر نبود.");
 }

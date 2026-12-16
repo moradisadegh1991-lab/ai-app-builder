@@ -14,7 +14,37 @@ import { startManagedApkBuild } from "../managed-apk";
 import { pushToGitHub, syncBuild } from "../pipeline";
 import { claimRun, renewLease, taskStore, type ClaimedRun } from "./queue";
 import { queryRows } from "./sql";
+import { isRecoverableWorkflowError, isResilientRecoveryEnabled } from "./error-policy";
 import { WorkflowYield } from "./yield";
+
+function resolvedMaxAttempts(): number {
+  if (!isResilientRecoveryEnabled()) return 3;
+  const parsed = Number(process.env.WORKFLOW_MAX_AUTO_ATTEMPTS);
+  if (Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 10) return parsed;
+  return 5;
+}
+
+function waitForBackoff(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) {
+    if (signal?.aborted) return Promise.reject(signal.reason);
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal!.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
 
 async function finish(run: ClaimedRun, result: AgentResult) {
   const code = result.code;
@@ -53,6 +83,13 @@ async function fail(run: ClaimedRun, error: unknown) {
   ) update projects set last_error=${message},updated_at=now() where id in(select project_id from failed)`);
 }
 
+async function requeueRecoverable(run: ClaimedRun, error: unknown) {
+  const message = (error instanceof Error ? error.message : String(error)).slice(0, 4000);
+  await db().execute(sql`update workflow_runs set status='queued',owner_token=null,lease_expires_at=null,
+    error=${message},updated_at=now()
+    where id=${run.id} and owner_token=${run.owner_token}::uuid and status='running' and lease_expires_at>now()`);
+}
+
 export async function workOne(
   shutdown?: AbortSignal,
   options: { runId?: string; slice?: boolean; verify?: AgentContext["verify"] } = {},
@@ -72,9 +109,14 @@ export async function workOne(
         renewing = undefined;
       });
   }, 20_000);
+  const maxAttempts = resolvedMaxAttempts();
   try {
-    if (run.attempts > 3)
-      throw new Error("بازیابی این اجرا پس از سه تلاش متوقف شد؛ گزارش را بررسی و دوباره شروع کنید.");
+    if (run.attempts > maxAttempts)
+      throw new Error(
+        maxAttempts === 3
+          ? "بازیابی این اجرا پس از سه تلاش متوقف شد؛ گزارش را بررسی و دوباره شروع کنید."
+          : `بازیابی این اجرا پس از ${maxAttempts.toLocaleString("fa-IR")} تلاش متوقف شد؛ گزارش را بررسی و دوباره شروع کنید.`,
+      );
     const project = await getOwnedProject(run.user_id, run.project_id);
     if (project.currentGenerationId !== run.base_generation_id)
       throw new Error("نسخه پروژه پس از ورود به صف تغییر کرده است.");
@@ -163,7 +205,7 @@ export async function workOne(
       });
     }
     const completed =
-      await queryRows(sql`update workflow_runs set status='succeeded',finished_at=now(),updated_at=now(),lease_expires_at=null
+      await queryRows(sql`update workflow_runs set status='succeeded',error=null,finished_at=now(),updated_at=now(),lease_expires_at=null
       where id=${run.id} and owner_token=${run.owner_token}::uuid and status='running' and lease_expires_at>now() returning id`);
     if (!completed.length) throw new Error("Workflow lease lost before completion");
   } catch (error) {
@@ -172,6 +214,22 @@ export async function workOne(
       await db().execute(sql`update workflow_runs set status='queued',owner_token=null,lease_expires_at=null,
         attempts=greatest(attempts-1,0),updated_at=now()
         where id=${run.id} and owner_token=${run.owner_token}::uuid and status='running' and lease_expires_at>now()`);
+    } else if (!signal.aborted && run.attempts < maxAttempts && isRecoverableWorkflowError(error, run)) {
+      const backoffMs = process.env.VITEST ? 0 : Math.min(2000 * run.attempts, 10_000);
+      try {
+        await waitForBackoff(backoffMs, signal);
+      } catch {
+        // Shutdown aborted during backoff; lease expiry will clean up.
+      }
+      if (!signal.aborted) {
+        await requeueRecoverable(run, error);
+        console.warn(
+          "Workflow recoverable error; requeued from checkpoint",
+          run.id,
+          run.attempts,
+          error instanceof Error ? error.message : String(error),
+        );
+      }
     } else {
       if (!signal.aborted) await fail(run, error);
       console.error("Workflow execution stopped", run.id, error instanceof Error ? error.message : String(error));
