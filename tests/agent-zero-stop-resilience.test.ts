@@ -22,6 +22,8 @@ import {
 } from "../src/lib/agents/backend-stages";
 import { isRecoverableWorkflowError, isUserLimitOrHardStopError } from "../src/lib/workflows/error-policy";
 import type { Architecture } from "../src/lib/agents/contracts";
+import { healAndVerifyProject } from "../src/lib/agents/verifier";
+import { friendlyError } from "../src/components/friendly-error";
 import { HttpError } from "../src/lib/http";
 
 const h = vi.hoisted(() => ({ database: null as unknown }));
@@ -714,5 +716,135 @@ describe("Flagship multi-vendor routing & empty-JSON immediate fallback (AI_ALLO
     expect(requestedModels).toEqual(["Kimi-K2.6", "Claude-Sonnet-4.6"]);
     // Kimi-K2.6 hit 1 empty-JSON failure; after 2nd it enters cooldown (threshold = 2).
     expect(isModelInCooldown("Kimi-K2.6")).toBe(false);
+  });
+});
+
+describe("Verifier lexical scoping, template route matching & Arvan 403 debtor classification", () => {
+  const verifySpec = appSpecSchema.parse({
+    appName: "نیلین",
+    summary: "نوبت و سفارش آنلاین",
+    language: "fa",
+    screens: [{ name: "خانه", purpose: "صفحه اصلی" }],
+    features: ["ثبت نوبت", "سفارش آنلاین"],
+    needsBackend: true,
+  });
+
+  const serverFile = {
+    path: "server/app.ts",
+    content: `import { createApi } from "./base";
+export const app = createApi();
+app.get("/appointments/track", (c) => c.json({ appointment: { status: "confirmed", jalaliDate: "1405/09/25" } }));
+app.get("/orders/track", (c) => c.json({ order: { status: "paid", totalToman: 500000 } }));
+app.patch("/admin/orders/:id", (c) => c.json({ ok: true }));`,
+  };
+  const schemaFile = {
+    path: "db/schema.sql",
+    content: "CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, status TEXT);",
+  };
+
+  it("supports template-literal admin routes without /api/admin/$ false positives", () => {
+    const out = healAndVerifyProject({
+      template: "web",
+      slug: "nillin",
+      spec: verifySpec,
+      aiFiles: [
+        serverFile,
+        schemaFile,
+        {
+          path: "src/App.tsx",
+          content: `import { apiFetch } from "./lib/api";
+export default function App() {
+  async function update(section: string, id: string) {
+    await apiFetch<{ ok: boolean }>(\`/api/admin/\${section}/\${id}\`, { method: "PATCH", body: JSON.stringify({ status: "done" }) });
+  }
+  return <button onClick={() => void update("orders", "1")}>ok</button>;
+}`,
+        },
+      ],
+      libraries: [],
+      lockedPaths: new Set<string>(),
+      checkResponseContracts: true,
+    });
+    expect(out.issues.filter((i) => i.severity === "blocking")).toEqual([]);
+  });
+
+  it("isolates sibling try/catch block-scoped response variables while still catching real field mismatches", () => {
+    const cleanOut = healAndVerifyProject({
+      template: "web",
+      slug: "nillin",
+      spec: verifySpec,
+      aiFiles: [
+        serverFile,
+        schemaFile,
+        {
+          path: "src/App.tsx",
+          content: `import { useState } from "react";
+import { apiFetch } from "./lib/api";
+export default function App() {
+  const [label, setLabel] = useState("");
+  async function track(code: string) {
+    try {
+      const r = await apiFetch<{ appointment: { status: string } }>(\`/api/appointments/track?code=\${code}\`);
+      setLabel(r.appointment.status);
+    } catch {
+      const r = await apiFetch<{ order: { status: string } }>(\`/api/orders/track?code=\${code}\`);
+      setLabel(r.order.status);
+    }
+  }
+  return <button onClick={() => void track("123")}>{label || "track"}</button>;
+}`,
+        },
+      ],
+      libraries: [],
+      lockedPaths: new Set<string>(),
+      checkResponseContracts: true,
+    });
+    expect(cleanOut.issues.filter((i) => i.severity === "blocking")).toEqual([]);
+
+    const mismatchOut = healAndVerifyProject({
+      template: "web",
+      slug: "nillin",
+      spec: verifySpec,
+      aiFiles: [
+        serverFile,
+        schemaFile,
+        {
+          path: "src/App.tsx",
+          content: `import { apiFetch } from "./lib/api";
+export default function App() {
+  async function track() {
+    const r = await apiFetch<{ wrongKey: string }>("/api/orders/track?code=1");
+    return r.wrongKey;
+  }
+  return <button onClick={() => void track()}>track</button>;
+}`,
+        },
+      ],
+      libraries: [],
+      lockedPaths: new Set<string>(),
+      checkResponseContracts: true,
+    });
+    expect(mismatchOut.issues.some((i) => i.message.includes("wrongKey"))).toBe(true);
+  });
+
+  it("maps Arvan HTTP 403 Account is debtor to AiProviderError(402, credit) and clean Persian friendlyError", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(
+        new Response("Account is debtor", { status: 403, headers: { "content-type": "text/plain" } }),
+      ),
+    );
+    const err = await callProvider("openai", {
+      apiKey: "k",
+      gatewayBaseUrl: "https://api.arvancloudai.ir/v1",
+      gatewayKind: "arvan",
+      model: "Claude-Sonnet-4.6",
+      system: "s",
+      prompt: "p",
+      maxOutputTokens: 100,
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AiProviderError);
+    expect(err).toMatchObject({ status: 402, reason: "credit", gatewayKind: "arvan" });
+    expect(friendlyError("AI provider error 403: Account is debtor")).toContain("آروان");
   });
 });

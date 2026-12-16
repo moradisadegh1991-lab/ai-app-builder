@@ -30,7 +30,7 @@ function requestTimeoutMs(): number {
   return Number.isSafeInteger(parsed) && parsed >= 5_000 ? parsed : DEFAULT_REQUEST_TIMEOUT_MS;
 }
 
-const CREDIT_EXHAUSTED_RE = /insufficient.*(credit|balance|funds|quota)|balance must be higher|out of credit/i;
+const CREDIT_EXHAUSTED_RE = /insufficient.*(credit|balance|funds|quota)|balance must be higher|out of credit|account is debtor/i;
 const TRANSPORT_CAUSE_RE =
   /^(?:UND_ERR_|ECONNRESET|ETIMEDOUT|EPIPE|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ERR_STREAM_PREMATURE_CLOSE|ERR_SOCKET_CLOSED)/i;
 const PRE_CONNECT_CAUSE_RE = /^(?:ENOTFOUND|ECONNREFUSED|EAI_AGAIN|UND_ERR_CONNECT_TIMEOUT)$/i;
@@ -102,10 +102,10 @@ async function postJson(
     const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
     const rawRequestId = response.headers.get("x-request-id");
     const requestId = rawRequestId && /^[A-Za-z0-9._-]{1,128}$/.test(rawRequestId) ? rawRequestId : undefined;
-    if (response.status === 402 || (response.status === 429 && CREDIT_EXHAUSTED_RE.test(text))) {
+    if (response.status === 402 || ((response.status === 429 || response.status === 403) && CREDIT_EXHAUSTED_RE.test(text))) {
       const message =
         gatewayKind === "arvan"
-          ? "اعتبار درگاه هوش مصنوعی آروان کافی نیست. موجودی حساب آروان را بررسی کنید یا در بخش تنظیمات کلید API شخصی وارد کنید."
+          ? "اعتبار درگاه هوش مصنوعی آروان کافی نیست یا بدهکار است. موجودی پنل ابر آروان را شارژ کنید یا در بخش تنظیمات کلید API شخصی وارد کنید."
           : "اعتبار سرویس هوش مصنوعی برای مدل انتخاب‌شده کافی نیست. موجودی سرویس را بررسی کنید یا از بخش اتصالات یک کلید شخصی و مدل در دسترس انتخاب کنید؛ سپس دوباره تلاش کنید.";
       throw new AiProviderError(402, message, { gatewayKind, retryAfterMs, reason: "credit" });
     }
@@ -395,10 +395,10 @@ async function postGateway(
   }
   if (!response.ok) {
     const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
-    if (response.status === 402 || (response.status === 429 && CREDIT_EXHAUSTED_RE.test(text))) {
+    if (response.status === 402 || ((response.status === 429 || response.status === 403) && CREDIT_EXHAUSTED_RE.test(text))) {
       const message =
         gatewayKind === "arvan"
-          ? "اعتبار درگاه هوش مصنوعی آروان کافی نیست. موجودی حساب آروان را بررسی کنید یا در بخش تنظیمات کلید API شخصی وارد کنید."
+          ? "اعتبار درگاه هوش مصنوعی آروان کافی نیست یا بدهکار است. موجودی پنل ابر آروان را شارژ کنید یا در بخش تنظیمات کلید API شخصی وارد کنید."
           : "اعتبار سرویس هوش مصنوعی برای مدل انتخاب‌شده کافی نیست. موجودی سرویس را بررسی کنید یا از بخش اتصالات یک کلید شخصی و مدل در دسترس انتخاب کنید؛ سپس دوباره تلاش کنید.";
       throw new AiProviderError(402, message, { gatewayKind, retryAfterMs, reason: "credit" });
     }

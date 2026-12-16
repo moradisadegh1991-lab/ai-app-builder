@@ -968,14 +968,17 @@ export function hasNamedExport(filePath: string, content: string, exportName: st
 
 function extractFrontendApiPaths(files: GeneratedFile[]): string[] {
   const paths = new Set<string>();
-  const re = /\b(?:apiFetch|fetch)\s*(?:<[^>]*>)?\s*\(\s*[`"'](\/api\/[A-Za-z0-9_/:$-]+)/g;
+  const re = /\b(?:apiFetch|fetch)\s*(?:<[^>]*>)?\s*\(\s*[`"'](\/api\/(?:(?:\$\{[^}]+\})|[A-Za-z0-9_/:$-])+)/g;
   for (const file of files) {
     if (!file.path.startsWith("src/") && file.path !== "App.tsx") continue;
     for (const match of file.content.matchAll(re)) {
       const raw = match[1];
       if (!raw) continue;
       // Normalize template interpolation or query string to base route segment
-      const base = raw.split("?")[0]!.replace(/\/\$\{[^}]+\}/g, "/:param");
+      const base = raw
+        .split("?")[0]!
+        .replace(/\/\$\{[^}]+\}/g, "/:param")
+        .replace(/\/\$+$/, "/:param");
       paths.add(base);
     }
   }
@@ -1290,75 +1293,88 @@ function checkApiResponseBodyAlignment(files: GeneratedFile[]): VerificationIssu
     const sf = ts.createSourceFile(file.path, file.content, ts.ScriptTarget.Latest, true, scriptKind);
 
     const inspectScope = (scopeNode: tsTypes.Node) => {
-      // Track fetch response vars and parsed JSON data vars declared inside this function/block scope.
-      const fetchVars = new Map<string, { method: string; path: string }>();
-      const jsonVars = new Map<string, { method: string; path: string; respVar: string | null }>();
+      type FetchVarMeta = { method: string; path: string };
+      type JsonVarMeta = { method: string; path: string; respVar: string | null };
+      const visitedGroups = new Set<tsTypes.Node>();
 
-      const findDeclarations = (node: tsTypes.Node) => {
-        if (node !== scopeNode && ts.isFunctionLike(node)) return;
-        if (ts.isVariableDeclaration(node) && node.initializer) {
-          const init = unwrapExpression(ts, node.initializer);
-          const awaited = ts.isAwaitExpression(init) ? unwrapExpression(ts, init.expression) : init;
-          if (ts.isCallExpression(awaited)) {
-            const callee = unwrapExpression(ts, awaited.expression);
-            if (ts.isIdentifier(callee) && (callee.text === "fetch" || callee.text === "apiFetch")) {
-              const apiPath = awaited.arguments[0] ? extractApiUrlFromNode(ts, awaited.arguments[0]!) : null;
-              if (apiPath) {
-                const method = extractHttpMethodFromInit(ts, awaited.arguments[1]);
-                if (callee.text === "fetch" && ts.isIdentifier(node.name)) {
-                  fetchVars.set(node.name.text, { method, path: apiPath });
-                } else if (callee.text === "apiFetch") {
-                  if (ts.isIdentifier(node.name)) {
-                    jsonVars.set(node.name.text, { method, path: apiPath, respVar: null });
-                  } else if (ts.isObjectBindingPattern(node.name)) {
-                    const matched = backendContracts.find(
-                      (c) => c.method === method && exactRouteMatches(apiPath, c.path),
+      const recordDeclaration = (
+        node: tsTypes.VariableDeclaration,
+        fetchVars: Map<string, FetchVarMeta>,
+        jsonVars: Map<string, JsonVarMeta>,
+      ) => {
+        if (!node.initializer) return;
+        const init = unwrapExpression(ts, node.initializer);
+        const awaited = ts.isAwaitExpression(init) ? unwrapExpression(ts, init.expression) : init;
+        if (!ts.isCallExpression(awaited)) return;
+        const callee = unwrapExpression(ts, awaited.expression);
+        if (ts.isIdentifier(callee) && (callee.text === "fetch" || callee.text === "apiFetch")) {
+          const apiPath = awaited.arguments[0] ? extractApiUrlFromNode(ts, awaited.arguments[0]!) : null;
+          if (!apiPath) return;
+          const method = extractHttpMethodFromInit(ts, awaited.arguments[1]);
+          if (callee.text === "fetch" && ts.isIdentifier(node.name)) {
+            fetchVars.set(node.name.text, { method, path: apiPath });
+          } else if (callee.text === "apiFetch") {
+            if (ts.isIdentifier(node.name)) {
+              jsonVars.set(node.name.text, { method, path: apiPath, respVar: null });
+            } else if (ts.isObjectBindingPattern(node.name)) {
+              const matched = backendContracts.find(
+                (c) => c.method === method && exactRouteMatches(apiPath, c.path),
+              );
+              if (matched && !matched.successDynamic && matched.successKeys.size > 0) {
+                for (const el of node.name.elements) {
+                  const propName = el.propertyName
+                    ? ts.isIdentifier(el.propertyName) || ts.isStringLiteral(el.propertyName)
+                      ? el.propertyName.text
+                      : null
+                    : ts.isIdentifier(el.name)
+                      ? el.name.text
+                      : null;
+                  if (propName && !IGNORED_JSON_PROPS.has(propName) && !matched.successKeys.has(propName)) {
+                    const line = sf.getLineAndCharacterOfPosition(el.getStart(sf)).line + 1;
+                    emitIssue(
+                      file.path,
+                      line,
+                      `فیلد «${propName}» در پاسخ موفق ${method} ${apiPath} وجود ندارد (کلیدهای سرور: ${[...matched.successKeys].join(", ")}).`,
+                      `Align the success JSON keys between ${file.path} and server/app.ts for ${method} ${apiPath}.`,
                     );
-                    if (matched && !matched.successDynamic && matched.successKeys.size > 0) {
-                      for (const el of node.name.elements) {
-                        const propName = el.propertyName
-                          ? ts.isIdentifier(el.propertyName) || ts.isStringLiteral(el.propertyName)
-                            ? el.propertyName.text
-                            : null
-                          : ts.isIdentifier(el.name)
-                            ? el.name.text
-                            : null;
-                        if (propName && !IGNORED_JSON_PROPS.has(propName) && !matched.successKeys.has(propName)) {
-                          const line = sf.getLineAndCharacterOfPosition(el.getStart(sf)).line + 1;
-                          emitIssue(
-                            file.path,
-                            line,
-                            `فیلد «${propName}» در پاسخ موفق ${method} ${apiPath} وجود ندارد (کلیدهای سرور: ${[...matched.successKeys].join(", ")}).`,
-                            `Align the success JSON keys between ${file.path} and server/app.ts for ${method} ${apiPath}.`,
-                          );
-                        }
-                      }
-                    }
                   }
                 }
               }
-            } else if (
-              ts.isPropertyAccessExpression(callee) &&
-              callee.name.text === "json" &&
-              ts.isIdentifier(callee.expression) &&
-              fetchVars.has(callee.expression.text)
-            ) {
-              const meta = fetchVars.get(callee.expression.text)!;
-              if (ts.isIdentifier(node.name)) {
-                jsonVars.set(node.name.text, { ...meta, respVar: callee.expression.text });
-              }
             }
           }
+        } else if (
+          ts.isPropertyAccessExpression(callee) &&
+          callee.name.text === "json" &&
+          ts.isIdentifier(callee.expression) &&
+          fetchVars.has(callee.expression.text)
+        ) {
+          const meta = fetchVars.get(callee.expression.text)!;
+          if (ts.isIdentifier(node.name)) {
+            jsonVars.set(node.name.text, { ...meta, respVar: callee.expression.text });
+          }
         }
-        ts.forEachChild(node, findDeclarations);
       };
-      findDeclarations(scopeNode);
 
-      if (jsonVars.size === 0) return;
-
-      const visitedGroups = new Set<tsTypes.Node>();
-      const scanUsages = (node: tsTypes.Node, errorBranchRespVars: Set<string>) => {
+      // Walk statements and expressions in lexical block order so sibling blocks
+      // (e.g. try { const r = ... } catch { const r = ... }) never overwrite each other.
+      const walkScope = (
+        node: tsTypes.Node,
+        fetchVars: Map<string, FetchVarMeta>,
+        jsonVars: Map<string, JsonVarMeta>,
+        errorBranchRespVars: Set<string>,
+      ) => {
         if (node !== scopeNode && ts.isFunctionLike(node)) return;
+
+        if ((ts.isBlock(node) && node !== scopeNode) || ts.isCatchClause(node)) {
+          const blockFetchVars = new Map(fetchVars);
+          const blockJsonVars = new Map(jsonVars);
+          ts.forEachChild(node, (child) => walkScope(child, blockFetchVars, blockJsonVars, errorBranchRespVars));
+          return;
+        }
+
+        if (ts.isVariableDeclaration(node)) {
+          recordDeclaration(node, fetchVars, jsonVars);
+        }
 
         if (ts.isIfStatement(node)) {
           // Check condition itself (for guard clauses like `if (!response.ok || !data.success)`)
@@ -1424,8 +1440,8 @@ function checkApiResponseBodyAlignment(files: GeneratedFile[]): VerificationIssu
           scanGuardCondition(node.expression);
 
           const nextErrVars = new Set([...errorBranchRespVars, ...condFailureRespVars]);
-          scanUsages(node.thenStatement, nextErrVars);
-          if (node.elseStatement) scanUsages(node.elseStatement, errorBranchRespVars);
+          walkScope(node.thenStatement, new Map(fetchVars), new Map(jsonVars), nextErrVars);
+          if (node.elseStatement) walkScope(node.elseStatement, new Map(fetchVars), new Map(jsonVars), errorBranchRespVars);
           return;
         }
 
@@ -1473,9 +1489,9 @@ function checkApiResponseBodyAlignment(files: GeneratedFile[]): VerificationIssu
           }
         }
 
-        ts.forEachChild(node, (child) => scanUsages(child, errorBranchRespVars));
+        ts.forEachChild(node, (child) => walkScope(child, fetchVars, jsonVars, errorBranchRespVars));
       };
-      scanUsages(scopeNode, new Set());
+      walkScope(scopeNode, new Map(), new Map(), new Set());
     };
 
     const walkFunctions = (node: tsTypes.Node) => {

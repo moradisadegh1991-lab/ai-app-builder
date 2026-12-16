@@ -3,7 +3,7 @@ import { z } from "zod";
 import { generateStructured } from "../ai";
 import { CompletionTruncatedError } from "../ai/errors";
 import { salvageCompletedFilesFromTruncatedJson } from "../ai/json";
-import { hasCapacityConstraint, isAdaptiveModelRoutingEnabled } from "../ai/adaptive-routing";
+import { hasCapacityConstraint, isAdaptiveModelRoutingEnabled, isPremiumAdaptiveModelsEnabled } from "../ai/adaptive-routing";
 import { SPEC_SYSTEM, specPrompt, codeOutputSchema, codeSystemPrompt } from "../ai/prompts";
 import { imagesOf, textFilesOf } from "../attachments";
 import { buildBusinessModulesBlueprint, businessModuleFiles } from "../business-modules";
@@ -682,6 +682,10 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
         return parsed.success && frontendSyntaxIssues(parsed.data).length === 0;
       } : undefined;
 
+      const frontendScreensMaxTokens =
+        isPremiumAdaptiveModelsEnabled() && runOverrides?.runHardCapToman === undefined
+          ? 24000
+          : FRONTEND_SCREENS_MAX_OUTPUT_TOKENS;
       const runFrontend = async () => {
         const templateExports = buildTemplateExportsSummary(project.template, project.slug, spec);
 
@@ -746,7 +750,7 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
                   goal: `The previous response reached its output limit after completing [${validSalvaged.map((f) => f.path).join(", ")}]. Do NOT repeat those completed files. Output ONLY the remaining unfinished files (starting with ${salvaged.truncatedPath ?? entryFilePath}) and ensure ${entryFilePath} with export default is included and imports strictly from availableExports.`,
                 },
               }),
-              FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
+              frontendScreensMaxTokens,
               `${frontendBaseSystem}\nCONTINUATION PASS: Already-completed files are saved and listed in completedPaths + availableExports. Output ONLY the remaining unfinished files and ${entryFilePath}.`,
               undefined,
               validateFrontend,
@@ -841,8 +845,8 @@ async function executeAgents(ctx: AgentContext, planning: boolean): Promise<Agen
             },
             existingFiles: foundationFiles,
           },
-          FRONTEND_SCREENS_MAX_OUTPUT_TOKENS,
-          `${frontendBaseSystem}\nPHASE 2 OF 2 (SCREENS & ENTRY): Reuse the pre-built foundation files in existingFiles (types, seed data, storage helpers, Layout, StatCard, EmptyState) without repeating unchanged files. Implement 100% of approved screens, features, and business modules concisely so the complete JSON fits comfortably under ${FRONTEND_SCREENS_MAX_OUTPUT_TOKENS} tokens.`,
+          frontendScreensMaxTokens,
+          `${frontendBaseSystem}\nPHASE 2 OF 2 (SCREENS & ENTRY): Reuse the pre-built foundation files in existingFiles (types, seed data, storage helpers, Layout, StatCard, EmptyState) without repeating unchanged files. Implement 100% of approved screens, features, and business modules concisely so the complete JSON fits comfortably under ${frontendScreensMaxTokens} tokens.`,
         );
 
         return {

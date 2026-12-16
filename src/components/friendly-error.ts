@@ -1,8 +1,8 @@
 /** Give users a useful next step while keeping provider responses and logs private. */
 export function friendlyError(value: unknown): string {
   const message = typeof value === "string" ? value : value instanceof Error ? value.message : "";
-  if (/اعتبار درگاه هوش مصنوعی آروان/i.test(message))
-    return "اعتبار درگاه هوش مصنوعی آروان کافی نیست. موجودی حساب آروان را شارژ کنید یا در صفحهٔ «تنظیمات» کلید API شخصی وارد کنید.";
+  if (/اعتبار.*درگاه هوش مصنوعی آروان|account is debtor/i.test(message))
+    return "اعتبار درگاه هوش مصنوعی آروان کافی نیست یا بدهکار است. موجودی پنل ابر آروان را شارژ کنید یا در صفحهٔ «تنظیمات» کلید API شخصی وارد کنید.";
   if (/402|اعتبار سرویس هوش مصنوعی|balance must be higher/i.test(message))
     return "اعتبار سرویس هوش مصنوعی کافی نیست. موجودی سرویس یا کلید شخصی را در بخش اتصال‌ها بررسی کنید و دوباره تلاش کنید.";
   if (/محدودیت نرخ درخواست درگاه هوش مصنوعی آروان|arvan.*429|429.*arvan/i.test(message))
