@@ -16,6 +16,7 @@ import { configuredLiaraPrice } from "./admin-pricing";
 import { resolveRoleModelOverride } from "./agent-models";
 import {
   isAdaptiveModelRoutingEnabled,
+  isPremiumAdaptiveModelsEnabled,
   parseAdaptiveModelAllowlist,
   selectAdaptiveArvanFallback,
   type ModelWorkload,
@@ -265,13 +266,17 @@ function resolveArvanFallbackCandidate(
   excludedModels?: ReadonlySet<string>,
 ): string | undefined {
   if (isAdaptiveModelRoutingEnabled()) {
-    return selectAdaptiveArvanFallback(
+    const adaptive = selectAdaptiveArvanFallback(
       currentModel,
       workload,
       parseAdaptiveModelAllowlist().filter(hasCurrentArvanTariff),
       excludedModels,
       (model) => !isModelInCooldown(model),
     );
+    if (adaptive) return adaptive;
+    if (!(resilientRecoveryEnabled() && isPremiumAdaptiveModelsEnabled())) {
+      return undefined;
+    }
   }
   const candidates = arvanFallbackCandidates(role, currentModel, excludedModels);
   return candidates.find((model) => !isModelInCooldown(model)) ?? candidates[0];
@@ -670,6 +675,10 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
     }
     const parsed = extractError ? null : options.schema.safeParse(extracted);
     if (!parsed || !parsed.success) {
+      const isEmptyOutput = result.text.trim().length === 0;
+      if (useArvan && resilientRecoveryEnabled() && (isEmptyOutput || Boolean(extractError))) {
+        recordModelFailure(key.model, 599);
+      }
       const errorDetail = extractError
         ? extractError instanceof Error
           ? extractError.message
@@ -686,7 +695,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
       ) {
         schemaRetries++;
         effectivePrompt = `${options.prompt}\n\n[JSON REPAIR #${schemaRetries}]: Your previous output was invalid (${errorDetail.slice(0, 400)}). Return ONLY a single valid JSON object strictly matching the required schema, with no markdown fences or commentary.`;
-        if (schemaRetries >= 2 && useArvan && !disableFallback) {
+        if ((isEmptyOutput || Boolean(extractError) || schemaRetries >= 2) && useArvan && !disableFallback) {
           const candidate = resolveArvanFallbackCandidate(options.role, key.model, options.workload, triedModels);
           const fallbackQuote =
             candidate && (isDeveloper || !key.usedPlatformKey || Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", candidate)));

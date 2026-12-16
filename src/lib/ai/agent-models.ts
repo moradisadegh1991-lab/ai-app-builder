@@ -1,5 +1,6 @@
 import {
   isAdaptiveModelRoutingEnabled,
+  isPremiumAdaptiveModelsEnabled,
   parseAdaptiveModelAllowlist,
   selectAdaptiveArvanModel,
   type ModelWorkload,
@@ -132,6 +133,9 @@ export function resolveRoleModelOverride(
         const choice = selectAdaptiveArvanModel(opts.workload, { verifiedModelIds });
         if (choice) return choice.model;
       }
+    }
+    if (isPremiumAdaptiveModelsEnabled()) {
+      return opts.workload?.hasImages ? "Gemini-3.1-Pro-Preview" : "Claude-Sonnet-4.6";
     }
     return opts.workload?.hasImages ? "Gemini-2.5-Flash" : arvanDefaultModels[role];
   }

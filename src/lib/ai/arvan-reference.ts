@@ -29,9 +29,12 @@ export function arvanFallbackCandidates(
 ): string[] {
   const envRole = role ? process.env[`ARVAN_AGENT_${role.toUpperCase()}_FALLBACK_MODEL`]?.trim() : undefined;
   const envGlobal = process.env.ARVAN_FALLBACK_MODEL?.trim();
-  const orderedDefaults = arvanResponseMatchesRequestedModel("Gemini-2.5-Flash", currentModel)
-    ? ["Kimi-K2.6", "Gemini-3.1-Pro-Preview"]
-    : ["Gemini-2.5-Flash", "Kimi-K2.6", "Gemini-3.1-Pro-Preview"];
+  const premium = /^(1|true)$/i.test(process.env.AI_ALLOW_PREMIUM_MODELS?.trim() ?? "");
+  const orderedDefaults = premium
+    ? ["Claude-Sonnet-4.6", "GPT-5.4", "Gemini-3.1-Pro-Preview", "Claude-Opus-4.6", "Gemini-3-Flash-Preview"]
+    : arvanResponseMatchesRequestedModel("Gemini-2.5-Flash", currentModel)
+      ? ["Kimi-K2.6", "Gemini-3.1-Pro-Preview"]
+      : ["Gemini-2.5-Flash", "Kimi-K2.6", "Gemini-3.1-Pro-Preview"];
   const seen = new Set<string>();
   const out: string[] = [];
   for (const candidate of [envRole, envGlobal, ...orderedDefaults]) {
@@ -77,13 +80,29 @@ export const ARVAN_VERIFIED_MODELS: Record<
     priceName: "Claude Sonnet 4.6",
     responseIds: ["anthropic/claude-sonnet-4.6"],
   },
+  "Claude-Opus-4.6": {
+    priceName: "Claude Opus 4.6",
+    responseIds: ["anthropic/claude-opus-4.6"],
+  },
+  "Claude-Opus-4.7": {
+    priceName: "Claude Opus 4.7",
+    responseIds: ["anthropic/claude-opus-4.7"],
+  },
   "GPT-5.4": {
     priceName: "GPT-5.4",
     responseIds: ["openai/gpt-5.4", "gpt-5.4-2026-03-05"],
   },
+  "GPT-5.2-Codex": {
+    priceName: "GPT-5.2 Codex",
+    responseIds: ["openai/gpt-5.2-codex"],
+  },
   "Gemini-3.1-Pro-Preview": {
     priceName: "Gemini 3.1 Pro Preview",
     responseIds: ["google/gemini-3.1-pro-preview"],
+  },
+  "Gemini-3-Flash-Preview": {
+    priceName: "Gemini 3 Flash Preview",
+    responseIds: ["google/gemini-3-flash-preview"],
   },
 };
 

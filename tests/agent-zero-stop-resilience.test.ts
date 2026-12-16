@@ -13,7 +13,9 @@ import { extractJsonObject } from "../src/lib/ai/json";
 import { callProvider } from "../src/lib/ai/providers";
 import { AiProviderError, CompletionTruncatedError } from "../src/lib/ai/errors";
 import { generateStructured } from "../src/lib/ai";
-import { resetModelCircuitBreaker } from "../src/lib/ai/model-circuit-breaker";
+import { isModelInCooldown, resetModelCircuitBreaker } from "../src/lib/ai/model-circuit-breaker";
+import { parseAdaptiveModelAllowlist, selectAdaptiveArvanFallback, selectAdaptiveArvanModel } from "../src/lib/ai/adaptive-routing";
+import { buildAdvisorReport, profileRoleModels } from "../src/lib/ai/build-advisor";
 import {
   ensureDeclaredTablesInSchema,
   validateBackendSchemaStep,
@@ -605,5 +607,112 @@ app.post("/contact", async (c) => {
     const [run] = await database.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, runId));
     expect(run?.status).toBe("succeeded");
     expect(schemaCalls).toBe(3); // 1 initial + 2 in-step validation repairs, then deterministic DDL synthesis!
+  });
+});
+
+describe("Flagship multi-vendor routing & empty-JSON immediate fallback (AI_ALLOW_PREMIUM_MODELS=1)", () => {
+  it("routes heavy builds to Claude-Sonnet-4.6 and fails over cleanly through GPT-5.4 -> Gemini-3.1-Pro-Preview -> Claude-Opus-4.6", () => {
+    vi.stubEnv("AI_ALLOW_PREMIUM_MODELS", "1");
+    const flagshipAllowlist = "Claude-Sonnet-4.6,GPT-5.4,Gemini-3.1-Pro-Preview,Claude-Opus-4.6,Gemini-3-Flash-Preview,Gemini-2.5-Pro";
+    const parsed = parseAdaptiveModelAllowlist(flagshipAllowlist);
+    expect(parsed).toEqual([
+      "Claude-Sonnet-4.6",
+      "GPT-5.4",
+      "Gemini-3.1-Pro-Preview",
+      "Claude-Opus-4.6",
+      "Gemini-3-Flash-Preview",
+    ]);
+
+    const workload = {
+      step: "frontend",
+      role: "frontend" as const,
+      promptBytes: 15_000,
+      screens: 4,
+      features: ["ثبت نوبت", "درگاه پرداخت", "پنل مدیریت", "جستجو", "گزارش"],
+      entities: 4,
+      modules: 2,
+      needsBackend: true,
+      writeRoutes: 3,
+      tables: 4,
+      hasImages: false,
+    };
+    const first = selectAdaptiveArvanModel(workload, { verifiedModelIds: parsed });
+    expect(first?.model).toBe("Claude-Sonnet-4.6");
+
+    const fb1 = selectAdaptiveArvanFallback("Claude-Sonnet-4.6", workload, parsed);
+    expect(fb1).toBe("GPT-5.4");
+    const fb2 = selectAdaptiveArvanFallback("GPT-5.4", workload, parsed, new Set(["Claude-Sonnet-4.6"]));
+    expect(fb2).toBe("Gemini-3.1-Pro-Preview");
+    const fb3 = selectAdaptiveArvanFallback(
+      "Gemini-3.1-Pro-Preview",
+      workload,
+      parsed,
+      new Set(["Claude-Sonnet-4.6", "GPT-5.4"]),
+    );
+    expect(fb3).toBe("Claude-Opus-4.6");
+
+    expect(profileRoleModels("precise")).toMatchObject({
+      architect: "Claude-Sonnet-4.6",
+      frontend: "Claude-Sonnet-4.6",
+      backend: "Claude-Sonnet-4.6",
+    });
+    expect(profileRoleModels("flagship")).toMatchObject({
+      architect: "Claude-Opus-4.6",
+      frontend: "Claude-Sonnet-4.6",
+      backend: "Claude-Opus-4.6",
+    });
+
+    const advisorSpec = appSpecSchema.parse({
+      appName: "نیلین",
+      summary: "رزرو نوبت آنلاین با پرداخت",
+      language: "fa",
+      screens: [{ name: "خانه", purpose: "اصلی" }],
+      features: ["رزرو هم‌زمان", "پرداخت آنلاین"],
+      needsBackend: true,
+    });
+    const report = buildAdvisorReport({ kind: "code", spec: advisorSpec, template: "web" }, { stagedBackend: true });
+    expect(report.options.find((o) => o.id === "precise")?.estimatedCostToman[0]).toBeGreaterThan(0);
+    expect(report.options.find((o) => o.id === "flagship")?.estimatedCostToman[0]).toBeGreaterThan(0);
+  });
+
+  it("immediately switches away from an empty-JSON / non-JSON model on retry #1 and marks it unhealthy", async () => {
+    vi.stubEnv("AI_ALLOW_PREMIUM_MODELS", "1");
+    vi.stubEnv("AI_ADAPTIVE_ARVAN_MODELS", "Kimi-K2.6,Claude-Sonnet-4.6,GPT-5.4,Gemini-3.1-Pro-Preview");
+    vi.stubEnv("ARVAN_AGENT_FRONTEND_MODEL", "Kimi-K2.6");
+    vi.stubEnv("AI_ADAPTIVE_MODEL_ROUTING", "1");
+
+    const fetchMock = vi
+      .fn()
+      // Call 1: Kimi-K2.6 emits empty text -> cooldown & immediate switch on retry #1!
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            model: "moonshotai/kimi-k2.6",
+            choices: [{ message: { content: "" }, finish_reason: "stop" }],
+            usage: { prompt_tokens: 1000, completion_tokens: 15 },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      // Call 2: Claude-Sonnet-4.6 returns valid JSON cleanly!
+      .mockResolvedValueOnce(arvanJsonResponse("anthropic/claude-sonnet-4.6", { ok: true }, 1000, 50));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await generateStructured({
+      userId: devUser.id,
+      provider: "openai",
+      purpose: "code",
+      role: "frontend",
+      system: "Return JSON",
+      prompt: "Build UI",
+      schema: z.object({ ok: z.boolean() }),
+      maxOutputTokens: 8000,
+    });
+    expect(res.data).toEqual({ ok: true });
+    expect(res.model).toBe("anthropic/claude-sonnet-4.6");
+    const requestedModels = fetchMock.mock.calls.map(([, init]) => JSON.parse(String((init as RequestInit)?.body ?? "{}")).model);
+    expect(requestedModels).toEqual(["Kimi-K2.6", "Claude-Sonnet-4.6"]);
+    // Kimi-K2.6 hit 1 empty-JSON failure; after 2nd it enters cooldown (threshold = 2).
+    expect(isModelInCooldown("Kimi-K2.6")).toBe(false);
   });
 });

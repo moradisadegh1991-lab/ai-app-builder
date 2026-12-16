@@ -42,12 +42,32 @@ export const ADAPTIVE_MODEL_PROFILES: readonly AdaptiveModelProfile[] = [
     capabilities: ["structured_json", "fast_ui"],
   },
   {
+    id: "Gemini-3-Flash-Preview",
+    tier: "light",
+    capabilities: ["structured_json", "fast_ui", "code_logic", "vision"],
+  },
+  {
     id: "Kimi-K2.6",
     tier: "complex",
     capabilities: ["structured_json", "fast_ui", "code_logic", "contract_reasoning"],
   },
   {
     id: "Gemini-3.1-Pro-Preview",
+    tier: "complex",
+    capabilities: ["structured_json", "fast_ui", "code_logic", "contract_reasoning", "vision"],
+  },
+  {
+    id: "Claude-Sonnet-4.6",
+    tier: "complex",
+    capabilities: ["structured_json", "fast_ui", "code_logic", "contract_reasoning", "vision"],
+  },
+  {
+    id: "GPT-5.4",
+    tier: "complex",
+    capabilities: ["structured_json", "fast_ui", "code_logic", "contract_reasoning", "vision"],
+  },
+  {
+    id: "Claude-Opus-4.6",
     tier: "complex",
     capabilities: ["structured_json", "fast_ui", "code_logic", "contract_reasoning", "vision"],
   },
@@ -58,15 +78,22 @@ const PROFILE_BY_ID = new Map(ADAPTIVE_MODEL_PROFILES.map((profile) => [profile.
 const DISALLOWED_ADAPTIVE_MODEL_RE =
   /(?:^|\/)(?:gpt(?:[-.\s]|$)|o[134](?:[-.\s]|$)|claude(?:[-.\s]|$))|^(?:openai|anthropic)\//i;
 
+/** Opt-in flag enabling flagship multi-vendor models (Claude, GPT-5.4, Gemini 3.x) on Arvan. */
+export function isPremiumAdaptiveModelsEnabled(raw = process.env.AI_ALLOW_PREMIUM_MODELS): boolean {
+  return /^(1|true)$/i.test(raw?.trim() ?? "");
+}
+
 /** Opt-in flag controlling decoupled adaptive routing and staged backend generation. */
 export function isAdaptiveModelRoutingEnabled(raw = process.env.AI_ADAPTIVE_MODEL_ROUTING): boolean {
   return /^(1|true)$/i.test(raw?.trim() ?? "");
 }
 
-/** Blocks GPT, Claude, and retired routes from automatic adaptive routing and experimental fallback. */
+/** Blocks retired routes, and blocks GPT/Claude unless `AI_ALLOW_PREMIUM_MODELS=1` is enabled. */
 export function isDisallowedAdaptiveModel(modelId: string): boolean {
   const id = modelId.trim();
-  return DISALLOWED_ADAPTIVE_MODEL_RE.test(id) || isRetiredArvanAutoRoute(id);
+  if (isRetiredArvanAutoRoute(id)) return true;
+  if (!isPremiumAdaptiveModelsEnabled() && DISALLOWED_ADAPTIVE_MODEL_RE.test(id)) return true;
+  return false;
 }
 
 /** Parses the configurable allowlist (`AI_ADAPTIVE_ARVAN_MODELS`), excluding unavailable automatic choices. */
@@ -107,6 +134,23 @@ export function requiredCapabilityForWorkload(w: ModelWorkload, tier: ModelRoute
 }
 
 export function assessModelWorkload(w: ModelWorkload): { tier: ModelRouteClass; reason: ModelRouteReason } {
+  const premium = isPremiumAdaptiveModelsEnabled();
+  if (premium) {
+    if (w.needsBackend && w.step !== "frontend-foundation") {
+      return { tier: "complex", reason: "sensitive-server-logic" };
+    }
+    if (w.role === "architect" || w.role === "debugger") {
+      return { tier: "complex", reason: "large-step" };
+    }
+    if (
+      w.role === "frontend" &&
+      w.step !== "frontend-foundation" &&
+      (w.screens >= 3 || w.features.length >= 5 || w.modules >= 1 || w.promptBytes >= 20_000)
+    ) {
+      return { tier: "complex", reason: "large-step" };
+    }
+  }
+
   const isBackendOrContractStep =
     w.role === "backend" ||
     w.step === "backend-schema" ||
@@ -146,6 +190,16 @@ function preferredCandidateOrder(
   tier: ModelRouteClass,
   capability: ModelCapability,
 ): readonly string[] {
+  if (isPremiumAdaptiveModelsEnabled()) {
+    if (capability === "vision") {
+      return ["Claude-Sonnet-4.6", "Gemini-3.1-Pro-Preview", "GPT-5.4", "Gemini-3-Flash-Preview", "Gemini-2.5-Flash"];
+    }
+    if (tier === "light") {
+      return ["Gemini-3-Flash-Preview", "Claude-Sonnet-4.6", "GPT-5.4", "Gemini-2.5-Flash", "Gemini-3.1-Pro-Preview"];
+    }
+    // Complex tier with premium enabled: strongest flagship coders/architects first.
+    return ["Claude-Sonnet-4.6", "GPT-5.4", "Gemini-3.1-Pro-Preview", "Claude-Opus-4.6", "Kimi-K2.6"];
+  }
   if (capability === "vision") {
     return tier === "complex"
       ? ["Gemini-3.1-Pro-Preview", "Gemini-2.5-Flash"]
@@ -224,7 +278,9 @@ export function selectAdaptiveArvanFallback(
   const capability = workload ? requiredCapabilityForWorkload(workload, decision.tier) : "structured_json";
   const ranked = workload
     ? preferredCandidateOrder(decision.tier, capability)
-    : ["Kimi-K2.6", "Gemini-3.1-Pro-Preview", "Gemini-2.5-Flash"];
+    : isPremiumAdaptiveModelsEnabled()
+      ? ["Claude-Sonnet-4.6", "GPT-5.4", "Gemini-3.1-Pro-Preview", "Claude-Opus-4.6", "Gemini-3-Flash-Preview"]
+      : ["Kimi-K2.6", "Gemini-3.1-Pro-Preview", "Gemini-2.5-Flash"];
 
   const eligible: string[] = [];
   for (const candidateId of ranked) {

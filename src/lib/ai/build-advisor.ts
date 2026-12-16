@@ -1,4 +1,5 @@
 import snapshot from "./arvan-price-snapshot.json";
+import { isPremiumAdaptiveModelsEnabled } from "./adaptive-routing";
 import type { AgentRole } from "../agents/contracts";
 import type { AppTemplate } from "../db/schema";
 import type { AppSpec } from "../spec";
@@ -113,9 +114,13 @@ function hasCapacityConstraintText(text: string): boolean {
 
 const PRICE_NAME_BY_MODEL: Record<string, string> = {
   "Gemini-2.5-Flash": "Gemini 2.5 Flash",
+  "Gemini-3-Flash-Preview": "Gemini 3 Flash Preview",
   "Kimi-K2.6": "Kimi K2.6",
   "Gemini-2.5-Pro": "Gemini 2.5 Pro",
   "Gemini-3.1-Pro-Preview": "Gemini 3.1 Pro Preview",
+  "Claude-Sonnet-4.6": "Claude Sonnet 4.6",
+  "Claude-Opus-4.6": "Claude Opus 4.6",
+  "GPT-5.4": "GPT-5.4",
 };
 
 function lookupModelRate(modelId: string): { inputTomanPerMillion: number; outputTomanPerMillion: number } {
@@ -264,6 +269,38 @@ export function assessProjectComplexity(input: BuildAdvisorInput): ComplexityAss
 export function profileRoleModels(
   profile: BuildQualityProfileId,
 ): Record<"architect" | "frontend" | "backend" | "debugger", string> {
+  if (isPremiumAdaptiveModelsEnabled()) {
+    switch (profile) {
+      case "economy":
+        return {
+          architect: "Gemini-3-Flash-Preview",
+          frontend: "Gemini-3-Flash-Preview",
+          backend: "Gemini-3-Flash-Preview",
+          debugger: "Gemini-3-Flash-Preview",
+        };
+      case "balanced":
+        return {
+          architect: "GPT-5.4",
+          frontend: "Claude-Sonnet-4.6",
+          backend: "GPT-5.4",
+          debugger: "Claude-Sonnet-4.6",
+        };
+      case "precise":
+        return {
+          architect: "Claude-Sonnet-4.6",
+          frontend: "Claude-Sonnet-4.6",
+          backend: "Claude-Sonnet-4.6",
+          debugger: "Claude-Sonnet-4.6",
+        };
+      case "flagship":
+        return {
+          architect: "Claude-Opus-4.6",
+          frontend: "Claude-Sonnet-4.6",
+          backend: "Claude-Opus-4.6",
+          debugger: "Claude-Opus-4.6",
+        };
+    }
+  }
   switch (profile) {
     case "economy":
       return {
@@ -311,8 +348,8 @@ export function resolveQualityProfileModel(
   }
   if (role === "frontend") return models.frontend;
   if (role === "debugger") return models.debugger;
-  // The precise profile reserves the stronger reasoning model for the smaller SQL stage.
-  if (profile === "precise" && step === "backend-schema") {
+  // The legacy precise profile reserves the stronger reasoning model for the smaller SQL stage.
+  if (!isPremiumAdaptiveModelsEnabled() && profile === "precise" && step === "backend-schema") {
     return "Gemini-3.1-Pro-Preview";
   }
   return models.backend;
