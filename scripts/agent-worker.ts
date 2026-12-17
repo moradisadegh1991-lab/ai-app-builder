@@ -1,4 +1,5 @@
 import { workOne } from "../src/lib/workflows/worker";
+import { syncArvanCatalog } from "../src/lib/ai/arvan-catalog-sync";
 
 // Start with: node --env-file=.env.local --import tsx scripts/agent-worker.ts
 // A real worker process is required; a web request never launches detached background work.
@@ -6,14 +7,23 @@ const shutdown = new AbortController();
 process.on("SIGTERM", () => shutdown.abort());
 process.on("SIGINT", () => shutdown.abort());
 async function main() {
+  const once = process.argv.includes("--once");
+  if (!once) {
+    // Non-blocking, zero-token /v1/models catalog sync on startup and every 15 minutes.
+    void syncArvanCatalog();
+    const catalogTimer = setInterval(() => {
+      void syncArvanCatalog();
+    }, 15 * 60_000);
+    catalogTimer.unref();
+  }
   do {
     try {
       const worked = await workOne(shutdown.signal);
-      if (process.argv.includes("--once")) break;
+      if (once) break;
       if (!worked) await new Promise((r) => setTimeout(r, 2000));
     } catch (error) {
       console.error("Worker error", error instanceof Error ? error.message : String(error));
-      if (process.argv.includes("--once")) {
+      if (once) {
         process.exitCode = 1;
         break;
       }

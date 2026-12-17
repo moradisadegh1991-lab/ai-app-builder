@@ -103,7 +103,7 @@ describe("OpenAI-compatible gateway", () => {
       gatewayKind: "arvan",
       reason: "rate_limit",
       retryAfterMs: 3000,
-      message: expect.stringContaining("درگاه هوش مصنوعی آروان"),
+      message: expect.stringContaining("سرویس هوش مصنوعی پلتفرم"),
     });
 
     vi.stubGlobal(
@@ -118,7 +118,7 @@ describe("OpenAI-compatible gateway", () => {
       status: 402,
       gatewayKind: "arvan",
       reason: "credit",
-      message: expect.stringContaining("اعتبار درگاه هوش مصنوعی آروان"),
+      message: expect.stringContaining("اعتبار سرویس هوش مصنوعی پلتفرم"),
     });
   });
 

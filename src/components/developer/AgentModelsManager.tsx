@@ -22,7 +22,7 @@ function sourceBadge(source: "override" | "env" | "default", lang: AppLanguage):
   if (source === "env") {
     return { label: pickLang(lang, "متغیر محیطی", "متغير بيئة", "Env Variable"), cls: "badge-info" };
   }
-  return { label: pickLang(lang, "پیش‌فرض آروان", "افتراضي Arvan", "Arvan Default"), cls: "" };
+  return { label: pickLang(lang, "پیش‌فرض پلتفرم", "افتراضي المنصة", "Platform Default"), cls: "" };
 }
 
 export function AgentModelsManager({
@@ -119,14 +119,14 @@ export function AgentModelsManager({
               <h2 className="text-base font-extrabold text-fg">
                 {pickLang(
                   lang,
-                  "مدیریت مدل اختصاصی هر ایجنت (درگاه آروان و چندمدله)",
-                  "إدارة النموذج المخصّص لكل وكيل (بوابة Arvan ومتعدّد النماذج)",
-                  "Per-Agent Model Configuration (Arvan & Multi-Model)",
+                  "مدیریت مدل اختصاصی هر ایجنت (درگاه هوشمند و چندمدله)",
+                  "إدارة النموذج المخصّص لكل وكيل (بوابة المنصة ومتعدّد النماذج)",
+                  "Per-Agent Model Configuration (Platform & Multi-Model)",
                 )}
               </h2>
               <span className={`badge ${config.arvanEnabled ? "badge-success" : "badge-info"}`}>
                 {config.arvanEnabled
-                  ? pickLang(lang, "درگاه آروان فعال", "بوابة Arvan نشطة", "Arvan Gateway Active")
+                  ? pickLang(lang, "درگاه هوشمند فعال", "البوابة الذكية نشطة", "Platform Gateway Active")
                   : pickLang(lang, "حالت استاندارد / چندمدله", "الوضع القياسي / متعدّد النماذج", "Standard / Multi-Model")}
               </span>
             </div>
@@ -142,9 +142,9 @@ export function AgentModelsManager({
               <code dir="ltr">Kimi-K2.6</code>
               {pickLang(
                 lang,
-                `). هزینهٔ تخمینی هر مرحله بر اساس ۱۰٬۰۰۰ توکن ورودی و ۳٬۰۰۰ توکن خروجی از مرجع قیمت آروان (${config.retrievedAt}) نمایش داده می‌شود.`,
-                `). تُعرض التكلفة التقديرية لكل خطوة بناءً على ١٠٬٠٠٠ رمز إدخال و٣٬٠٠٠ رمز إخراج من مرجع أسعار Arvan (${config.retrievedAt}).`,
-                `). Estimated step cost is based on 10,000 input + 3,000 output tokens from the Arvan reference catalog (${config.retrievedAt}).`,
+                `). هزینهٔ تخمینی هر مرحله بر اساس ۱۰٬۰۰۰ توکن ورودی و ۳٬۰۰۰ توکن خروجی از مرجع مدل‌های پلتفرم (${config.retrievedAt}) نمایش داده می‌شود.`,
+                `). تُعرض التكلفة التقديرية لكل خطوة بناءً على ١٠٬۰۰۰ رمز إدخال و٣٬۰۰۰ رمز إخراج من مرجع المنصة (${config.retrievedAt}).`,
+                `). Estimated step cost is based on 10,000 input + 3,000 output tokens from the platform reference catalog (${config.retrievedAt}).`,
               )}
             </p>
           </div>
@@ -254,7 +254,7 @@ export function AgentModelsManager({
                 onClick={resetToArvanDefaults}
               >
                 <Icon name="refresh" size={14} />
-                {pickLang(lang, "بازگردانی به پیش‌فرض آروان", "استعادة افتراضيات Arvan", "Reset to Arvan Defaults")}
+                {pickLang(lang, "بازگردانی به پیش‌فرض پلتفرم", "استعادة افتراضيات المنصة", "Reset to Platform Defaults")}
               </button>
               <button
                 type="button"
@@ -293,26 +293,18 @@ export function AgentModelsManager({
             <h3 className="text-base font-extrabold text-fg">
               {pickLang(
                 lang,
-                `کاتالوگ مرجع ${formatLocalizedNumber(config.catalog.length, lang)} مدل متنی آروان`,
-                `الكتالوج المرجعي لـ ${formatLocalizedNumber(config.catalog.length, lang)} نموذجاً نصياً في Arvan`,
-                `Arvan Reference Catalog (${formatLocalizedNumber(config.catalog.length, lang)} Text Models)`,
+                `کاتالوگ مرجع ${formatLocalizedNumber(config.catalog.length, lang)} مدل متنی پلتفرم`,
+                `الكتالوج المرجعي لـ ${formatLocalizedNumber(config.catalog.length, lang)} نموذجاً نصياً`,
+                `Platform Reference Catalog (${formatLocalizedNumber(config.catalog.length, lang)} Text Models)`,
               )}
             </h3>
             <p className="mt-0.5 text-xs text-muted">
               {pickLang(
                 lang,
-                `مبالغ به تومان به‌ازای هر یک میلیون توکن (بروزرسانی کاتالوگ: ${config.retrievedAt}) · `,
-                `الأسعار بالتومان لكل مليون رمز (تحديث الكتالوج: ${config.retrievedAt}) · `,
-                `Rates in Toman per 1M tokens (catalog snapshot: ${config.retrievedAt}) · `,
+                `مبالغ به تومان به‌ازای هر یک میلیون توکن (بروزرسانی کاتالوگ: ${config.retrievedAt})`,
+                `الأسعار بالتومان لكل مليون رمز (تحديث الكتالوج: ${config.retrievedAt})`,
+                `Rates in Toman per 1M tokens (catalog snapshot: ${config.retrievedAt})`,
               )}
-              <a
-                href={config.arvanSourceUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-bold text-primary hover:underline"
-              >
-                {pickLang(lang, "جدول رسمی آروان", "جدول أسعار Arvan الرسمي", "Official Arvan Pricing")}
-              </a>
             </p>
           </div>
 
@@ -346,9 +338,9 @@ export function AgentModelsManager({
               className="input !min-h-8 !py-1 text-xs sm:w-52"
               placeholder={pickLang(
                 lang,
-                "جست‌وجو در مدل‌های آروان…",
-                "ابحث في نماذج Arvan…",
-                "Search Arvan models…",
+                "جست‌وجو در مدل‌های پلتفرم…",
+                "ابحث في نماذج المنصة…",
+                "Search platform models…",
               )}
               value={catalogQuery}
               onChange={(e) => setCatalogQuery(e.target.value)}

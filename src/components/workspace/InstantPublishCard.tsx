@@ -160,9 +160,9 @@ export function InstantPublishCard({
               <h4 className="text-sm font-extrabold text-fg">
                 {pickLang(
                   lang,
-                  `انتشار فوری ۱-کلیکی روی ساب‌دامین رایگان (*.${domain})`,
-                  `نشر فوري بنقرة واحدة على نطاق فرعي مجاني (*.${domain})`,
-                  `1-Click Instant Publish on Free Subdomain (*.${domain})`,
+                  `انتشار فوری روی زیردامنهٔ اختصاصی (*.${domain})`,
+                  `نشر فوري على النطاق الفرعي المخصّص (*.${domain})`,
+                  `Instant Publish on Managed Subdomain (*.${domain})`,
                 )}
               </h4>
               {isLive ? (
@@ -171,7 +171,7 @@ export function InstantPublishCard({
                 </span>
               ) : (
                 <span className="badge badge-brand !py-0 !text-[10px]">
-                  {pickLang(lang, "بدون نیاز به GitHub و سرور", "دون الحاجة إلى GitHub أو خادم", "No GitHub or Server Needed")}
+                  {pickLang(lang, "میزبانی مدیریت‌شده", "استضافة مُدارة", "Managed Hosting")}
                 </span>
               )}
               {isLive && publish.isOutdated && (
@@ -190,9 +190,9 @@ export function InstantPublishCard({
                   )
                 : pickLang(
                     lang,
-                    "بدون درگیری با GitHub، Vercel یا تنظیمات سرور، همین الان یک لینک زنده و قابل اشتراک دریافت کنید.",
-                    "احصل الآن على رابط مباشر وقابل للمشاركة دون أي تعقيد مع GitHub أو Vercel أو إعدادات الخوادم.",
-                    "Get an instant shareable live URL without configuring GitHub, Vercel, or a VPS.",
+                    "پس از فعال‌سازی دورهٔ میزبانی، زیردامنهٔ اختصاصی خود را انتخاب و با یک کلیک منتشر کنید.",
+                    "بعد تفعيل باقة الاستضافة، اختر نطاقك الفرعي وانشر المشروع بنقرة واحدة.",
+                    "Once your hosting plan is active, pick your subdomain and publish with one click.",
                   )}
             </p>
           </div>

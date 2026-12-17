@@ -121,7 +121,7 @@ export interface DnsRecordInstruction {
   purpose: string;
 }
 
-/** Builds clear DNS setup instructions for `.ir` and `.com` registrars / DNS panels (ArvanCloud, Cloudflare, etc.). */
+/** Builds clear DNS setup instructions for `.ir` and `.com` registrars and DNS panels. */
 export function dnsInstructionsForDomain(
   domain: string,
   verificationToken: string,
@@ -164,7 +164,7 @@ export function dnsInstructionsForDomain(
       value: cnameTarget,
       required: true,
       purpose: isApex
-        ? "هدایت دامنه (در پنل آروان‌کلود یا کلودفلر به‌صورت CNAME Flattening / ALIAS ثبت شود)"
+        ? "هدایت دامنه (در پنل DNS به‌صورت CNAME Flattening / ALIAS ثبت شود)"
         : "هدایت ساب‌دامین به میزبانی مدیریت‌شدهٔ پروژه",
     });
   }

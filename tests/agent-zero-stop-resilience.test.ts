@@ -845,6 +845,6 @@ export default function App() {
     }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AiProviderError);
     expect(err).toMatchObject({ status: 402, reason: "credit", gatewayKind: "arvan" });
-    expect(friendlyError("AI provider error 403: Account is debtor")).toContain("آروان");
+    expect(friendlyError("AI provider error 403: Account is debtor")).toContain("سرویس هوشمند پلتفرم");
   });
 });

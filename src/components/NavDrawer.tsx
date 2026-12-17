@@ -5,8 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button } from "glisse";
 import type { UserRole } from "@/lib/platform/shared";
-import { LanguageSwitcher, useLanguage, type AppLanguage } from "./LanguageProvider";
-import { ThemeToggle } from "./ThemeToggle";
+import { useLanguage, type AppLanguage } from "./LanguageProvider";
 import { Brand } from "./ui/Brand";
 import { Icon, type IconName } from "./ui/Icon";
 
@@ -29,10 +28,11 @@ const WORKSPACE_LINKS: NavLinkItem[] = [
 
 const ADMIN_LINKS: NavLinkItem[] = [
   { href: "/admin", labels: { fa: "مرکز فرماندهی مدیر", ar: "مركز التحكم الإداري", en: "Admin Command Center" }, icon: "shield" },
-  { href: "/admin/revenue", labels: { fa: "درآمد و FinOps", ar: "الإيرادات و FinOps", en: "Revenue & FinOps" }, icon: "activity" },
+  { href: "/admin/finance", labels: { fa: "مالی و درگاه پرداخت", ar: "المالية والدفع", en: "Finance & Gateways" }, icon: "credit-card" },
+  { href: "/admin/models", labels: { fa: "مدل‌ها و ایجنت‌ها", ar: "النماذج والوكلاء", en: "Models & Agents" }, icon: "zap" },
   { href: "/admin/users", labels: { fa: "کاربران و سهمیه‌ها", ar: "المستخدمون والحصص", en: "Users & Quotas" }, icon: "user" },
-  { href: "/admin/workflows", labels: { fa: "صف اجراها و ایجنت‌ها", ar: "طابور الوكلاء", en: "Workflow Queue" }, icon: "layers" },
-  { href: "/admin/ai-pricing", labels: { fa: "تعرفه مدل‌های AI", ar: "تسعير نماذج AI", en: "AI Model Pricing" }, icon: "zap" },
+  { href: "/admin/workflows", labels: { fa: "صف اجراها", ar: "طابور المهام", en: "Workflow Queue" }, icon: "layers" },
+  { href: "/admin/support", labels: { fa: "پشتیبانی", ar: "الدعم الفني", en: "Support Inbox" }, icon: "chat" },
 ];
 
 const ROLE_BADGE: Record<UserRole, Record<AppLanguage, string>> = {
@@ -238,10 +238,6 @@ export function NavDrawer({
 
             {/* Drawer Footer Controls */}
             <div className="space-y-3 border-t border-line bg-surface-2/60 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <LanguageSwitcher />
-                <ThemeToggle compact />
-              </div>
               <form action="/api/auth/logout" method="post">
                 <Button
                   type="submit"

@@ -11,10 +11,16 @@ export interface Guide {
   id: GuideId;
   title: string;
   summary: string;
+  image?: string;
   steps: GuideStep[];
 }
 
 export type GuideId =
+  | "studio-build"
+  | "delivery-hosting"
+  | "android-apk"
+  | "wallet-billing"
+  | "smart-support"
   | "login"
   | "github"
   | "install-apk"
@@ -22,7 +28,6 @@ export type GuideId =
   | "oracle"
   | "gcp"
   | "aws"
-  | "vercel-neon"
   | "payment";
 
 const PLATFORM = "idea2app.example";
@@ -46,6 +51,208 @@ const vpsOnlineStep: GuideStep = {
 };
 
 export const GUIDES: Record<GuideId, Guide> = {
+  "studio-build": {
+    id: "studio-build",
+    title: "ساخت محصول در استودیوی هوشمند",
+    summary: "تبدیل ایدهٔ فارسی به وب‌سایت، وب‌اپلیکیشن یا اپلیکیشن اندروید با تأیید مرحله‌به‌مرحلهٔ نیازمندی‌ها و بازبینی زنده.",
+    image: "/guides/studio-build.jpg",
+    steps: [
+      {
+        title: "تعریف ایده یا انتخاب الگو",
+        body: "از داشبورد نوع خروجی (وب‌سایت، وب‌اپلیکیشن یا اپ اندروید) را انتخاب کرده و توضیح کوتاهی از امکانات محصول بنویسید.",
+        mock: {
+          kind: "browser",
+          url: `${PLATFORM}/dashboard#new-project`,
+          body: [
+            { t: "heading", label: "پروژهٔ جدید" },
+            { t: "select", label: "نوع محصول", value: "وب‌سایت / اپ اندروید", hl: 1 },
+            { t: "input", label: "توضیح ایده", value: "فروشگاه آنلاین با سبد خرید و درگاه پرداخت" },
+            { t: "button", label: "ساخت نقشه محصول", hl: 2 },
+          ],
+        },
+      },
+      {
+        title: "بررسی و تأیید نیازمندی‌ها",
+        body: "معمار سیستم ساختار صفحات، داده‌ها و نیازمندی‌ها را تدوین می‌کند. پیش از تولید کد می‌توانید بخش‌ها را ویرایش و سپس تأیید کنید.",
+        mock: {
+          kind: "browser",
+          url: `${PLATFORM}/projects/…`,
+          body: [
+            { t: "heading", label: "مشخصات و نیازمندی‌ها" },
+            { t: "check", label: "طراحی واکنش‌گرا + تقویم شمسی", on: true },
+            { t: "check", label: "پنل مدیریت و گزارش سفارش‌ها", on: true },
+            { t: "button", label: "تأیید و شروع تولید کد", hl: 1 },
+          ],
+        },
+      },
+      {
+        title: "پیش‌نمایش زنده و ویرایش هوشمند",
+        body: "پس از تکمیل ساخت، پیش‌نمایش واقعی محصول در همان صفحه قابل مشاهده است و با ویرایشگر متنی می‌توانید تغییرات دقیق اعمال کنید.",
+        mock: {
+          kind: "browser",
+          url: `${PLATFORM}/projects/…`,
+          body: [
+            { t: "card", title: "پیش‌نمایش آماده است", text: "نمای دسکتاپ و موبایل قابل بررسی", badge: "زنده", hl: 1 },
+            { t: "button", label: "ادامه به استقرار و تحویل", hl: 2 },
+          ],
+        },
+      },
+    ],
+  },
+
+  "delivery-hosting": {
+    id: "delivery-hosting",
+    title: "دریافت بسته ZIP و استقرار روی زیردامنه",
+    summary: "پس از تسویه حساب پروژه، می‌توانید کل سورس‌کد را به‌صورت فایل ZIP دریافت کنید یا روی زیردامنهٔ پلتفرم منتشر نمایید.",
+    image: "/guides/delivery-hosting.jpg",
+    steps: [
+      {
+        title: "بررسی وضعیت تسویه پروژه",
+        body: "در تب «استقرار و تحویل» فضای کاری پروژه، وضعیت تسویهٔ مالی نمایش داده می‌شود. پس از تسویه حساب، هر دو مسیر دریافت و استقرار فعال می‌شوند.",
+        mock: {
+          kind: "browser",
+          url: `${PLATFORM}/projects/…`,
+          body: [
+            { t: "heading", label: "استقرار و تحویل پروژه" },
+            { t: "card", title: "وضعیت تسویه حساب", text: "تسویه‌شده و آماده تحویل کامل", badge: "فعال", hl: 1 },
+          ],
+        },
+      },
+      {
+        title: "دانلود کامل سورس‌کد (ZIP)",
+        body: "با کلیک روی «دانلود فایل ZIP کامل»، تمام فایل‌های پروژه در قالب یک آرشیو استاندارد قابل اجرا دانلود می‌شود و بدون هیچ وابستگی به پلتفرم در اختیار شماست.",
+        mock: {
+          kind: "browser",
+          url: `${PLATFORM}/projects/…`,
+          body: [
+            { t: "card", title: "خروجی کامل سورس‌کد", text: "شامل تمام ماژول‌ها، پیکربندی و README", badge: "ZIP" },
+            { t: "button", label: "دانلود فایل ZIP کامل", hl: 1 },
+          ],
+        },
+      },
+      {
+        title: "انتشار روی زیردامنهٔ پلتفرم و دامنهٔ اختصاصی",
+        body: "در بخش استقرار زیردامنه، دورهٔ میزبانی (ماهیانه، سه‌ماهه، شش‌ماهه یا سالیانه) را انتخاب و پرداخت کنید تا سایت بلافاصله روی زیردامنه آنلاین شود و امکان اتصال دامنهٔ اختصاصی فراهم گردد.",
+        mock: {
+          kind: "browser",
+          url: `${PLATFORM}/projects/…`,
+          body: [
+            { t: "row", items: [{ t: "card", title: "ماهیانه", text: "۳۰ روز" }, { t: "card", title: "سالیانه", text: "۳۶۵ روز", badge: "به‌صرفه", hl: 1 }] },
+            { t: "button", label: "پرداخت و انتشار روی زیردامنه", hl: 2 },
+          ],
+        },
+      },
+    ],
+  },
+
+  "android-apk": {
+    id: "android-apk",
+    title: "ساخت اپلیکیشن اندروید (APK) و اتصال به بک‌اند",
+    summary: "اتصال GitHub منحصراً برای بیلد APK اندروید است و برای اپ‌های آنلاین، نشانی API زیردامنه به‌صورت خودکار متصل می‌شود.",
+    image: "/guides/android-apk.jpg",
+    steps: [
+      {
+        title: "اتصال حساب GitHub (ویژه اپ اندروید)",
+        body: "در «تنظیمات ← اتصال GitHub»، حساب خود را وصل کنید. برای پروژه‌های وب‌سایت هیچ نیازی به اتصال GitHub وجود ندارد.",
+        mock: {
+          kind: "browser",
+          url: `${PLATFORM}/settings`,
+          body: [
+            { t: "card", title: "اتصال GitHub", text: "منحصراً برای ساخت خروجی APK اندروید", badge: "متصل", hl: 1 },
+          ],
+        },
+      },
+      {
+        title: "اتصال خودکار بک‌اند (API_URL) برای اپ‌های آنلاین",
+        body: "اگر اپلیکیشن اندروید شما نیازمند سرور آنلاین باشد، پلتفرم به‌صورت خودکار زیردامنهٔ پروژه را فعال کرده و آدرس آن را به‌عنوان API_URL در بیلد APK تنظیم می‌کند.",
+        mock: {
+          kind: "browser",
+          url: `${PLATFORM}/projects/…`,
+          body: [
+            { t: "card", title: "اتصال خودکار API زیردامنه", text: "API_URL=https://my-app.platform.ir", badge: "خودکار", hl: 1 },
+          ],
+        },
+      },
+      {
+        title: "تولید و دانلود فایل نصب APK",
+        body: "سپس گزینه «ساخت فایل APK» را بزنید تا پایپ‌لاین خودکار بستهٔ نصب اندروید را کامپایل و لینک دانلود مستقیم آن را نمایش دهد.",
+        mock: {
+          kind: "browser",
+          url: `${PLATFORM}/projects/…`,
+          body: [
+            { t: "button", label: "ساخت و دریافت فایل APK", hl: 1 },
+            { t: "card", title: "فایل آماده نصب", text: "app-release.apk", badge: "آماده" },
+          ],
+        },
+      },
+    ],
+  },
+
+  "wallet-billing": {
+    id: "wallet-billing",
+    title: "کیف پول، ارز نمایش (تومان / تتر) و پرداخت",
+    summary: "انتخاب ارز نمایش و تغییر زبان یا تم در تنظیمات حساب کاربری، به همراه شارژ کیف پول از طریق درگاه بانکی و ارز دیجیتال.",
+    image: "/guides/wallet-billing.jpg",
+    steps: [
+      {
+        title: "انتخاب زبان، تم و ارز نمایش در تنظیمات",
+        body: "در صفحه «تنظیمات ← زبان، ظاهر و ارز نمایش»، زبان رابط کاربری، حالت روشن/تاریک و واحد نمایش قیمت‌ها (تومان یا تتر USDT) را تنظیم کنید.",
+        mock: {
+          kind: "browser",
+          url: `${PLATFORM}/settings#preferences`,
+          body: [
+            { t: "heading", label: "زبان، ظاهر و ارز نمایش" },
+            { t: "row", items: [{ t: "card", title: "زبان و تم", text: "فارسی · روشن/تاریک" }, { t: "card", title: "واحد قیمت", text: "تومان / تتر (USDT)", hl: 1 }] },
+          ],
+        },
+      },
+      {
+        title: "شارژ کیف پول یا خرید اشتراک",
+        body: "در صفحه «طرح‌ها و تعرفه‌ها» یا «پنل کاربری ← اشتراک و کیف پول»، مبلغ دلخواه یا طرح را با درگاه بانکی شتاب یا کیف پول رمزارزی پرداخت نمایید.",
+        mock: {
+          kind: "browser",
+          url: `${PLATFORM}/account`,
+          body: [
+            { t: "button", label: "پرداخت با درگاه بانکی زرین‌پال", hl: 1 },
+            { t: "button", label: "پرداخت با رمزارز (USDT / TON / BTC)", variant: "secondary", hl: 2 },
+          ],
+        },
+      },
+    ],
+  },
+
+  "smart-support": {
+    id: "smart-support",
+    title: "پشتیبانی هوشمند و پیگیری تیکت‌ها",
+    summary: "استفاده از دستیار هوشمند پایین صفحه برای پاسخ فوری بر اساس وضعیت پروژه و ثبت تیکت رسمی برای تیم پشتیبانی.",
+    steps: [
+      {
+        title: "گفت‌وگو با دستیار هوشمند",
+        body: "در هر صفحه روی دکمه «پشتیبانی هوشمند» در گوشهٔ پایین صفحه کلیک کنید. دستیار وضعیت صفحه و پروژهٔ فعلی را تشخیص داده و راهنمایی دقیق ارائه می‌دهد.",
+        mock: {
+          kind: "browser",
+          url: `${PLATFORM}/dashboard`,
+          body: [
+            { t: "heading", label: "پشتیبانی هوشمند Idea2App" },
+            { t: "card", title: "دستیار هوشمند", text: "پاسخ فوری درباره ZIP، زیردامنه و APK", hl: 1 },
+          ],
+        },
+      },
+      {
+        title: "ارجاع به پشتیبانی انسانی و مشاهدهٔ پاسخ",
+        body: "در صورت نیاز می‌توانید با یک کلیک گفتگو را به‌عنوان تیکت رسمی ثبت کنید و پاسخ پشتیبان را در همین پنجره یا «پنل کاربری ← پرداخت‌ها و پشتیبانی» ببینید.",
+        mock: {
+          kind: "browser",
+          url: `${PLATFORM}/account`,
+          body: [
+            { t: "button", label: "ارسال به پشتیبانی انسانی (ثبت تیکت)", hl: 1 },
+            { t: "card", title: "وضعیت تیکت", text: "پاسخ‌داده‌شده توسط تیم پشتیبانی", badge: "پاسخ" },
+          ],
+        },
+      },
+    ],
+  },
+
   login: {
     id: "login",
     title: "ثبت‌نام و ورود (Google، GitHub یا کد ایمیل)",
@@ -109,8 +316,9 @@ export const GUIDES: Record<GuideId, Guide> = {
 
   github: {
     id: "github",
-    title: "اتصال حساب GitHub",
-    summary: "کد اپ در یک Repository خصوصی در حساب GitHub خودتان ذخیره و همان‌جا Build می‌شود.",
+    title: "اتصال حساب GitHub (ویژه ساخت APK اندروید)",
+    summary: "اتصال GitHub منحصراً برای ساخت خروجی APK اپلیکیشن‌های اندروید به کار می‌رود؛ برای وب‌سایت‌ها خروجی ZIP و استقرار زیردامنه آماده است.",
+    image: "/guides/android-apk.jpg",
     steps: [
       {
         title: "اگر حساب GitHub ندارید، بسازید",
@@ -506,84 +714,15 @@ export const GUIDES: Record<GuideId, Guide> = {
     ],
   },
 
-  "vercel-neon": {
-    id: "vercel-neon",
-    title: "میزبانی رایگان خودکار: Vercel + Neon",
-    summary:
-      "ساده‌ترین مسیر رایگان، بدون نیاز به کارت بانکی: Idea2App پروژه Vercel و دیتابیس Neon را خودش می‌سازد و مستقر می‌کند. فقط دو کلید لازم است.",
-    steps: [
-      {
-        title: "ساخت حساب Vercel و توکن",
-        body: "در vercel.com با همان حساب GitHub ثبت‌نام کنید (طرح Hobby رایگان است). سپس به Account Settings ← Tokens بروید، Create را بزنید و توکن را کپی کنید.",
-        mock: {
-          kind: "browser",
-          url: "vercel.com/account/settings/tokens",
-          body: [
-            { t: "heading", label: "Tokens" },
-            { t: "input", label: "Token name", value: "idea2app", mono: true },
-            { t: "select", label: "Expiration", value: "1 year" },
-            { t: "button", label: "Create", hl: 1 },
-            { t: "code", value: "vcp_xxxxxxxxxxxxxxxxxxxx", hl: 2 },
-          ],
-        },
-      },
-      {
-        title: "دسترسی Vercel به GitHub",
-        body: "در Vercel، Settings ← Git ← GitHub را باز کنید و اپ Vercel را با دسترسی All repositories نصب کنید تا Vercel بتواند Repositoryهای ساخته‌شده را Deploy کند.",
-        mock: {
-          kind: "browser",
-          url: "github.com/apps/vercel/installations/new",
-          body: [
-            { t: "check", label: "All repositories", on: true, hl: 1 },
-            { t: "button", label: "Install", hl: 2 },
-          ],
-        },
-      },
-      {
-        title: "کلید API نئون",
-        body: "در console.neon.tech ثبت‌نام کنید (رایگان)، به Account settings ← API keys بروید و Create new API key را بزنید.",
-        mock: {
-          kind: "browser",
-          url: "console.neon.tech/app/settings/api-keys",
-          body: [{ t: "button", label: "Create new API key", hl: 1 }, { t: "code", value: "napi_xxxxxxxxxxxxxxxx", hl: 2 }],
-        },
-      },
-      {
-        title: "کلیدها را در Idea2App ذخیره کنید",
-        body: "در «اتصال‌ها و کلیدها» توکن Vercel و کلید Neon را Paste و ذخیره کنید. کلیدها رمزنگاری‌شده نگه‌داری می‌شوند.",
-        mock: {
-          kind: "browser",
-          url: `${PLATFORM}/settings`,
-          body: [
-            { t: "input", label: "Vercel Access Token", value: "••••••••", mono: true, hl: 1 },
-            { t: "input", label: "Neon API Key", value: "••••••••", mono: true, hl: 2 },
-            { t: "button", label: "ذخیره" },
-          ],
-        },
-      },
-      {
-        title: "استقرار با یک دکمه",
-        body: "در صفحه پروژه، مرحله «اجرا روی سرور»، دکمه «ساخت دیتابیس Neon و استقرار روی Vercel» را بزنید. بعد از چند دقیقه نشانی ‎*.vercel.app‎ نمایش داده می‌شود.",
-        mock: {
-          kind: "browser",
-          url: `${PLATFORM}/projects/…`,
-          body: [
-            { t: "button", label: "ساخت دیتابیس Neon و استقرار روی Vercel", hl: 1 },
-            { t: "card", title: "وضعیت: ✅ فعال", text: "https://my-app.vercel.app", hl: 2 },
-          ],
-        },
-      },
-    ],
-  },
-
   payment: {
     id: "payment",
-    title: "خرید اشتراک",
-    summary: "با کارت بانکی ایران (زرین‌پال، تومان) یا کارت بین‌المللی (Stripe، دلار). هر خرید ۳۰ روز اعتبار دارد.",
+    title: "خرید اشتراک، شارژ کیف پول و پرداخت",
+    summary: "پرداخت با درگاه بانکی زرین‌پال (تومان) یا شبکه‌های ارز دیجیتال (تتر، TON، BTC). نمایش قیمت‌ها در پنل کاربری قابل تغییر بین تومان و تتر است.",
+    image: "/guides/wallet-billing.jpg",
     steps: [
       {
-        title: "طرح را انتخاب کنید",
-        body: "از منوی بالا وارد «اشتراک» شوید. سقف‌های هر طرح (توکن در هر ۵ ساعت و در هفته) زیر نام آن نوشته شده است.",
+        title: "طرح یا مبلغ شارژ را انتخاب کنید",
+        body: "از منوی بالا وارد «طرح‌ها و تعرفه‌ها» شوید. سقف‌های هر طرح (توکن در هر ۵ ساعت و در هفته) به‌صورت شفاف درج شده است.",
         mock: {
           kind: "browser",
           url: `${PLATFORM}/pricing`,
@@ -600,37 +739,24 @@ export const GUIDES: Record<GuideId, Guide> = {
         },
       },
       {
-        title: "روش پرداخت",
-        body: "«پرداخت تومانی (زرین‌پال)» برای کارت‌های بانکی ایران است و «پرداخت دلاری (Stripe)» برای کارت‌های بین‌المللی.",
+        title: "روش پرداخت را انتخاب کنید",
+        body: "«درگاه بانکی زرین‌پال» برای کارت‌های بانکی شتاب و «پرداخت رمزارزی (USDT TRC20 / TON / BTC)» برای پرداخت دلاری/تتری در دسترس است.",
         mock: {
           kind: "browser",
           url: `${PLATFORM}/pricing`,
           body: [
             { t: "button", label: "پرداخت تومانی (زرین‌پال)", hl: 1 },
-            { t: "button", label: "پرداخت دلاری (Stripe)", variant: "secondary", hl: 2 },
+            { t: "button", label: "پرداخت با رمزارز (USDT / TON / BTC)", variant: "secondary", hl: 2 },
           ],
         },
       },
       {
-        title: "پرداخت در درگاه",
-        body: "در صفحه درگاه شماره کارت، CVV2، تاریخ انقضا و رمز دوم را وارد کنید. بعد از پرداخت خودکار به Idea2App برمی‌گردید.",
-        mock: {
-          kind: "browser",
-          url: "payment.zarinpal.com/pg/StartPay/…",
-          body: [
-            { t: "input", label: "شماره کارت", value: "6037 •••• •••• ••••", mono: true },
-            { t: "row", items: [{ t: "input", label: "CVV2", value: "•••" }, { t: "input", label: "رمز دوم", value: "••••••" }] },
-            { t: "button", label: "پرداخت", hl: 1 },
-          ],
-        },
-      },
-      {
-        title: "اشتراک فعال شد",
-        body: "پیام «پرداخت موفق بود» نمایش داده می‌شود و طرح جدید همان لحظه فعال است. خرید دوباره همان طرح، ۳۰ روز به اعتبار فعلی اضافه می‌کند.",
+        title: "تکمیل تراکنش در درگاه امن",
+        body: "پس از تکمیل پرداخت در درگاه بانکی یا ثبت کد تراکنش رمزارز، اشتراک یا موجودی کیف پول شما فعال خواهد شد.",
         mock: {
           kind: "browser",
           url: `${PLATFORM}/pricing?payment=paid`,
-          body: [{ t: "card", title: "✅ پرداخت موفق بود", text: "طرح پلاس تا ۳۰ روز دیگر فعال است", badge: "فعال", hl: 1 }],
+          body: [{ t: "card", title: "پرداخت موفق بود", text: "طرح انتخابی با اعتبار ۳۰ روزه فعال شد", badge: "فعال", hl: 1 }],
         },
       },
     ],

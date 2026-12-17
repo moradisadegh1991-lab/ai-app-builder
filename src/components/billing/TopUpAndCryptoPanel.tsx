@@ -41,6 +41,7 @@ export function TopUpAndCryptoPanel({
   currency,
   zarinpalAvailable = false,
   cryptoNetworks = [],
+  usdToTomanRate,
 }: {
   payments: PaymentGatewayConfig;
   extraTokenPricing: { tomanPer100k: number; usdPer100k: number };
@@ -50,6 +51,7 @@ export function TopUpAndCryptoPanel({
   currency?: DisplayCurrency;
   zarinpalAvailable?: boolean;
   cryptoNetworks?: CryptoNetwork[];
+  usdToTomanRate?: number;
 }) {
   const { lang } = useLanguage();
   const router = useRouter();
@@ -71,9 +73,11 @@ export function TopUpAndCryptoPanel({
   const topupToman = Math.round(units * extraTokenPricing.tomanPer100k);
   const topupUsd = Number((units * extraTokenPricing.usdPer100k).toFixed(2));
   const usdRateApprox =
-    extraTokenPricing.usdPer100k > 0
-      ? Math.max(10_000, Math.round(extraTokenPricing.tomanPer100k / extraTokenPricing.usdPer100k))
-      : 65_000;
+    usdToTomanRate && usdToTomanRate >= 1_000
+      ? usdToTomanRate
+      : extraTokenPricing.usdPer100k > 0
+        ? Math.max(10_000, Math.round(extraTokenPricing.tomanPer100k / extraTokenPricing.usdPer100k))
+        : 65_000;
   const walletUsd = Number(Math.max(1, walletToman / usdRateApprox).toFixed(2));
   const selectedPlanCfg = plans[plan] ?? DEFAULT_DYNAMIC_PLANS[plan];
 

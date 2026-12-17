@@ -1,9 +1,14 @@
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, ne, or } from "drizzle-orm";
 import { Header } from "@/components/Header";
 import { AccountDashboard } from "@/components/account/AccountDashboard";
 import { cookies } from "next/headers";
-import { configuredCryptoNetworks, listCryptoOrders, resolvedPaymentGateways } from "@/lib/billing/crypto-payments";
-import { availableGateways } from "@/lib/billing/payments";
+import {
+  configuredCryptoNetworks,
+  listCryptoOrders,
+  resolvedPaymentGateways,
+  resolvedRuntimeCryptoState,
+} from "@/lib/billing/crypto-payments";
+import { availableGateways, availableGatewaysRuntime } from "@/lib/billing/payments";
 import { BILLING_REGION_COOKIE, paymentMethodsFor, resolveBillingRegion } from "@/lib/billing/region";
 import { BILLING_CURRENCY_COOKIE, resolveDisplayCurrency } from "@/lib/billing/currency";
 import { listWalletLedger, walletBalanceToman } from "@/lib/billing/wallet";
@@ -21,16 +26,23 @@ export default async function AccountPage() {
   const user = await requirePageUser();
   const role = resolveUserRole(user.email, user.id);
   const cfg = getPlatformConfig();
-  const [cookieStore, lang] = await Promise.all([cookies(), getServerLanguage()]);
+  const [cookieStore, lang, cryptoState, activeGateways] = await Promise.all([
+    cookies(),
+    getServerLanguage(),
+    resolvedRuntimeCryptoState().catch(() => null),
+    availableGatewaysRuntime().catch(() => availableGateways()),
+  ]);
   const region = resolveBillingRegion(cookieStore.get(BILLING_REGION_COOKIE)?.value, lang);
   const displayCurrency = resolveDisplayCurrency(cookieStore.get(BILLING_CURRENCY_COOKIE)?.value, lang);
-  const cryptoNetworks = configuredCryptoNetworks(cfg);
+  const runtimePayments = cryptoState?.payments ?? resolvedPaymentGateways(cfg);
+  const cryptoNetworks = cryptoState?.networks ?? configuredCryptoNetworks(cfg);
+  const usdToTomanRate = cryptoState?.settings.crypto.usdToToman ?? env.usdToToman();
   const methods = paymentMethodsFor(region, {
-    zarinpal: availableGateways().includes("zarinpal"),
+    zarinpal: activeGateways.includes("zarinpal"),
     crypto: cryptoNetworks.length > 0,
   });
 
-  const [usage, projects, payments, myCryptoOrders, walletToman, walletEntries, usageDashboard] = await Promise.all([
+  const [usage, projects, payments, myCryptoOrders, walletToman, walletEntries, usageDashboard, dbTickets] = await Promise.all([
     usageSummary(user.id),
     db()
       .select({
@@ -64,10 +76,37 @@ export default async function AccountPage() {
     walletBalanceToman(user.id),
     listWalletLedger(user.id, 15),
     loadUserUsageDashboard(user.id, 30),
+    db()
+      .select()
+      .from(schema.supportTickets)
+      .where(or(eq(schema.supportTickets.userId, user.id), eq(schema.supportTickets.email, user.email.toLowerCase())))
+      .orderBy(desc(schema.supportTickets.createdAt))
+      .limit(50)
+      .catch(() => []),
   ]);
-  const myTickets = cfg.supportTickets.filter(
+  const legacyTickets = cfg.supportTickets.filter(
     (t) => t.userId === user.id || t.email.toLowerCase() === user.email.toLowerCase(),
   );
+  const seenTicketIds = new Set<string>();
+  const myTickets = [
+    ...dbTickets.map((t) => ({
+      id: t.id,
+      userId: t.userId,
+      email: t.email,
+      stage: t.stage,
+      language: (t.language === "en" || t.language === "ar" ? t.language : "fa") as "fa" | "ar" | "en",
+      message: t.message,
+      status: t.status,
+      reply: t.reply ?? undefined,
+      createdAt: t.createdAt.toISOString(),
+      updatedAt: t.updatedAt.toISOString(),
+    })),
+    ...legacyTickets,
+  ].filter((t) => {
+    if (seenTicketIds.has(t.id)) return false;
+    seenTicketIds.add(t.id);
+    return true;
+  });
 
   return (
     <div className="min-h-dvh">
@@ -89,12 +128,12 @@ export default async function AccountPage() {
           payments={payments.map((p) => ({ ...p, createdAt: p.createdAt.toISOString() }))}
           cryptoOrders={myCryptoOrders}
           tickets={myTickets}
-          paymentGateways={resolvedPaymentGateways(cfg)}
+          paymentGateways={runtimePayments}
           extraTokenPricing={cfg.extraTokenPricing}
           plans={cfg.plans}
           billing={{ region, currency: displayCurrency, zarinpalAvailable: methods.includes("zarinpal"), cryptoNetworks }}
           wallet={{ balanceToman: walletToman, entries: walletEntries }}
-          usageDashboard={{ data: usageDashboard, usdToTomanRate: env.usdToToman() }}
+          usageDashboard={{ data: usageDashboard, usdToTomanRate }}
         />
       </main>
     </div>

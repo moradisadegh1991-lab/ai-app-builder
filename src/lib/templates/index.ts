@@ -224,8 +224,7 @@ Play requires a release keystore stored in GitHub Secrets.`;
 Hono API in \`server/app.ts\` mounted at \`/api\`, PostgreSQL via postgres.js (\`DATABASE_URL\`),
 schema in \`db/schema.sql\`.
 
-- VPS: \`npm run server\` (the deploy agent runs it as a systemd service behind Caddy).
-- Vercel: \`api/index.ts\` + \`vercel.json\` run the same app as one function.
+- Server runtime: \`npm run server\` (managed hosting or self-hosted container behind HTTPS).
 `
     : "";
   return `# ${spec.appName}

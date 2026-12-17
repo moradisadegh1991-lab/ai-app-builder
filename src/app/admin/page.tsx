@@ -97,7 +97,7 @@ export default async function AdminOverviewPage() {
           className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
         >
           <Link
-            href="/admin/revenue"
+            href="/admin/finance?tab=revenue"
             className="group rounded-2xl border border-line bg-surface p-5 shadow-xs transition hover:border-primary-line"
           >
             <div className="flex items-center justify-between text-xs text-muted">
@@ -166,7 +166,7 @@ export default async function AdminOverviewPage() {
           </Link>
 
           <Link
-            href="/admin/ai-pricing"
+            href="/admin/models"
             className="group rounded-2xl border border-line bg-surface p-5 shadow-xs transition hover:border-primary-line"
           >
             <div className="flex items-center justify-between text-xs text-muted">
@@ -232,26 +232,37 @@ export default async function AdminOverviewPage() {
                   icon: "layers" as const,
                 },
                 {
-                  href: "/admin/revenue",
-                  title: pickLang(lang, "FinOps و درآمد", "FinOps والإيرادات", "FinOps & Revenue"),
+                  href: "/admin/finance",
+                  title: pickLang(lang, "مالی، پرداخت و درآمد", "المالية، الدفع والإيرادات", "Finance, Gateways & Revenue"),
                   desc: pickLang(
                     lang,
-                    "حاشیه سود، نقطه سربه‌سر و سفارش‌ها",
-                    "هامش الربح، نقطة التعادل والطلبات",
-                    "Margins, break-even progress, and orders",
+                    "درگاه بانکی، رمزارز، نرخ میزبانی، حاشیه سود و سفارش‌ها",
+                    "البوابة البنكية، العملات الرقمية، الإيرادات والطلبات",
+                    "Gateways, crypto wallets, hosting tariffs, margins, and orders",
                   ),
-                  icon: "activity" as const,
+                  icon: "credit-card" as const,
                 },
                 {
-                  href: "/admin/ai-pricing",
-                  title: pickLang(lang, "تعرفه مدل‌های AI", "تسعير نماذج AI", "AI Model Tariffs"),
+                  href: "/admin/models",
+                  title: pickLang(lang, "مدل‌ها، ایجنت‌ها و تعرفه AI", "النماذج والوكلاء والتسعير", "AI Models, Agents & Tariffs"),
                   desc: pickLang(
                     lang,
-                    "تنظیم نرخ تومانی مدل‌های لیارا و آروان",
-                    "ضبط أسعار التومان لنماذج ليارا وآروان",
-                    "Configure Toman tariffs for Liara & Arvan models",
+                    "تنظیم مدل هر ایجنت، سلامت درگاه و نرخ تومانی توکن",
+                    "تخصيص نماذج الوكلاء، صحة النماذج وأسعار التوكن",
+                    "Configure per-agent routing, model health, and Toman tariffs",
                   ),
                   icon: "zap" as const,
+                },
+                {
+                  href: "/admin/support",
+                  title: pickLang(lang, "صندوق تیکت‌های پشتیبانی", "صندوق تذاكر الدعم", "Support Ticket Inbox"),
+                  desc: pickLang(
+                    lang,
+                    "بررسی درخواست‌های پشتیبانی کاربران و ارسال پاسخ رسمی",
+                    "مراجعة تذاكر المستخدمين والرد عليها",
+                    "Review user support tickets and respond",
+                  ),
+                  icon: "chat" as const,
                 },
               ].map((card) => (
                 <Link

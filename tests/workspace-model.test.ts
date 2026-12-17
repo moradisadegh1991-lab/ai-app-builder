@@ -39,35 +39,35 @@ describe("workspace model", () => {
     expect(sections.some((s) => s.id === "preview")).toBe(false);
   });
 
-  it("moves to code after approval and to build once code exists", () => {
+  it("moves to code after approval and to build for apps or deploy for websites once code exists", () => {
     expect(currentSection(view({ spec: {}, specApprovedAt: "x" }))).toBe("code");
-    expect(currentSection(view({ spec: {}, specApprovedAt: "x", generation: code, status: "generated" }))).toBe("build");
+    expect(currentSection(view({ spec: {}, specApprovedAt: "x", generation: code, status: "generated" }))).toBe("deploy");
+    expect(currentSection(view({ kind: "app", spec: {}, specApprovedAt: "x", generation: code, status: "generated" }))).toBe("build");
   });
 
-  it("asks to connect GitHub before anything is pushed", () => {
-    expect(nextAction(view({ spec: {}, specApprovedAt: "x", generation: code, status: "generated" }), false).title).toBe("اتصال GitHub");
+  it("asks to connect GitHub only for Android apps, and offers ZIP/subdomain for websites", () => {
+    expect(nextAction(view({ kind: "app", spec: {}, specApprovedAt: "x", generation: code, status: "generated" }), false).title).toBe("اتصال GitHub");
+    expect(nextAction(view({ kind: "website", spec: {}, specApprovedAt: "x", generation: code, status: "generated" }), false).title).toBe("دریافت ZIP یا استقرار روی زیردامنه");
   });
 
   it("flags a failed build as an error and suggests repair", () => {
-    const failed = view({ spec: {}, specApprovedAt: "x", generation: code, status: "pushed", build: build("failure") });
+    const failed = view({ kind: "app", spec: {}, specApprovedAt: "x", generation: code, status: "pushed", build: build("failure") });
     expect(workspaceSections(failed, false).find((s) => s.id === "build")!.state).toBe("error");
     expect(nextAction(failed, true).title).toBe("اصلاح خطای Build");
   });
 
-  it("shows a running build and the live preview only when the site is deployed", () => {
-    const running = view({ spec: {}, specApprovedAt: "x", generation: code, status: "pushed", build: build(null, "in_progress") });
+  it("shows a running build and the live preview only when the site is published", () => {
+    const running = view({ kind: "app", spec: {}, specApprovedAt: "x", generation: code, status: "pushed", build: build(null, "in_progress") });
     expect(workspaceSections(running, false).find((s) => s.id === "build")!.state).toBe("running");
 
     const live = view({
       spec: {},
       specApprovedAt: "x",
       generation: code,
-      status: "pushed",
-      repo: { owner: "o", name: "r", url: "https://github.com/o/r" },
-      build: build("success"),
-      deployment: { status: "ready", url: "https://cafe.vercel.app" },
+      status: "generated",
+      managedPublish: { status: "live", subdomain: "cafe", previewPath: "/sites/cafe" },
     });
-    expect(workspaceFacts(live).previewUrl).toBe("https://cafe.vercel.app");
+    expect(workspaceFacts(live).previewUrl).toBe("/sites/cafe");
     expect(workspaceSections(live, false).some((s) => s.id === "preview")).toBe(true);
     expect(currentSection(live)).toBe("overview");
   });
@@ -136,10 +136,8 @@ describe("workspace model", () => {
       spec: {},
       specApprovedAt: "x",
       generation: code,
-      status: "pushed",
-      repo: { owner: "o", name: "r", url: "https://github.com/o/r" },
-      build: build("success"),
-      deployment: { status: "ready", url: "https://cafe.vercel.app" },
+      status: "generated",
+      managedPublish: { status: "live", subdomain: "cafe", previewPath: "/sites/cafe" },
     };
 
     const unsettled = view({

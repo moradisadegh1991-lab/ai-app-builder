@@ -12,11 +12,11 @@ interface IntegrationSummary {
   metadata: Record<string, string>;
 }
 
-type MetaField = "teamId" | "orgId" | "model";
-type ServiceGroup = "infrastructure" | "ai";
+type MetaField = "model";
+type ServiceGroup = "ai";
 
 interface ServiceConfig {
-  id: "vercel" | "neon" | "openai" | "anthropic" | "gemini";
+  id: "openai" | "anthropic" | "gemini";
   title: string;
   subtitle: string;
   description: string;
@@ -31,62 +31,6 @@ interface ServiceConfig {
 
 function getServices(lang: AppLanguage): ServiceConfig[] {
   return [
-    {
-      id: "vercel",
-      title: "Vercel",
-      subtitle: pickLang(lang, "پلتفرم انتشار", "منصة النشر", "Deployment Platform"),
-      description: pickLang(
-        lang,
-        "برای استقرار نسخه وب اپلیکیشن و اجرای فرآیند انتشار پروژه‌ها.",
-        "لنشر نسخة الويب من التطبيقات وتشغيل عملية نشر المشاريع.",
-        "Deploy web applications and run automated project releases.",
-      ),
-      secretLabel: pickLang(
-        lang,
-        "توکن دسترسی Vercel",
-        "رمز وصول Vercel",
-        "Vercel Access Token",
-      ),
-      helpUrl: "https://vercel.com/account/settings/tokens",
-      meta: {
-        field: "teamId",
-        label: pickLang(
-          lang,
-          "شناسه تیم — Team ID (اختیاری)",
-          "معرّف الفريق — Team ID (اختياري)",
-          "Team ID (optional)",
-        ),
-        placeholder: "team_xxx",
-      },
-    },
-    {
-      id: "neon",
-      title: "Neon",
-      subtitle: pickLang(
-        lang,
-        "دیتابیس PostgreSQL",
-        "قاعدة بيانات PostgreSQL",
-        "PostgreSQL Database",
-      ),
-      description: pickLang(
-        lang,
-        "برای ایجاد و مدیریت دیتابیس PostgreSQL اختصاصی پروژه‌ها.",
-        "لإنشاء وإدارة قواعد بيانات PostgreSQL مخصّصة للمشاريع.",
-        "Provision and manage dedicated PostgreSQL databases for projects.",
-      ),
-      secretLabel: pickLang(lang, "کلید API نئون (Neon)", "مفتاح Neon API", "Neon API Key"),
-      helpUrl: "https://console.neon.tech/app/settings/api-keys",
-      meta: {
-        field: "orgId",
-        label: pickLang(
-          lang,
-          "شناسه سازمان — Organization ID (اختیاری)",
-          "معرّف المؤسسة — Organization ID (اختياري)",
-          "Organization ID (optional)",
-        ),
-        placeholder: "org-xxx",
-      },
-    },
     {
       id: "openai",
       title: "OpenAI",
@@ -181,18 +125,13 @@ export function SettingsForm({
 }: {
   initial: IntegrationSummary[];
   providers: ProviderInfo[];
-  serviceGroup: ServiceGroup;
+  serviceGroup?: ServiceGroup;
 }) {
+  void serviceGroup;
   const { lang } = useLanguage();
   const [integrations, setIntegrations] = useState(initial);
 
-  const services = getServices(lang).filter((service) =>
-    serviceGroup === "infrastructure"
-      ? service.id === "vercel" || service.id === "neon"
-      : service.id === "openai" ||
-        service.id === "anthropic" ||
-        service.id === "gemini",
-  );
+  const services = getServices(lang);
 
   function updateIntegrations(next: IntegrationSummary[]) {
     setIntegrations((previous) => {
@@ -398,15 +337,11 @@ function ServiceCard({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex min-w-0 items-start gap-3">
             <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-surface-3 text-xs font-black text-fg-2">
-              {service.id === "vercel"
-                ? "V"
-                : service.id === "neon"
-                  ? "N"
-                  : service.id === "openai"
-                    ? "AI"
-                    : service.id === "anthropic"
-                      ? "CL"
-                      : "G"}
+              {service.id === "openai"
+                ? "AI"
+                : service.id === "anthropic"
+                  ? "CL"
+                  : "G"}
             </div>
 
             <div className="min-w-0">

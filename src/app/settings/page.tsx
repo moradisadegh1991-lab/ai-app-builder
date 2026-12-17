@@ -3,6 +3,8 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { Header } from "@/components/Header";
 import { Icon } from "@/components/ui/Icon";
+import { LanguageSwitcher } from "@/components/LanguageProvider";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { CurrencyToggle } from "@/components/billing/CurrencyToggle";
 import { SpendCapCard } from "@/components/billing/SpendCapCard";
 import { SettingsForm } from "@/components/SettingsForm";
@@ -12,9 +14,9 @@ import { ServiceHealthPanel } from "@/components/ServiceHealthPanel";
 import { providerAvailability } from "@/lib/ai";
 import { BILLING_CURRENCY_COOKIE, resolveDisplayCurrency } from "@/lib/billing/currency";
 import { userMonthlySpendStatus } from "@/lib/billing/spend-cap";
-import { env } from "@/lib/env";
 import { usageSummary } from "@/lib/billing/subscription";
 import { listIntegrations } from "@/lib/integrations/store";
+import { getRuntimeUsdToToman } from "@/lib/platform/settings-store";
 import { requirePageUser } from "@/lib/session";
 import { isPricingAdmin } from "@/lib/ai/admin-pricing";
 import { getServerLanguage } from "@/lib/i18n-server";
@@ -109,12 +111,16 @@ function SectionHeading({
 function SettingsNav({ lang }: { lang: AppLanguage }) {
   const items = [
     {
+      href: "#preferences",
+      label: pickLang(lang, "زبان، تم و ارز", "اللغة والمظهر والعملة", "Language, Theme & Currency"),
+    },
+    {
       href: "#github",
-      label: pickLang(lang, "اتصال GitHub", "ربط GitHub", "GitHub Connection"),
+      label: pickLang(lang, "اتصال GitHub (ساخت APK)", "ربط GitHub (بناء APK)", "GitHub (APK Builds)"),
     },
     {
       href: "#api-keys",
-      label: pickLang(lang, "کلیدهای API", "مفاتيح API", "API Keys"),
+      label: pickLang(lang, "کلیدهای هوش مصنوعی", "مفاتيح الذكاء الاصطناعي", "AI API Keys"),
     },
     {
       href: "#services",
@@ -165,15 +171,15 @@ export default async function SettingsPage({
   ]);
   const { github, detail } = resolvedSearchParams;
 
-  const [integrations, providers, usage, cookieStore, spendCapStatus] = await Promise.all([
+  const [integrations, providers, usage, cookieStore, spendCapStatus, usdToTomanRate] = await Promise.all([
     listIntegrations(user.id),
     providerAvailability(user.id),
     usageSummary(user.id),
     cookies(),
     userMonthlySpendStatus(user.id),
+    getRuntimeUsdToToman(),
   ]);
   const displayCurrency = resolveDisplayCurrency(cookieStore.get(BILLING_CURRENCY_COOKIE)?.value, lang);
-  const usdToTomanRate = env.usdToToman();
 
   const githubConnected = integrations.some(
     (integration) => integration.provider === "github",
@@ -181,12 +187,6 @@ export default async function SettingsPage({
 
   const githubMessages = getGithubMessages(lang);
   const message = github ? githubMessages[github] : undefined;
-
-  const infrastructureIntegrations = integrations.filter(
-    (integration) =>
-      integration.provider === "vercel" ||
-      integration.provider === "neon",
-  );
 
   const aiIntegrations = integrations.filter(
     (integration) =>
@@ -255,26 +255,49 @@ export default async function SettingsPage({
           </div>
         </header>
 
-        {/* User Price Display Currency Preference (Toman / USDT) */}
+        {/* Unified Appearance, Language & Display Currency Preferences (Exclusive Location) */}
         <section
-          id="billing-currency"
-          className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-primary-line/70 bg-surface p-5 shadow-xs"
+          id="preferences"
+          className="glass-card animate-fade-up scroll-mt-24 p-5 sm:p-6"
         >
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-sm font-extrabold text-fg">
-              <Icon name="credit-card" size={16} className="text-primary" />
-              {pickLang(lang, "واحد نمایش قیمت‌ها (تومان / تتر)", "عملة عرض الأسعار (تومان / تيثر)", "Price display currency (Toman / USDT)")}
-            </div>
+          <div className="mb-4">
+            <h2 className="text-base font-extrabold text-fg">
+              {pickLang(
+                lang,
+                "تنظیمات زبان، ظاهر و ارز نمایش",
+                "تفضيلات اللغة والمظهر وعملة العرض",
+                "Language, Theme & Display Currency",
+              )}
+            </h2>
             <p className="mt-1 text-xs leading-6 text-muted">
               {pickLang(
                 lang,
-                "انتخاب کنید قیمت مدل‌های هوش مصنوعی، بسته‌ها و کیف پول به تومان نمایش داده شود یا به تتر (USDT).",
-                "اختر ما إذا كنت تريد عرض أسعار النماذج والباقات والمحفظة بالتومان الإيراني أو بالتيثر (USDT).",
-                "Choose whether AI model rates, packs, and wallet amounts display in Iranian Toman or Tether (USDT).",
+                "زبان رابط کاربری، حالت روشن/تاریک و واحد نمایش مبالغ (تومان یا تتر) را برای حساب خود تنظیم کنید.",
+                "اضبط لغة الواجهة، الوضع الفاتح أو الداكن، وعملة عرض الأسعار (تومان أو تيثر) لحسابك.",
+                "Configure interface language, light/dark theme, and pricing display currency (Toman or USDT) across your account.",
               )}
             </p>
           </div>
-          <CurrencyToggle initialCurrency={displayCurrency} />
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="flex flex-col justify-between gap-2 rounded-xl border border-line bg-surface-2 p-3.5">
+              <span className="text-xs font-bold text-fg-2">
+                {pickLang(lang, "زبان پلتفرم", "لغة المنصة", "Interface Language")}
+              </span>
+              <LanguageSwitcher />
+            </div>
+            <div className="flex flex-col justify-between gap-2 rounded-xl border border-line bg-surface-2 p-3.5">
+              <span className="text-xs font-bold text-fg-2">
+                {pickLang(lang, "تم نمایش", "مظهر العرض", "Color Theme")}
+              </span>
+              <ThemeToggle />
+            </div>
+            <div className="flex flex-col justify-between gap-2 rounded-xl border border-line bg-surface-2 p-3.5">
+              <span className="text-xs font-bold text-fg-2">
+                {pickLang(lang, "واحد نمایش قیمت", "عملة الأسعار", "Display Currency")}
+              </span>
+              <CurrencyToggle initialCurrency={displayCurrency} />
+            </div>
+          </div>
         </section>
 
         {/* Monthly Spend Cap & 50/80/100% Budget Alerts */}
@@ -435,9 +458,9 @@ export default async function SettingsPage({
               title={pickLang(lang, "اتصال GitHub", "ربط GitHub", "GitHub Connection")}
               description={pickLang(
                 lang,
-                "حساب GitHub برای ذخیره کد پروژه‌ها، ساخت Repository خصوصی و اجرای گردش کار Build استفاده می‌شود.",
-                "يُستخدم حساب GitHub لحفظ كود المشاريع وإنشاء مستودعات خاصة وتشغيل مسارات البناء.",
-                "Your GitHub account is used to store project code, create private repositories, and run build workflows.",
+                "اتصال GitHub منحصراً برای ساخت و تولید فایل نصب اندروید (APK) در مخازن شخصی استفاده می‌شود.",
+                "يُستخدم ربط GitHub حصرياً لبناء وإنتاج حزم أندرويد (APK) في مستودعاتك الشخصية.",
+                "GitHub connection is used strictly for compiling Android APK builds in your personal repositories.",
               )}
             />
 
@@ -551,73 +574,24 @@ export default async function SettingsPage({
               eyebrow={pickLang(lang, "کلیدهای دسترسی", "بيانات اعتماد API", "API CREDENTIALS")}
               title={pickLang(
                 lang,
-                "کلیدهای API و زیرساخت",
-                "مفاتيح API والبنية التحتية",
-                "API & Infrastructure Keys",
+                "کلیدهای شخصی هوش مصنوعی",
+                "مفاتيح الذكاء الاصطناعي الشخصية",
+                "Personal AI API Keys",
               )}
               description={pickLang(
                 lang,
-                "کلیدهای اختصاصی سرویس‌های انتشار و هوش مصنوعی را مدیریت کنید. مقدار کلید ذخیره‌شده قابل مشاهده نیست و برای جایگزینی باید کلید جدید وارد شود.",
-                "أدِر المفاتيح الخاصة لخدمات النشر والذكاء الاصطناعي. لا يمكن عرض قيمة المفتاح المحفوظ، ولاستبداله يجب إدخال مفتاح جديد.",
-                "Manage personal API keys for deployment and AI providers. Stored keys cannot be viewed again—enter a new key to replace one.",
+                "در صورت تمایل می‌توانید کلید اختصاصی سرویس‌های هوش مصنوعی را ثبت کنید. مقدار کلید ذخیره‌شده قابل مشاهده نیست.",
+                "يمكنك حفظ مفاتيحك الشخصية لمزوّدي الذكاء الاصطناعي. لا يمكن عرض قيمة المفتاح المحفوظ مجدداً.",
+                "Optionally store your personal AI provider credentials. Stored keys are encrypted and never displayed again.",
               )}
             />
-
-            <div className="mb-4 rounded-2xl border border-info-line bg-info-soft p-4">
-              <div className="flex items-start gap-3">
-                <span className="text-lg" aria-hidden="true">
-                  ⓘ
-                </span>
-
-                <div>
-                  <p className="text-sm font-bold text-info-fg">
-                    {pickLang(
-                      lang,
-                      "مدیریت اتصال‌های شخصی",
-                      "إدارة الاتصالات الشخصية",
-                      "Personal Key Priority",
-                    )}
-                  </p>
-
-                  <p className="mt-1 text-xs leading-6 text-info-fg">
-                    {pickLang(
-                      lang,
-                      "اگر کلید شخصی ثبت کنید، سیستم مطابق منطق فعلی از آن استفاده می‌کند. در صورت نبود کلید شخصی، کلید مرکزی پلتفرم در صورت پیکربندی در دسترس خواهد بود.",
-                      "إذا قمت بحفظ مفتاح شخصي، سيستخدمه النظام تلقائياً. وفي حال عدم وجود مفتاح شخصي، سيُستخدم المفتاح المركزي للمنصة إن كان مهيّأً.",
-                      "When you save a personal key, the platform uses it for your requests. Otherwise, the shared platform key is used when configured.",
-                    )}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="mb-6">
-              <h3 className="mb-3 text-sm font-extrabold text-fg">
-                {pickLang(
-                  lang,
-                  "زیرساخت و انتشار",
-                  "البنية التحتية والنشر",
-                  "Infrastructure & Deployment",
-                )}
-              </h3>
-
-              <SettingsForm
-                initial={infrastructureIntegrations.map((integration) => ({
-                  provider: integration.provider,
-                  secretHint: integration.secretHint,
-                  metadata: integration.metadata,
-                }))}
-                providers={providers}
-                serviceGroup="infrastructure"
-              />
-            </div>
 
             <div>
               <h3 className="mb-3 text-sm font-extrabold text-fg">
                 {pickLang(
                   lang,
-                  "ارائه‌دهندگان هوش مصنوعی",
-                  "مزوّدو الذكاء الاصطناعي",
+                  "کلیدهای مدل‌های هوش مصنوعی",
+                  "مفاتيح نماذج الذكاء الاصطناعي",
                   "AI Providers",
                 )}
               </h3>
@@ -793,22 +767,12 @@ export default async function SettingsPage({
 
             <div className="mt-4 flex flex-wrap gap-3">
               <GuideToggle
-                id="vercel-neon"
-                label={pickLang(
-                  lang,
-                  "آموزش دریافت توکن Vercel و کلید Neon",
-                  "دليل الحصول على رمز Vercel ومفتاح Neon",
-                  "How to get Vercel token & Neon key",
-                )}
-              />
-
-              <GuideToggle
                 id="github"
                 label={pickLang(
                   lang,
-                  "راهنمای اتصال GitHub",
-                  "دليل ربط GitHub",
-                  "GitHub Connection Guide",
+                  "راهنمای اتصال GitHub (ساخت APK)",
+                  "دليل ربط GitHub (بناء APK)",
+                  "GitHub Connection Guide (APK Builds)",
                 )}
               />
             </div>

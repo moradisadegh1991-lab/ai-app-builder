@@ -8,6 +8,9 @@ import { env } from "./env";
 import { HttpError } from "./http";
 import * as github from "./integrations/github";
 import { getIntegration } from "./integrations/store";
+import { getProjectSettlementStatus } from "./billing/project-settlement";
+import { getProjectHostingSubscription } from "./hosting-plans";
+import { managedPublishUrls, publishProjectToManagedSubdomain, resolveProjectBackendUrl } from "./managed-hosting";
 import { slugify } from "./templates";
 import { queryRows } from "./workflows/sql";
 
@@ -250,19 +253,27 @@ export async function startManagedApkBuild(
 
   const syncManagedBackendVar = async (targetOwner: string, targetRepo: string) => {
     if (!project.spec?.needsBackend) return;
-    const [[deployment], [agent]] = await Promise.all([
-      db().select().from(schema.deployments).where(eq(schema.deployments.projectId, project.id)).limit(1),
-      db().select().from(schema.vpsAgents).where(eq(schema.vpsAgents.projectId, project.id)).limit(1),
-    ]);
-    const backendUrl =
-      (deployment?.status === "ready" && deployment.url && /^https?:\/\//.test(deployment.url) ? deployment.url : null) ??
-      (agent?.status === "online" && agent.url && /^https?:\/\//.test(agent.url) ? agent.url : null);
+    let backendUrl = await resolveProjectBackendUrl(project.id);
+    if (!backendUrl && project.template !== "expo") {
+      try {
+        const [settlement, hosting] = await Promise.all([
+          getProjectSettlementStatus(user.id, user.email, project.id, Boolean(generation.files?.length)),
+          getProjectHostingSubscription(project.id, user.email, user.id),
+        ]);
+        if (settlement.settled && (hosting.exempt || hosting.active)) {
+          const published = await publishProjectToManagedSubdomain(project, generation);
+          backendUrl = managedPublishUrls(published.subdomain).url;
+        }
+      } catch {
+        // Non-blocking fallback
+      }
+    }
     if (backendUrl) {
       await github.setRepositoryVariable(token, targetOwner, targetRepo, "API_URL", backendUrl).catch(() => undefined);
     }
   };
 
-  // If this Android app has a live backend URL (Vercel or VPS), automatically inject API_URL into the managed builder repo.
+  // If this Android app has a live subdomain/backend URL, automatically inject API_URL into the managed builder repo.
   await syncManagedBackendVar(owner!, repoName!);
 
   const commitMessage = message ?? `build: managed cloud APK (${generation.id.slice(0, 8)})`;

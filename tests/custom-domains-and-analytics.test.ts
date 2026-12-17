@@ -136,6 +136,21 @@ beforeEach(async () => {
       specApprovedAt: new Date(),
     })
     .returning();
+
+  await database.insert(schema.projectHostingSubscriptions).values([
+    {
+      projectId: project.id,
+      cycle: "monthly",
+      paidToman: 290_000,
+      expiresAt: new Date(Date.now() + 30 * 86_400_000),
+    },
+    {
+      projectId: otherProject.id,
+      cycle: "monthly",
+      paidToman: 290_000,
+      expiresAt: new Date(Date.now() + 30 * 86_400_000),
+    },
+  ]);
 });
 
 describe("Custom Domains (.ir / .com) & Built-in Analytics (P3-3)", () => {

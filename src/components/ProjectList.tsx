@@ -28,9 +28,9 @@ export type ProjectItem = {
 export type ProjectFilter = "all" | "app" | "website";
 
 function hostingLabel(hosting: ProjectItem["hosting"], lang: AppLanguage): string {
-  if (hosting === "none") return pickLang(lang, "روی گوشی", "على الهاتف", "On Device");
   if (hosting === "vps") return "VPS";
-  return "Vercel";
+  if (hosting === "vercel") return pickLang(lang, "فضای ابری", "استضافة سحابية", "Cloud");
+  return pickLang(lang, "زیردامنه / دستگاه", "نطاق فرعي / جهاز", "Subdomain / Device");
 }
 
 export function filterProjects(projects: ProjectItem[], query: string, filter: ProjectFilter): ProjectItem[] {

@@ -119,6 +119,13 @@ beforeEach(async () => {
     .update(schema.projects)
     .set({ currentGenerationId: gen!.id })
     .where(eq(schema.projects.id, project.id));
+
+  await database.insert(schema.projectHostingSubscriptions).values({
+    projectId: project.id,
+    cycle: "monthly",
+    paidToman: 290_000,
+    expiresAt: new Date(Date.now() + 30 * 86_400_000),
+  });
 });
 
 describe("Public Showcase Gallery & Social Remix PLG Loop (P3-4)", () => {

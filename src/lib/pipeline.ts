@@ -11,6 +11,9 @@ import { getOrCreateNeonProject, runSchema } from "./integrations/neon";
 import { getIntegration } from "./integrations/store";
 import * as vercel from "./integrations/vercel";
 import { resolveBuildCredentials, startManagedApkBuild } from "./managed-apk";
+import { getProjectSettlementStatus } from "./billing/project-settlement";
+import { getProjectHostingSubscription } from "./hosting-plans";
+import { managedPublishUrls, publishProjectToManagedSubdomain, resolveProjectBackendUrl } from "./managed-hosting";
 import {
   currentGeneration,
   latestBuild,
@@ -55,19 +58,36 @@ export async function approveSpec(project: schema.Project, edited?: AppSpec) {
 
 const STUCK_WAITING_NUDGE_MS = 25_000;
 
-async function resolveLiveBackendUrl(projectId: string): Promise<string | null> {
-  const [[deployment], [agent]] = await Promise.all([
-    db().select().from(schema.deployments).where(eq(schema.deployments.projectId, projectId)).limit(1),
-    db().select().from(schema.vpsAgents).where(eq(schema.vpsAgents.projectId, projectId)).limit(1),
-  ]);
-  return (
-    (deployment?.status === "ready" && deployment.url && /^https?:\/\//.test(deployment.url) ? deployment.url : null) ??
-    (agent?.status === "online" && agent.url && /^https?:\/\//.test(agent.url) ? agent.url : null)
-  );
+async function resolveOrPublishAppBackendUrl(
+  user: schema.User,
+  project: schema.Project,
+  generation: schema.GenerationJob,
+): Promise<string | null> {
+  const existing = await resolveProjectBackendUrl(project.id);
+  if (existing) return existing;
+  if (project.kind !== "app" || !project.spec?.needsBackend || project.template === "expo") {
+    return null;
+  }
+  try {
+    const [settlement, hosting] = await Promise.all([
+      getProjectSettlementStatus(user.id, user.email, project.id, Boolean(generation.files?.length)),
+      getProjectHostingSubscription(project.id, user.email, user.id),
+    ]);
+    if (settlement.settled && (hosting.exempt || hosting.active)) {
+      const published = await publishProjectToManagedSubdomain(project, generation);
+      return managedPublishUrls(published.subdomain).url;
+    }
+  } catch {
+    // Non-blocking best-effort auto-publish
+  }
+  return null;
 }
 
 /** Creates the repository on first push (or recreates if deleted on GitHub), then commits the current snapshot. */
 export async function pushToGitHub(user: schema.User, project: schema.Project, message?: string) {
+  if (project.kind === "website") {
+    throw new HttpError(400, "اتصال GitHub فقط برای ساخت اپلیکیشن اندروید (APK) در دسترس است.");
+  }
   const generation = await currentGeneration(project);
   if (!generation?.files?.length) throw new HttpError(400, "ابتدا کد اپلیکیشن را تولید کنید.");
   const token = await requireGitHubToken(user.id);
@@ -101,9 +121,9 @@ export async function pushToGitHub(user: schema.User, project: schema.Project, m
     branch = repo.defaultBranch;
   }
 
-  // Keep Android builds wired to an already-live Vercel/VPS backend automatically.
+  // Auto-wire online Android app builds to their live subdomain (or publish it automatically if eligible).
   if (project.kind === "app" && project.spec?.needsBackend) {
-    const backendUrl = await resolveLiveBackendUrl(project.id);
+    const backendUrl = await resolveOrPublishAppBackendUrl(user, project, generation);
     if (backendUrl) {
       await github.setRepositoryVariable(token, owner!, repoName!, "API_URL", backendUrl).catch(() => undefined);
     }
@@ -128,7 +148,7 @@ export async function pushToGitHub(user: schema.User, project: schema.Project, m
       repoName = recreated.name;
       branch = recreated.defaultBranch;
       if (project.kind === "app" && project.spec?.needsBackend) {
-        const backendUrl = await resolveLiveBackendUrl(project.id);
+        const backendUrl = await resolveOrPublishAppBackendUrl(user, project, generation);
         if (backendUrl) {
           await github.setRepositoryVariable(token, owner, repoName, "API_URL", backendUrl).catch(() => undefined);
         }

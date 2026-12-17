@@ -2,8 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { LanguageSwitcher, useLanguage } from "./LanguageProvider";
-import { ThemeToggle } from "./ThemeToggle";
+import { useLanguage } from "./LanguageProvider";
 import { Brand } from "./ui/Brand";
 import { Icon } from "./ui/Icon";
 
@@ -70,10 +69,6 @@ export function PublicHeader() {
         </nav>
 
         <div className="ms-auto flex items-center gap-2">
-          <div className="hidden sm:block">
-            <LanguageSwitcher />
-          </div>
-          <ThemeToggle compact />
           <Link href="/#login" className="btn-primary btn-sm">
             {lang === "en" ? "Start Free" : lang === "ar" ? "ابدأ مجاناً" : "شروع رایگان"}
           </Link>
@@ -109,10 +104,6 @@ export function PublicHeader() {
               ))}
             </nav>
             <div className="space-y-3 border-t border-line bg-surface-2/60 p-4">
-              <div className="flex items-center justify-between">
-                <LanguageSwitcher />
-                <ThemeToggle compact />
-              </div>
               <Link href="/#login" onClick={() => setOpen(false)} className="btn-primary w-full justify-center">
                 {lang === "en" ? "Start Building Free" : lang === "ar" ? "ابدأ البناء مجاناً" : "ورود و شروع رایگان"}
               </Link>

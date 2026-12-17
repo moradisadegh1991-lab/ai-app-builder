@@ -4,9 +4,8 @@ import { Toolbar } from "glisse";
 import { pickLang } from "@/lib/i18n";
 import type { UserRole } from "@/lib/platform/shared";
 import { HeaderNavigation } from "./HeaderNavigation";
-import { LanguageSwitcher, useLanguage } from "./LanguageProvider";
+import { useLanguage } from "./LanguageProvider";
 import { NavDrawer } from "./NavDrawer";
-import { ThemeToggle } from "./ThemeToggle";
 import { UserMenu } from "./UserMenu";
 import { Brand } from "./ui/Brand";
 
@@ -47,12 +46,6 @@ export function HeaderBar({
               aria-label={pickLang(lang, "ابزارهای نوار بالا", "أدوات الشريط العلوي", "Top bar tools")}
               className="!gap-2 !p-0"
               items={[
-                <div key="lang" className="hidden sm:block">
-                  <LanguageSwitcher />
-                </div>,
-                <div key="theme" className="hidden sm:block">
-                  <ThemeToggle compact />
-                </div>,
                 <UserMenu
                   key="user"
                   displayName={displayName}

@@ -10,11 +10,15 @@ import { ExternalLink, Fact, Section, StepMarker } from "./parts";
 import { ProjectAnalyticsCard } from "./ProjectAnalyticsCard";
 
 function localizedDeployLabel(project: ProjectView, lang: AppLanguage): string {
-  if (project.hosting === "none") return pickLang(lang, "اجرا روی گوشی", "التشغيل على الهاتف", "Run on device");
-  if (project.hosting === "vercel") return "Vercel + Neon";
-  return project.vpsProvider === "own"
-    ? pickLang(lang, "VPS شخصی", "خادم VPS خاص", "Own VPS")
-    : pickLang(lang, "VPS رایگان", "خادم VPS مجاني", "Free VPS");
+  if (project.hosting === "vps") {
+    return project.vpsProvider === "own"
+      ? pickLang(lang, "سرور اختصاصی", "خادم خاص", "Own VPS")
+      : pickLang(lang, "سرور مستقل", "خادم مستقل", "Self-hosted VPS");
+  }
+  if (project.kind === "website" || project.hosting === "vercel") {
+    return pickLang(lang, "زیردامنهٔ پلتفرم / ZIP", "النطاق الفرعي / ZIP", "Platform Subdomain / ZIP");
+  }
+  return pickLang(lang, "اجرا روی گوشی", "التشغيل على الهاتف", "Run on device");
 }
 
 /** Summary of the project: lifecycle at a glance, key facts and the suggested next step. */

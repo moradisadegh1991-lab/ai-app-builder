@@ -24,6 +24,7 @@ import {
 import type { BuildQualityProfileId } from "./build-advisor";
 import { arvanDefaultModel, arvanFallbackCandidates, arvanReferenceRate, arvanResponseMatchesRequestedModel } from "./arvan-reference";
 import { isModelInCooldown, recordModelFailure, recordModelSuccess } from "./model-circuit-breaker";
+import { isModelMissingFromCachedCatalog } from "./arvan-catalog-sync";
 import { AI_PROVIDERS, AI_PROVIDER_LABELS, type AiProviderId, type CompletionImage } from "./types";
 import { recordFinanceAttempt } from "../finance/usage-metadata";
 import { reserveUsage, settleUsage, tokenReservation, releaseUsage } from "../workflows/budgets";
@@ -107,7 +108,7 @@ async function resolveKey(userId: string, provider: AiProviderId): Promise<Resol
     };
   }
   const gateway = gatewayBaseUrl();
-  if (arvanEnabled() && !validArvanGateway(gateway)) throw new HttpError(503, "نشانی امن درگاه آروان تنظیم نشده است.");
+  if (arvanEnabled() && !validArvanGateway(gateway)) throw new HttpError(503, "نشانی امن سرویس هوش مصنوعی پلتفرم تنظیم نشده است.");
   const platformKey = gateway ? env.aiGatewayKey() : platformKeys[provider]();
   if (!platformKey) {
     throw new HttpError(
@@ -259,6 +260,10 @@ function waitForRetry(ms: number, signal?: AbortSignal): Promise<void> {
 
 const MAX_ARVAN_404_FALLBACKS = 2;
 
+function isArvanModelHealthy(model: string): boolean {
+  return !isModelInCooldown(model) && !isModelMissingFromCachedCatalog(model);
+}
+
 function resolveArvanFallbackCandidate(
   role: AgentRole | undefined,
   currentModel: string,
@@ -271,7 +276,7 @@ function resolveArvanFallbackCandidate(
       workload,
       parseAdaptiveModelAllowlist().filter(hasCurrentArvanTariff),
       excludedModels,
-      (model) => !isModelInCooldown(model),
+      isArvanModelHealthy,
     );
     if (adaptive) return adaptive;
     if (!(resilientRecoveryEnabled() && isPremiumAdaptiveModelsEnabled())) {
@@ -279,7 +284,7 @@ function resolveArvanFallbackCandidate(
     }
   }
   const candidates = arvanFallbackCandidates(role, currentModel, excludedModels);
-  return candidates.find((model) => !isModelInCooldown(model)) ?? candidates[0];
+  return candidates.find(isArvanModelHealthy) ?? candidates[0];
 }
 
 /**
@@ -327,15 +332,15 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
       canUseAutomaticModel: hasCurrentArvanTariff,
     });
     if (useArvan && !model)
-      throw new HttpError(503, "مدل این نقش در درگاه آروان هنوز تنظیم نشده است.");
+      throw new HttpError(503, "مدل این نقش هنوز روی سرویس هوش مصنوعی تنظیم نشده است.");
     if (model) key.model = key.gatewayBaseUrl ? gatewayModel(options.provider, model) : model;
   }
   const hasExplicitRunModel = Boolean(options.role && runOverrides?.roleModels?.[options.role]?.trim());
-  if (useArvan && !disableFallback && !hasExplicitRunModel && isModelInCooldown(key.model)) {
+  if (useArvan && !disableFallback && !hasExplicitRunModel && !isArvanModelHealthy(key.model)) {
     const healthyCandidate = resolveArvanFallbackCandidate(options.role, key.model, options.workload);
     if (
       healthyCandidate &&
-      !isModelInCooldown(healthyCandidate) &&
+      isArvanModelHealthy(healthyCandidate) &&
       Boolean(await gatewayPrice(key.gatewayBaseUrl, "platform", healthyCandidate))
     ) {
       key.model = healthyCandidate;

@@ -4,11 +4,13 @@ import { db, schema } from "../db";
 import { env } from "../env";
 import { HttpError } from "../http";
 import { getPlatformConfig } from "../platform/config";
+import { getRuntimePaymentSettings, type RuntimePaymentSettings } from "../platform/settings-store";
 import { getEffectivePlan, resolvePlanTomanPrice, type EffectivePlan } from "./effective-plans";
 import { tokenPackPrice } from "./crypto-payments";
 import { validateWalletTopupAmount } from "./wallet";
 
 export type Gateway = "zarinpal" | "stripe";
+export type HostingCycle = "monthly" | "quarterly" | "semiannual" | "annual";
 
 const GATEWAY_TIMEOUT_MS = 20_000;
 
@@ -25,17 +27,34 @@ export function availableGateways(): Gateway[] {
   return gateways;
 }
 
-// ------------------------------------------------------------- Zarinpal
-
-function zarinpalBase() {
-  return env.zarinpalSandbox() ? "https://sandbox.zarinpal.com" : "https://payment.zarinpal.com";
+export async function availableGatewaysRuntime(): Promise<Gateway[]> {
+  const settings = await getRuntimePaymentSettings();
+  const cfg = getPlatformConfig();
+  const gateways: Gateway[] = [];
+  const hasTomanPricing =
+    settings.crypto.usdToToman > 0 ||
+    env.usdToToman() > 0 ||
+    (["plus", "pro", "max"] as const).some((id) => (cfg.plans[id]?.priceToman ?? 0) > 0);
+  if (settings.bankGateway.enabled && settings.zarinpalMerchantId && hasTomanPricing) {
+    gateways.push("zarinpal");
+  }
+  if (env.stripeSecretKey()) gateways.push("stripe");
+  return gateways;
 }
 
-async function zarinpalCall(path: string, body: Record<string, unknown>) {
-  const response = await fetch(`${zarinpalBase()}/pg/v4/payment/${path}`, {
+// ------------------------------------------------------------- Zarinpal
+
+function zarinpalBase(sandbox: boolean) {
+  return sandbox ? "https://sandbox.zarinpal.com" : "https://payment.zarinpal.com";
+}
+
+async function zarinpalCall(path: string, body: Record<string, unknown>, runtime?: RuntimePaymentSettings) {
+  const settings = runtime ?? (await getRuntimePaymentSettings());
+  const merchantId = settings.zarinpalMerchantId || env.zarinpalMerchantId();
+  const response = await fetch(`${zarinpalBase(settings.bankGateway.sandbox)}/pg/v4/payment/${path}`, {
     method: "POST",
     headers: { accept: "application/json", "content-type": "application/json" },
-    body: JSON.stringify({ merchant_id: env.zarinpalMerchantId(), ...body }),
+    body: JSON.stringify({ merchant_id: merchantId, ...body }),
     signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
   });
   const data = await response.json().catch(() => ({}));
@@ -51,14 +70,17 @@ async function zarinpalCall(path: string, body: Record<string, unknown>) {
 }
 
 interface ZarinpalOrder {
-  kind: "plan" | "topup" | "wallet";
+  kind: "plan" | "topup" | "wallet" | "hosting";
   plan: EffectivePlan["id"] | null;
   tokens: number | null;
+  projectId?: string | null;
+  hostingCycle?: HostingCycle | null;
   amountToman: number;
   description: string;
 }
 
-async function startZarinpal(user: schema.User, order: ZarinpalOrder): Promise<string> {
+async function startZarinpal(user: schema.User, order: ZarinpalOrder, runtime?: RuntimePaymentSettings): Promise<string> {
+  const settings = runtime ?? (await getRuntimePaymentSettings());
   const amount = order.amountToman;
   if (!Number.isSafeInteger(amount) || amount < 1_000) throw new HttpError(400, "پرداخت تومانی پیکربندی نشده است.");
   const [payment] = await db()
@@ -68,29 +90,35 @@ async function startZarinpal(user: schema.User, order: ZarinpalOrder): Promise<s
       kind: order.kind,
       plan: order.plan,
       tokens: order.tokens,
+      projectId: order.projectId ?? null,
+      hostingCycle: order.hostingCycle ?? null,
       provider: "zarinpal",
       amount,
       amountToman: amount,
       currency: "IRT",
     })
     .returning();
-  const result = await zarinpalCall("request.json", {
-    amount,
-    currency: "IRT",
-    description: order.description,
-    callback_url: `${env.appUrl()}/api/billing/zarinpal/callback`,
-    metadata: { email: user.email, order_id: payment!.id },
-  });
+  const result = await zarinpalCall(
+    "request.json",
+    {
+      amount,
+      currency: "IRT",
+      description: order.description,
+      callback_url: `${env.appUrl()}/api/billing/zarinpal/callback`,
+      metadata: { email: user.email, order_id: payment!.id },
+    },
+    settings,
+  );
   const authority = result.data?.code === 100 ? result.data.authority : undefined;
   if (!authority) {
     await db().update(schema.payments).set({ status: "failed" }).where(eq(schema.payments.id, payment!.id));
     throw new HttpError(
       502,
-      `زرین‌پال درخواست پرداخت را نپذیرفت: ${JSON.stringify(result.errors ?? result.data ?? {})}`,
+      `درگاه پرداخت درخواست را نپذیرفت: ${JSON.stringify(result.errors ?? result.data ?? {})}`,
     );
   }
   await db().update(schema.payments).set({ reference: authority }).where(eq(schema.payments.id, payment!.id));
-  return `${zarinpalBase()}/pg/StartPay/${authority}`;
+  return `${zarinpalBase(settings.bankGateway.sandbox)}/pg/StartPay/${authority}`;
 }
 
 /** Verifies a Zarinpal callback. Returns the payment status after verification. */
@@ -212,40 +240,71 @@ async function completePayment(paymentId: string, receipt: string) {
 export type CheckoutRequest =
   | { kind: "plan"; plan: "plus" | "pro" | "max" }
   | { kind: "topup"; tokens: number }
-  | { kind: "wallet"; amountToman: number };
+  | { kind: "wallet"; amountToman: number }
+  | { kind: "hosting"; projectId: string; hostingCycle: HostingCycle; amountToman: number; description: string };
 
 /** Bank-gateway checkout (Iran). Crypto orders are submitted separately for manual review. */
 export async function startCheckout(user: schema.User, request: CheckoutRequest, gateway: Gateway) {
-  if (!availableGateways().includes(gateway)) throw new HttpError(400, "این درگاه پرداخت فعال نیست.");
+  const runtime = await getRuntimePaymentSettings();
+  const active = await availableGatewaysRuntime();
+  if (!active.includes(gateway)) throw new HttpError(400, "این درگاه پرداخت فعال نیست.");
+  if (request.kind === "hosting") {
+    if (gateway !== "zarinpal") throw new HttpError(400, "پرداخت میزبانی زیردامنه فقط با درگاه بانکی یا رمزارز ممکن است.");
+    return startZarinpal(
+      user,
+      {
+        kind: "hosting",
+        plan: null,
+        tokens: null,
+        projectId: request.projectId,
+        hostingCycle: request.hostingCycle,
+        amountToman: request.amountToman,
+        description: request.description,
+      },
+      runtime,
+    );
+  }
   if (request.kind === "wallet") {
     if (gateway !== "zarinpal") throw new HttpError(400, "شارژ ریالی کیف پول فقط از طریق درگاه بانکی یا رمزارز ممکن است.");
     const amountToman = validateWalletTopupAmount(request.amountToman);
-    return startZarinpal(user, {
-      kind: "wallet",
-      plan: null,
-      tokens: null,
-      amountToman,
-      description: `شارژ کیف پول Idea2App AI (${amountToman.toLocaleString("fa-IR")} تومان)`,
-    });
+    return startZarinpal(
+      user,
+      {
+        kind: "wallet",
+        plan: null,
+        tokens: null,
+        amountToman,
+        description: `شارژ کیف پول Idea2App AI (${amountToman.toLocaleString("fa-IR")} تومان)`,
+      },
+      runtime,
+    );
   }
   if (request.kind === "topup") {
     if (gateway !== "zarinpal") throw new HttpError(400, "خرید بستهٔ توکن فقط با درگاه بانکی یا رمزارز ممکن است.");
     const { toman } = tokenPackPrice(getPlatformConfig(), request.tokens);
-    return startZarinpal(user, {
-      kind: "topup",
-      plan: null,
-      tokens: request.tokens,
-      amountToman: toman,
-      description: `بستهٔ ${request.tokens.toLocaleString("fa-IR")} توکن Idea2App AI`,
-    });
+    return startZarinpal(
+      user,
+      {
+        kind: "topup",
+        plan: null,
+        tokens: request.tokens,
+        amountToman: toman,
+        description: `بستهٔ ${request.tokens.toLocaleString("fa-IR")} توکن Idea2App AI`,
+      },
+      runtime,
+    );
   }
   const plan = getEffectivePlan(request.plan);
   if (gateway === "stripe") return startStripe(user, plan);
-  return startZarinpal(user, {
-    kind: "plan",
-    plan: plan.id,
-    tokens: null,
-    amountToman: resolvePlanTomanPrice(plan, env.usdToToman()) ?? 0,
-    description: `اشتراک ${plan.name} Idea2App AI (۳۰ روز)`,
-  });
+  return startZarinpal(
+    user,
+    {
+      kind: "plan",
+      plan: plan.id,
+      tokens: null,
+      amountToman: resolvePlanTomanPrice(plan, runtime.crypto.usdToToman) ?? 0,
+      description: `اشتراک ${plan.name} Idea2App AI (۳۰ روز)`,
+    },
+    runtime,
+  );
 }

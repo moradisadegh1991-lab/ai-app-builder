@@ -1,7 +1,10 @@
 import { and, eq, ne, sql } from "drizzle-orm";
 import { generateBrandAssets, svgToDataUri } from "./brand-assets";
 import { db, schema } from "./db";
+import { env } from "./env";
 import { HttpError } from "./http";
+import * as github from "./integrations/github";
+import { getIntegration } from "./integrations/store";
 import {
   managedHostingDomain,
   managedPublishUrls,
@@ -181,6 +184,7 @@ export async function publishProjectToManagedSubdomain(
   }
 
   const now = new Date();
+  let result: schema.ManagedPublish;
   if (existingForProject) {
     const [updated] = await db()
       .update(schema.managedPublishes)
@@ -195,23 +199,99 @@ export async function publishProjectToManagedSubdomain(
       })
       .where(eq(schema.managedPublishes.id, existingForProject.id))
       .returning();
-    return updated!;
+    result = updated!;
+  } else {
+    const [inserted] = await db()
+      .insert(schema.managedPublishes)
+      .values({
+        projectId: project.id,
+        generationId: generation.id,
+        subdomain,
+        status: "live",
+        html: built.html,
+        bundledBytes: built.bundledBytes,
+        publishedAt: now,
+        updatedAt: now,
+      })
+      .returning();
+    result = inserted!;
   }
 
-  const [inserted] = await db()
-    .insert(schema.managedPublishes)
-    .values({
-      projectId: project.id,
-      generationId: generation.id,
-      subdomain,
-      status: "live",
-      html: built.html,
-      bundledBytes: built.bundledBytes,
-      publishedAt: now,
-      updatedAt: now,
-    })
-    .returning();
-  return inserted!;
+  // Auto-wire online Android app builds to their newly published managed subdomain.
+  if (project.kind === "app" && project.spec?.needsBackend) {
+    const liveUrl = managedPublishUrls(result.subdomain).url;
+    await syncAppBackendUrlToBuildRepos(project, liveUrl).catch(() => undefined);
+  }
+
+  return result;
+}
+
+/**
+ * Resolves the authoritative live backend URL for an online mobile app:
+ * 1. Verified custom domain (`https://<domain>`)
+ * 2. Live managed platform subdomain (`https://<subdomain>.<managedHostingDomain>`)
+ * 3. Online VPS agent URL
+ * 4. Legacy deployment URL (for older rows)
+ */
+export async function resolveProjectBackendUrl(projectId: string): Promise<string | null> {
+  const [[customDomain], [managedPublish], [agent], [deployment]] = await Promise.all([
+    db()
+      .select({ domain: schema.customDomains.domain })
+      .from(schema.customDomains)
+      .where(and(eq(schema.customDomains.projectId, projectId), eq(schema.customDomains.status, "verified")))
+      .limit(1)
+      .catch(() => []),
+    db()
+      .select({ subdomain: schema.managedPublishes.subdomain, status: schema.managedPublishes.status })
+      .from(schema.managedPublishes)
+      .where(eq(schema.managedPublishes.projectId, projectId))
+      .limit(1)
+      .catch(() => []),
+    db()
+      .select()
+      .from(schema.vpsAgents)
+      .where(eq(schema.vpsAgents.projectId, projectId))
+      .limit(1)
+      .catch(() => []),
+    db()
+      .select()
+      .from(schema.deployments)
+      .where(eq(schema.deployments.projectId, projectId))
+      .limit(1)
+      .catch(() => []),
+  ]);
+
+  if (customDomain?.domain) {
+    return `https://${customDomain.domain}`;
+  }
+  if (managedPublish?.status === "live" && managedPublish.subdomain) {
+    return managedPublishUrls(managedPublish.subdomain).url;
+  }
+  if (agent?.status === "online" && agent.url && /^https?:\/\//.test(agent.url)) {
+    return agent.url;
+  }
+  if (deployment?.status === "ready" && deployment.url && /^https?:\/\//.test(deployment.url)) {
+    return deployment.url;
+  }
+  return null;
+}
+
+/** Best-effort sync of `API_URL` into linked Android APK build repositories (managed and/or personal). */
+export async function syncAppBackendUrlToBuildRepos(project: schema.Project, backendUrl: string): Promise<void> {
+  const managedToken = env.managedApkGithubToken()?.trim();
+  if (managedToken && project.managedBuildOwner && project.managedBuildRepo) {
+    await github
+      .setRepositoryVariable(managedToken, project.managedBuildOwner, project.managedBuildRepo, "API_URL", backendUrl)
+      .catch(() => undefined);
+  }
+  if (project.githubOwner && project.githubRepo) {
+    const gh = await getIntegration(project.userId, "github").catch(() => null);
+    if (gh?.secret) {
+      await github
+        .setRepositoryVariable(gh.secret, project.githubOwner, project.githubRepo, "API_URL", backendUrl)
+        .catch(() => undefined);
+    }
+  }
 }
 
 /** Takes a managed publish offline (returns 404 publicly) while keeping the subdomain reserved for the owner. */
@@ -224,21 +304,48 @@ export async function unpublishManagedSite(projectId: string): Promise<boolean> 
   return rows.length > 0;
 }
 
-/** Loads a live published site by subdomain and atomically increments its view counter. */
-export async function loadLiveManagedSite(subdomain: string): Promise<schema.ManagedPublish | null> {
+export async function loadManagedSiteStatus(
+  subdomain: string,
+): Promise<{ status: "live"; site: schema.ManagedPublish } | { status: "expired" } | { status: "not_found" }> {
   const check = validateSubdomain(subdomain);
-  if (!check.ok) return null;
+  if (!check.ok) return { status: "not_found" };
 
-  const [site] = await db()
-    .update(schema.managedPublishes)
-    .set({ viewsCount: sql`${schema.managedPublishes.viewsCount} + 1` })
+  const [existing] = await db()
+    .select()
+    .from(schema.managedPublishes)
     .where(
       and(
         eq(schema.managedPublishes.subdomain, check.subdomain),
         eq(schema.managedPublishes.status, "live"),
       ),
     )
+    .limit(1);
+
+  if (!existing) return { status: "not_found" };
+
+  const [sub] = await db()
+    .select({ expiresAt: schema.projectHostingSubscriptions.expiresAt })
+    .from(schema.projectHostingSubscriptions)
+    .where(eq(schema.projectHostingSubscriptions.projectId, existing.projectId))
+    .limit(1)
+    .catch(() => []);
+
+  const effectiveExpiry = sub?.expiresAt ?? existing.hostingExpiresAt ?? null;
+  if (effectiveExpiry && effectiveExpiry.getTime() <= Date.now()) {
+    return { status: "expired" };
+  }
+
+  const [site] = await db()
+    .update(schema.managedPublishes)
+    .set({ viewsCount: sql`${schema.managedPublishes.viewsCount} + 1` })
+    .where(eq(schema.managedPublishes.id, existing.id))
     .returning();
 
-  return site ?? null;
+  return site ? { status: "live", site } : { status: "not_found" };
+}
+
+/** Loads a live published site by subdomain and atomically increments its view counter. */
+export async function loadLiveManagedSite(subdomain: string): Promise<schema.ManagedPublish | null> {
+  const res = await loadManagedSiteStatus(subdomain);
+  return res.status === "live" ? res.site : null;
 }

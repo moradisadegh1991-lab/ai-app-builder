@@ -8,7 +8,6 @@ import type { PlanId } from "@/lib/db/schema";
 import {
   formatLocalizedDate,
   formatLocalizedNumber,
-  formatLocalizedToman,
   formatLocalizedUsd,
   localizedPlanMeta,
   paymentProviderLabel,
@@ -28,15 +27,15 @@ import type {
 import { TopUpAndCryptoPanel } from "@/components/billing/TopUpAndCryptoPanel";
 import { UserUsageDashboard } from "@/components/billing/UserUsageDashboard";
 import type { BillingRegion, CryptoNetwork } from "@/lib/billing/region";
-import type { DisplayCurrency } from "@/lib/billing/currency";
+import { formatDisplayMoney, type DisplayCurrency } from "@/lib/billing/currency";
+import { CurrencyToggle } from "@/components/billing/CurrencyToggle";
 import type { UserUsageDashboardData } from "@/lib/billing/usage-dashboard";
 import type { WalletLedgerEntryView } from "@/lib/billing/wallet";
 import { useLanguage } from "@/components/LanguageProvider";
 import { UsageMeter } from "@/components/UsageMeter";
 import { Icon, type IconName } from "@/components/ui/Icon";
-import { AgentModelPreferences } from "@/components/workspace/AgentModelPreferences";
 
-type AccountTab = "profile" | "quota" | "models" | "history";
+type AccountTab = "profile" | "quota" | "history";
 
 function formatPlanName(plan: string | undefined, lang: AppLanguage): string {
   if (!plan) return "—";
@@ -49,7 +48,7 @@ function formatPlanName(plan: string | undefined, lang: AppLanguage): string {
 export interface AccountPaymentRow {
   id: string;
   plan: string | null;
-  kind: "plan" | "topup" | "wallet";
+  kind: "plan" | "topup" | "wallet" | "hosting";
   tokens: number | null;
   provider: string;
   amount: number;
@@ -115,9 +114,10 @@ export function AccountDashboard({
   const tabs: { id: AccountTab; label: string; icon: IconName }[] = [
     { id: "profile", label: pickLang(lang, "پروفایل و حساب من", "ملفي الشخصي وحسابي", "Profile & Account"), icon: "user" },
     { id: "quota", label: pickLang(lang, "اشتراک، سهمیه و خرید توکن", "الاشتراك والحصة وشراء الرموز", "Plan, Quota & Top-Up"), icon: "zap" },
-    { id: "models", label: pickLang(lang, "مدل‌های ایجنت من", "نماذج الوكلاء الخاصة بي", "My Agent Models"), icon: "sparkles" },
     { id: "history", label: pickLang(lang, "پرداخت‌ها و پشتیبانی", "المدفوعات والدعم الفني", "Payments & Support"), icon: "credit-card" },
   ];
+  const displayCurrency: DisplayCurrency = billing?.currency ?? "IRT";
+  const usdToTomanRate = usageDashboard?.usdToTomanRate ?? null;
 
   const isUnlimited = role === "developer" || usage.window.limit >= UNLIMITED_TOKENS;
   const activePlanName = isUnlimited
@@ -437,15 +437,18 @@ export function AccountDashboard({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-xs font-bold text-muted">
-                    {pickLang(lang, "موجودی کیف پول ریالی (پرداخت بر اساس مصرف)", "رصيد المحفظة (الدفع حسب الاستخدام)", "Pay-as-you-go Wallet Balance")}
+                    {pickLang(lang, "موجودی کیف پول (پرداخت بر اساس مصرف)", "رصيد المحفظة (الدفع حسب الاستخدام)", "Pay-as-you-go Wallet Balance")}
                   </div>
                   <div className="mt-1 text-2xl font-black text-primary">
-                    {formatLocalizedToman(wallet.balanceToman, lang)}
+                    {formatDisplayMoney(wallet.balanceToman, displayCurrency, usdToTomanRate, lang)}
                   </div>
                 </div>
-                <span className="badge badge-brand">
-                  {pickLang(lang, "دفتر کل تراکنشی", "دفتر أستاذ آمن", "Append-only Ledger")}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <CurrencyToggle initialCurrency={displayCurrency} compact />
+                  <span className="badge badge-brand">
+                    {pickLang(lang, "دفتر کل تراکنشی", "دفتر أستاذ آمن", "Append-only Ledger")}
+                  </span>
+                </div>
               </div>
               {wallet.entries.length > 0 && (
                 <div className="mt-4 space-y-2 border-t border-line pt-3 text-xs">
@@ -464,8 +467,8 @@ export function AccountDashboard({
                         {entry.note && <span className="ms-2 text-[11px] text-muted">({entry.note})</span>}
                       </div>
                       <span className={`font-extrabold ${entry.amountToman >= 0 ? "text-success-fg" : "text-danger-fg"}`}>
-                        {entry.amountToman >= 0 ? "+" : ""}
-                        {formatLocalizedToman(entry.amountToman, lang)}
+                        {entry.amountToman >= 0 ? "+" : "-"}
+                        {formatDisplayMoney(Math.abs(entry.amountToman), displayCurrency, usdToTomanRate, lang)}
                       </span>
                     </div>
                   ))}
@@ -480,7 +483,8 @@ export function AccountDashboard({
             plans={plans}
             signedIn
             region={billing?.region}
-            currency={billing?.currency}
+            currency={displayCurrency}
+            usdToTomanRate={usdToTomanRate ?? undefined}
             zarinpalAvailable={billing?.zarinpalAvailable}
             cryptoNetworks={billing?.cryptoNetworks}
           />
@@ -488,17 +492,14 @@ export function AccountDashboard({
           {usageDashboard && (
             <UserUsageDashboard
               initialData={usageDashboard.data}
-              currency={billing?.currency ?? "IRT"}
-              usdToTomanRate={usageDashboard.usdToTomanRate}
+              currency={displayCurrency}
+              usdToTomanRate={usdToTomanRate}
             />
           )}
         </div>
       )}
 
-      {/* TAB 3: PERSONAL AGENT MODELS */}
-      {tab === "models" && <AgentModelPreferences needsBackend />}
-
-      {/* TAB 4: PAYMENTS & SUPPORT TICKETS */}
+      {/* TAB 3: PAYMENTS & SUPPORT TICKETS */}
       {tab === "history" && (
         <div className="grid gap-5 lg:grid-cols-2">
           <section className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
@@ -550,24 +551,26 @@ export function AccountDashboard({
                       <div className="font-bold text-fg">
                         {p.kind === "wallet"
                           ? pickLang(lang, "شارژ کیف پول", "شحن المحفظة", "Wallet deposit")
-                          : p.kind === "topup"
-                            ? pickLang(
-                                lang,
-                                `+${formatLocalizedNumber(p.tokens ?? 0, lang)} توکن`,
-                                `+${formatLocalizedNumber(p.tokens ?? 0, lang)} رمز`,
-                                `+${formatLocalizedNumber(p.tokens ?? 0, lang)} tokens`,
-                              )
-                            : pickLang(
-                                lang,
-                                `طرح ${formatPlanName(p.plan ?? "free", lang)}`,
-                                `باقة ${formatPlanName(p.plan ?? "free", lang)}`,
-                                `${formatPlanName(p.plan ?? "free", lang)} Plan`,
-                              )}{" "}
+                          : p.kind === "hosting"
+                            ? pickLang(lang, "میزبانی زیردامنه", "استضافة النطاق الفرعي", "Subdomain Hosting")
+                            : p.kind === "topup"
+                              ? pickLang(
+                                  lang,
+                                  `+${formatLocalizedNumber(p.tokens ?? 0, lang)} توکن`,
+                                  `+${formatLocalizedNumber(p.tokens ?? 0, lang)} رمز`,
+                                  `+${formatLocalizedNumber(p.tokens ?? 0, lang)} tokens`,
+                                )
+                              : pickLang(
+                                  lang,
+                                  `طرح ${formatPlanName(p.plan ?? "free", lang)}`,
+                                  `باقة ${formatPlanName(p.plan ?? "free", lang)}`,
+                                  `${formatPlanName(p.plan ?? "free", lang)} Plan`,
+                                )}{" "}
                         ({paymentProviderLabel(p.provider, lang)})
                       </div>
                       <div className="text-[11px] text-muted">
                         {p.currency === "IRT"
-                          ? formatLocalizedToman(p.amount, lang)
+                          ? formatDisplayMoney(p.amount, displayCurrency, usdToTomanRate, lang)
                           : formatLocalizedUsd(p.amount / 100, lang)}
                       </div>
                     </div>

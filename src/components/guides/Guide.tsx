@@ -31,6 +31,102 @@ const VPS_ONLINE_STEP: Record<Exclude<AppLanguage, "fa">, LocalizedStepCopy> = {
 };
 
 const GUIDE_I18N: Record<GuideId, Record<Exclude<AppLanguage, "fa">, LocalizedGuideCopy>> = {
+  "studio-build": {
+    ar: {
+      title: "بناء المنتج في الاستوديو الذكي",
+      summary: "تحويل فكرتك إلى موقع ويب أو تطبيق أندرويد مع مراجعة المتطلبات والمعاينة الحية.",
+      steps: [
+        { title: "اكتب الفكرة أو اختر قالباً", body: "حدد نوع المنتج واكتب وصفاً مختصراً للمزايا المطلوبة." },
+        { title: "مراجعة المتطلبات واعتمادها", body: "يُعدّ مهندس النظام الخطة المعمارية؛ اعتمدها لبدء كتابة الكود." },
+        { title: "المعاينة الحية والتعديل", body: "عاين منتجك مباشرةً وعدّل التفاصيل عبر المحرر الذكي." },
+      ],
+    },
+    en: {
+      title: "Building Products in Smart Studio",
+      summary: "Turn an idea into a website, web app, or Android app with staged spec approval and live preview.",
+      steps: [
+        { title: "Define your idea or pick a template", body: "Select Website, Web App, or Android App and describe your core features." },
+        { title: "Review & approve specifications", body: "Inspect the proposed architecture and data model, then approve to start generation." },
+        { title: "Live preview & AI editing", body: "Test your generated product live and refine any section interactively." },
+      ],
+    },
+  },
+  "delivery-hosting": {
+    ar: {
+      title: "تصدير ZIP والاستضافة على نطاق فرعي",
+      summary: "بعد تسوية المشروع، نزّل الشيفرة الكاملة كحزمة ZIP أو فعّل استضافة النطاق الفرعي.",
+      steps: [
+        { title: "التحقق من تسوية المشروع", body: "بعد التسوية المالية تُفتح خيارات التصدير والاستضافة." },
+        { title: "تنزيل حزمة ZIP الكاملة", body: "احصل على كامل الملفات البرمجية القابلة للتشغيل بدون أي تقييد." },
+        { title: "النشر على النطاق الفرعي والربط بنطاق مخصص", body: "اختر مدة الاستضافة (شهر إلى سنة) وانشر فوراً على نطاق فرعي مُدار." },
+      ],
+    },
+    en: {
+      title: "ZIP Export & Subdomain Hosting",
+      summary: "After project settlement, download the complete runnable ZIP archive or publish on a managed subdomain.",
+      steps: [
+        { title: "Check project settlement", body: "Settlement status appears inside Deploy & Delivery and unlocks full delivery options." },
+        { title: "Download full runnable ZIP", body: "Export the entire codebase cleanly as a standalone ZIP archive." },
+        { title: "Publish to managed subdomain & custom DNS", body: "Pick a hosting cycle (monthly to annual) to go live and attach custom domains." },
+      ],
+    },
+  },
+  "android-apk": {
+    ar: {
+      title: "بناء تطبيق أندرويد (APK) والربط بالخادم",
+      summary: "يُستخدم GitHub حصرياً لبناء ملفات APK وتُربط التطبيقات المتصلة بالإنترنت بعنوان API تلقائياً.",
+      steps: [
+        { title: "ربط حساب GitHub", body: "اربط GitHub في الإعدادات لبناء تطبيقات أندرويد فقط (المواقع لا تحتاج GitHub)." },
+        { title: "ربط API_URL التلقائي", body: "للتطبيقات التي تحتاج خادماً، يتم تفعيل النطاق الفرعي وربط عنوانه تلقائياً في البناء." },
+        { title: "تجميع وتنزيل APK", body: "شغّل البناء السحابي واحصل على رابط تنزيل ملف APK مباشرة." },
+      ],
+    },
+    en: {
+      title: "Android APK Build & Auto API Wiring",
+      summary: "GitHub is used strictly for Android APK builds; online apps automatically wire API_URL to their platform subdomain.",
+      steps: [
+        { title: "Connect GitHub (Android APK only)", body: "Authorize GitHub in Settings when building Android apps; websites do not need GitHub." },
+        { title: "Automatic backend API wiring", body: "Online Android apps auto-provision their backend subdomain and set API_URL during builds." },
+        { title: "Compile & download APK", body: "Start the build pipeline and download your signed APK package." },
+      ],
+    },
+  },
+  "wallet-billing": {
+    ar: {
+      title: "المحفظة، عملة العرض والدفع",
+      summary: "اختيار اللغة والمظهر وعملة العرض (تومان أو USDT) في الإعدادات وشحن المحفظة.",
+      steps: [
+        { title: "تفضيلات اللغة والمظهر والعملة", body: "من «الإعدادات ← التفضيلات» اضبط اللغة والمظهر وعملة الأسعار." },
+        { title: "الشحن والدفع الإلكتروني", body: "ادفع عبر البوابة البنكية أو شبكات العملات الرقمية لتفعيل الباقات أو الرصيد." },
+      ],
+    },
+    en: {
+      title: "Wallet, Display Currency & Billing",
+      summary: "Set language, theme, and Toman/USDT display currency in Settings, and top up via bank gateway or crypto.",
+      steps: [
+        { title: "Configure preferences in Settings", body: "Choose language, theme, and Toman or USDT pricing display in Settings." },
+        { title: "Bank gateway or crypto checkout", body: "Activate plans or wallet funds via bank checkout or supported crypto networks." },
+      ],
+    },
+  },
+  "smart-support": {
+    ar: {
+      title: "الدعم الذكي ومتابعة التذاكر",
+      summary: "استخدم المساعد الذكي الفوري أسفل الشاشة أو أرسل تذكرة دعم رسمية.",
+      steps: [
+        { title: "اسأل المساعد الذكي", body: "افتح نافذة الدعم لطرح الأسئلة والحصول على إرشادات مرتبطة بصفحتك الحالية." },
+        { title: "تصعيد المحادثة إلى تذكرة", body: "أنشئ تذكرة رسمية بنقرة واحدة وتابع رد الدعم الفني من حسابك." },
+      ],
+    },
+    en: {
+      title: "Smart Support & Tickets",
+      summary: "Use the context-aware Smart Support drawer for instant guidance or official ticket tracking.",
+      steps: [
+        { title: "Ask the AI assistant", body: "Open Smart Support from any page for context-aware answers and quick links." },
+        { title: "Escalate to support ticket", body: "Convert your inquiry into a tracked ticket and view replies in Support Tickets or Account." },
+      ],
+    },
+  },
   login: {
     ar: {
       title: "التسجيل والدخول (Google أو GitHub أو رمز البريد)",
@@ -410,103 +506,40 @@ const GUIDE_I18N: Record<GuideId, Record<Exclude<AppLanguage, "fa">, LocalizedGu
     },
   },
 
-  "vercel-neon": {
-    ar: {
-      title: "استضافة مجانية تلقائية: Vercel + Neon",
-      summary: "أسهل مسار مجاني بدون بطاقة بنكية: ينشئ Idea2App مشروع Vercel وقاعدة بيانات Neon وينشرهما تلقائياً بمفتاحين فقط.",
-      steps: [
-        {
-          title: "إنشاء حساب Vercel ورمز الوصول",
-          body: "سجّل في vercel.com بنفس حساب GitHub (خطة Hobby مجانية)، ثم افتح Account Settings ← Tokens واضغط Create وانسخ الرمز.",
-        },
-        {
-          title: "منح Vercel صلاحية GitHub",
-          body: "في Vercel افتح Settings ← Git ← GitHub وثبّت تطبيق Vercel بصلاحية All repositories لتمكين النشر التلقائي.",
-        },
-        {
-          title: "إنشاء مفتاح API في Neon",
-          body: "سجّل مجاناً في console.neon.tech، وانتقل إلى Account settings ← API keys واضغط Create new API key.",
-        },
-        {
-          title: "احفظ المفتاحين في Idea2App",
-          body: "في «الاتصالات والمفاتيح» الصق رمز Vercel ومفتاح Neon واحفظهما. تُحفظ جميع المفاتيح مشفّرة بالكامل.",
-        },
-        {
-          title: "النشر بنقرة واحدة",
-          body: "في صفحة المشروع اضغط «إنشاء قاعدة بيانات Neon والنشر على Vercel». خلال دقائق يظهر رابط موقعك على ‎*.vercel.app‎.",
-        },
-      ],
-    },
-    en: {
-      title: "Free Automated Hosting: Vercel + Neon",
-      summary: "The easiest free path with no credit card: Idea2App provisions your Vercel project and Neon Postgres database automatically using just two API keys.",
-      steps: [
-        {
-          title: "Create a Vercel account & token",
-          body: "Sign up at vercel.com with your GitHub account (the Hobby tier is free). Go to Account Settings → Tokens, click Create, and copy your token.",
-        },
-        {
-          title: "Connect Vercel to GitHub",
-          body: "In Vercel, open Settings → Git → GitHub and install the Vercel GitHub App with “All repositories” access so it can deploy your repos.",
-        },
-        {
-          title: "Create a Neon API key",
-          body: "Sign up free at console.neon.tech, go to Account settings → API keys, and click “Create new API key”.",
-        },
-        {
-          title: "Save both keys in Idea2App",
-          body: "Open “Connections & API Keys” in Idea2App, paste your Vercel token and Neon API key, and click Save. Keys are stored encrypted.",
-        },
-        {
-          title: "Deploy with one click",
-          body: "In your project's “Run on Server” section, click “Create Neon DB & Deploy to Vercel”. Within minutes your *.vercel.app URL is live.",
-        },
-      ],
-    },
-  },
-
   payment: {
     ar: {
-      title: "شراء الباقة والاشتراك",
-      summary: "الدفع عبر بوابة زرين‌بال أو البطاقات الدولية (Stripe) أو العملات الرقمية. كل عملية شراء صالحة لمدة ٣٠ يوماً بدون تجديد تلقائي.",
+      title: "شراء الباقة وشحن المحفظة",
+      summary: "الدفع عبر البوابة البنكية أو العملات الرقمية مع إمكانية عرض الأسعار بالتومان أو USDT.",
       steps: [
         {
           title: "اختر الباقة المناسبة",
-          body: "افتح صفحة «الباقات والأسعار» من القائمة العلوية. تظهر حصة الرموز كل ٥ ساعات وأسبوعياً أسفل كل باقة.",
+          body: "افتح صفحة «الباقات والأسعار» لمقارنة الحصص ومزايا كل باقة.",
         },
         {
           title: "اختر وسيلة الدفع",
-          body: "اختر الدفع بالبطاقة الدولية (Stripe)، أو زرين‌بال للبطاقات المحلية، أو العملات الرقمية.",
+          body: "ادفع عبر البوابة البنكية المحلية أو شبكات العملات الرقمية (USDT TRC20 / TON / BTC).",
         },
         {
-          title: "أكمل الدفع في البوابة الآمنة",
-          body: "أدخل بيانات الدفع في البوابة الآمنة. بعد إتمام الدفع ستعود تلقائياً إلى Idea2App.",
-        },
-        {
-          title: "تفعيل الباقة فوراً",
-          body: "تظهر رسالة «تم الدفع بنجاح» وتُفعَّل باقتك الجديدة فوراً. إعادة شراء نفس الباقة تضيف ٣٠ يوماً إلى صلاحيتك الحالية.",
+          title: "التفعيل الفوري للباقة",
+          body: "تُفعّل الباقة أو رصيد المحفظة مباشرةً فور تأكيد الدفع لمدة ٣٠ يوماً.",
         },
       ],
     },
     en: {
-      title: "Purchasing a Subscription Plan",
-      summary: "Pay via international card (Stripe), Zarinpal, or Crypto. Every pass grants 30 days of access with zero auto-renewal.",
+      title: "Plans, Wallet & Payment",
+      summary: "Pay via local bank gateway or Crypto networks, with Toman / USDT display currency support.",
       steps: [
         {
           title: "Choose your plan",
-          body: "Open “Pricing” from the top menu. Each tier clearly displays its 5-hour and weekly token quotas.",
+          body: "Open Pricing to compare token quotas and tier capacities.",
         },
         {
           title: "Select payment method",
-          body: "Choose Stripe for international cards, Zarinpal for local Iranian cards, or Crypto payment below the plans.",
-        },
-        {
-          title: "Complete checkout on the gateway",
-          body: "Enter your payment details on the secure checkout page. You'll be redirected back to Idea2App automatically.",
+          body: "Choose Zarinpal bank gateway or Crypto (USDT TRC20 / TON / BTC).",
         },
         {
           title: "Instant activation",
-          body: "A confirmation banner appears and your upgraded tier is active immediately. Renewing the same tier adds 30 days to your remaining time.",
+          body: "Your plan or wallet deposit activates immediately upon confirmation.",
         },
       ],
     },
@@ -536,7 +569,13 @@ export function Guide({ id, compact = false }: { id: GuideId; compact?: boolean 
   return (
     <div className="panel p-4 shadow-xs sm:p-5">
       {!compact && (
-        <div className="mb-3">
+        <div className="mb-4 space-y-2">
+          {baseGuide.image && (
+            <div className="ai-visual-frame mb-3 overflow-hidden rounded-2xl border border-primary-line/40">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={baseGuide.image} alt={guideTitle} className="aspect-[21/9] w-full object-cover" />
+            </div>
+          )}
           <h3 className="flex items-center gap-2 font-bold text-fg">
             <Icon name="book" size={17} className="text-info-fg" />
             {guideTitle}

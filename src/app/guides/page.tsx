@@ -8,16 +8,50 @@ import { requirePageUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
-const ORDER: GuideId[] = ["github", "install-apk", "own-vps", "oracle", "gcp", "aws", "vercel-neon", "payment", "login"];
+const ORDER: GuideId[] = [
+  "studio-build",
+  "delivery-hosting",
+  "android-apk",
+  "wallet-billing",
+  "smart-support",
+  "github",
+  "install-apk",
+  "own-vps",
+  "oracle",
+  "gcp",
+  "aws",
+  "payment",
+  "login",
+];
 
 const GUIDE_TITLES: Record<GuideId, Record<Exclude<AppLanguage, "fa">, string>> = {
+  "studio-build": {
+    ar: "بناء المنتج في الاستوديو الذكي",
+    en: "Building Products in Smart Studio",
+  },
+  "delivery-hosting": {
+    ar: "تصدير ZIP والاستضافة على نطاق فرعي",
+    en: "ZIP Export & Subdomain Hosting",
+  },
+  "android-apk": {
+    ar: "بناء تطبيق أندرويد (APK) والربط بالخادم",
+    en: "Android APK Build & Auto API Wiring",
+  },
+  "wallet-billing": {
+    ar: "المحفظة، عملة العرض والدفع",
+    en: "Wallet, Display Currency & Billing",
+  },
+  "smart-support": {
+    ar: "الدعم الذكي ومتابعة التذاكر",
+    en: "Smart Support & Tickets",
+  },
   login: {
     ar: "التسجيل والدخول (Google أو GitHub أو رمز البريد)",
     en: "Sign Up & Sign In (Google, GitHub, or Email Code)",
   },
   github: {
-    ar: "ربط حساب GitHub",
-    en: "Connect Your GitHub Account",
+    ar: "ربط حساب GitHub (لتطبيقات أندرويد APK)",
+    en: "Connect GitHub (Android APK Only)",
   },
   "install-apk": {
     ar: "تثبيت ملف APK على هاتف أندرويد",
@@ -39,38 +73,35 @@ const GUIDE_TITLES: Record<GuideId, Record<Exclude<AppLanguage, "fa">, string>> 
     ar: "خادم VPS على Amazon AWS (الرصيد المجاني)",
     en: "Amazon AWS VPS (Free Tier)",
   },
-  "vercel-neon": {
-    ar: "استضافة مجانية تلقائية: Vercel + Neon",
-    en: "Free Automated Hosting: Vercel + Neon",
-  },
   payment: {
-    ar: "شراء الباقة والاشتراك",
-    en: "Purchasing a Subscription Plan",
+    ar: "شراء الباقة وشحن المحفظة",
+    en: "Purchasing Plans & Wallet Top-Up",
   },
 };
 
 export default async function GuidesPage({ searchParams }: { searchParams: Promise<{ g?: string }> }) {
   const [user, lang] = await Promise.all([requirePageUser(), getServerLanguage()]);
   const { g } = await searchParams;
-  const selected = (ORDER as string[]).includes(g ?? "") ? (g as GuideId) : "github";
+  const selected = (ORDER as string[]).includes(g ?? "") ? (g as GuideId) : "studio-build";
 
   return (
     <>
       <Header user={user} />
       <main className="page-container flex flex-col gap-6 py-8">
-        <div>
+        <section className="glass-card animate-fade-up p-6">
           <h1 className="page-title">
-            {pickLang(lang, "آموزش‌های تصویری", "الأدلة المصوّرة", "Visual Guides")}
+            {pickLang(lang, "آموزش‌های جامع پلتفرم", "الأدلة الإرشادية المصوّرة", "Platform Visual Guides")}
           </h1>
-          <p className="page-subtitle">
+          <p className="page-subtitle mt-1">
             {pickLang(
               lang,
-              "هر مرحله با یک تصویر نمادین از صفحه‌ای که می‌بینید و جای دقیق کلیک توضیح داده شده است.",
-              "كل خطوة مشروحة بشاشة توضيحية تفاعلية تُظهر لك بالضبط مكان النقر.",
-              "Each step includes a schematic screen preview highlighting exactly where to click.",
+              "راهنمای دقیق ساخت محصول، دریافت بسته کامل ZIP، استقرار روی زیردامنه، ساخت APK اندروید و مدیریت کیف پول.",
+              "دليل مصوّر لبناء المنتجات، تصدير ZIP، الاستضافة، بناء أندرويد APK وإدارة المحفظة.",
+              "Illustrated step-by-step guides covering product creation, ZIP export, subdomain hosting, Android APKs, and billing.",
             )}
           </p>
-        </div>
+        </section>
+
         <div className="grid items-start gap-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
           <nav
             aria-label={pickLang(lang, "فهرست آموزش‌ها", "قائمة الأدلة", "Guides navigation")}

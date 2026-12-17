@@ -20,21 +20,18 @@ export interface WorkspaceSection {
 }
 
 /**
- * Where a deployment really is. Vercel and VPS keep their own vocabularies:
- *  - Vercel: idle -> provisioning (database + project being created) -> deploying (Vercel build) -> ready | failed
- *  - VPS:    idle -> waiting (installer not run yet) -> deploying -> ready | failed
- *  - device: ready once the APK build succeeded.
+ * Where a deployment really is:
+ *  - managed: idle -> ready (when published on platform subdomain)
+ *  - VPS:     idle -> waiting -> deploying -> ready | failed
+ *  - device:  ready once the APK build succeeded.
  */
 export type DeployPhase = "idle" | "provisioning" | "deploying" | "waiting" | "ready" | "failed";
 
 export interface DeployInfo {
-  target: "device" | "vercel" | "vps";
+  target: "device" | "managed" | "vps";
   phase: DeployPhase;
-  /** Short status, e.g. for badges and the navigation hint. */
   label: string;
-  /** One sentence about what is happening now, from real data only. */
   description: string;
-  /** Ready, but something needs attention (a VPS agent that stopped reporting). */
   attention?: boolean;
 }
 
@@ -49,7 +46,6 @@ export interface WorkspaceFacts {
   deployRunning: boolean;
   deployReady: boolean;
   deployFailed: boolean;
-  /** Deployed website URL when the website is live on Vercel or a VPS. */
   previewUrl: string | null;
 }
 
@@ -58,59 +54,48 @@ function safeUrl(url: string | null | undefined): string | null {
 }
 
 export function deployInfo(project: ProjectView): DeployInfo {
-  if (project.hosting === "vercel") {
-    const d = project.deployment;
-    const needsBackend = Boolean(project.spec?.needsBackend);
-    if (!d) return { target: "vercel", phase: "idle", label: "آماده استقرار", description: "هنوز استقراری برای این پروژه ثبت نشده است." };
-    switch (d.status) {
-      case "provisioning":
-        return {
-          target: "vercel",
-          phase: "provisioning",
-          label: "در حال آماده‌سازی",
-          description: `${needsBackend ? "دیتابیس Neon و پروژهٔ Vercel" : "پروژهٔ Vercel"} در حال ساخته شدن است؛ هنوز استقرار شروع نشده است.`,
-        };
-      case "deploying":
-        return { target: "vercel", phase: "deploying", label: "در حال استقرار", description: "Vercel در حال Build و انتشار است؛ نشانی پس از آماده شدن نمایش داده می‌شود." };
-      case "ready":
-        return {
-          target: "vercel",
-          phase: "ready",
-          label: "منتشر شده",
-          description: safeUrl(d.url) ? "سایت روی Vercel منتشر شده و در دسترس است." : "استقرار تمام شده اما نشانی معتبری ثبت نشده است.",
-        };
-      case "failed":
-        return { target: "vercel", phase: "failed", label: "استقرار ناموفق", description: "ساخت زیرساخت یا استقرار با خطا متوقف شد؛ پیام خطا را بخوانید و دوباره تلاش کنید." };
-      default:
-        return { target: "vercel", phase: "idle", label: d.status, description: "" };
-    }
-  }
-
   if (project.hosting === "vps") {
     const v = project.vps;
     if (!v) return { target: "vps", phase: "idle", label: "سروری متصل نیست", description: "دستور نصب را بسازید و روی سرور اجرا کنید." };
     if (!v.registered || v.status === "pending") {
       return { target: "vps", phase: "waiting", label: "منتظر نصب روی سرور", description: "دستور نصب را روی سرور اجرا کنید؛ این صفحه خودکار به‌روز می‌شود." };
     }
-    if (v.status === "deploying") return { target: "vps", phase: "deploying", label: "در حال استقرار روی سرور", description: "ایجنت در حال دریافت، Build و راه‌اندازی آخرین نسخه است." };
+    if (v.status === "deploying") return { target: "vps", phase: "deploying", label: "در حال استقرار روی سرور", description: "سرویس استقرار در حال دریافت، ساخت و راه‌اندازی آخرین نسخه است." };
     if (v.status === "online") {
       return v.stale
-        ? { target: "vps", phase: "ready", label: "فعال، بدون گزارش اخیر", description: "ایجنت بیش از ۱۰ دقیقه گزارشی نفرستاده؛ ممکن است سرور خاموش یا بدون اینترنت باشد.", attention: true }
+        ? { target: "vps", phase: "ready", label: "فعال، بدون گزارش اخیر", description: "سرور بیش از ۱۰ دقیقه گزارشی نفرستاده؛ ممکن است خاموش یا بدون اینترنت باشد.", attention: true }
         : { target: "vps", phase: "ready", label: "فعال", description: "سایت روی سرور شما در دسترس است." };
     }
     if (v.status === "error") return { target: "vps", phase: "failed", label: "استقرار ناموفق", description: "استقرار روی سرور با خطا متوقف شد؛ گزارش را ببینید یا اصلاح خودکار را اجرا کنید." };
     return { target: "vps", phase: "idle", label: v.status, description: "" };
   }
 
+  if (project.managedPublish?.status === "live") {
+    return {
+      target: "managed",
+      phase: "ready",
+      label: "منتشر شده",
+      description: "سایت روی زیردامنهٔ اختصاصی پلتفرم منتشر شده و در دسترس است.",
+    };
+  }
+
+  if (project.kind === "website" || project.hosting === "vercel") {
+    return {
+      target: "managed",
+      phase: "idle",
+      label: "تحویل ZIP / زیردامنه",
+      description: "پس از تسویه، فایل کامل ZIP را دریافت کنید یا روی زیردامنهٔ پلتفرم مستقر کنید.",
+    };
+  }
+
   const built = project.build?.status === "completed" && project.build.conclusion === "success";
   return built
     ? { target: "device", phase: "ready", label: "آماده نصب", description: "فایل APK ساخته شده و آمادهٔ دانلود است." }
-    : { target: "device", phase: "idle", label: "اجرا روی گوشی", description: "پس از موفق شدن Build، APK قابل دانلود می‌شود." };
+    : { target: "device", phase: "idle", label: "اجرا روی گوشی", description: "پس از موفق شدن ساخت، فایل APK قابل دانلود می‌شود." };
 }
 
 export function workspaceFacts(project: ProjectView): WorkspaceFacts {
   const build = project.build;
-  const deployment = project.deployment;
   const vps = project.vps;
   const isWebsite = project.kind === "website";
 
@@ -122,8 +107,7 @@ export function workspaceFacts(project: ProjectView): WorkspaceFacts {
   const deployRunning = deploy.phase === "provisioning" || deploy.phase === "deploying";
   const deployReady = deploy.phase === "ready";
   const deployFailed = deploy.phase === "failed";
-  // A URL is offered only once the deployment really is ready; never while it is still being built.
-  const externalLiveUrl = project.hosting === "vercel" ? (deployReady ? safeUrl(deployment?.url) : null) : project.hosting === "vps" ? (deployReady ? safeUrl(vps?.url) : null) : null;
+  const externalLiveUrl = project.hosting === "vps" && deployReady ? safeUrl(vps?.url) : null;
   const managedLivePath =
     project.managedPublish?.status === "live" && project.managedPublish.previewPath.startsWith("/sites/")
       ? project.managedPublish.previewPath
@@ -149,6 +133,9 @@ export function workspaceFacts(project: ProjectView): WorkspaceFacts {
 export function currentSection(project: ProjectView, facts = workspaceFacts(project)): SectionId {
   if (!facts.specApproved) return "requirements";
   if (!facts.hasCode) return "code";
+  if (facts.isWebsite) {
+    return facts.deployReady ? "overview" : "deploy";
+  }
   const managedDone = project.build?.provider === "managed" && !project.build.isOutdated;
   if (!facts.buildSucceeded || (project.status !== "pushed" && !managedDone)) return "build";
   if (project.hosting !== "none" && !facts.deployReady) return "deploy";
@@ -156,9 +143,13 @@ export function currentSection(project: ProjectView, facts = workspaceFacts(proj
 }
 
 export function deployLabel(project: ProjectView) {
-  if (project.hosting === "none") return "اجرا روی گوشی";
-  if (project.hosting === "vercel") return "Vercel + Neon";
-  return project.vpsProvider === "own" ? "VPS شخصی" : "VPS رایگان";
+  if (project.hosting === "vps") {
+    return project.vpsProvider === "own" ? "سرور اختصاصی" : "سرور مستقل";
+  }
+  if (project.kind === "website" || project.hosting === "vercel") {
+    return "زیردامنهٔ پلتفرم / ZIP";
+  }
+  return "اجرا روی گوشی";
 }
 
 export function workspaceSections(project: ProjectView, busy: boolean): WorkspaceSection[] {
@@ -198,11 +189,11 @@ export function workspaceSections(project: ProjectView, busy: boolean): Workspac
   const managedBuild = project.build?.provider === "managed";
   const buildDone = f.buildSucceeded && (project.status === "pushed" || (managedBuild && !project.build?.isOutdated));
 
-  sections.push(
-    {
+  if (!f.isWebsite) {
+    sections.push({
       id: "build",
-      label: f.isWebsite ? "GitHub و Build" : "ساخت APK",
-      icon: f.isWebsite ? "git-branch" : "smartphone",
+      label: "ساخت APK",
+      icon: "smartphone",
       state: mark("build", buildDone, !f.hasCode, f.buildFailed, f.buildRunning),
       hint: project.build
         ? f.buildRunning
@@ -214,31 +205,30 @@ export function workspaceSections(project: ProjectView, busy: boolean): Workspac
               ? "نسخهٔ جدید آمادهٔ بیلد"
               : managedBuild
                 ? "APK آمادهٔ دانلود"
-                : "Build موفق"
+                : "ساخت موفق"
             : f.buildFailed
-              ? "Build ناموفق"
+              ? "ساخت ناموفق"
               : "پایان یافت"
         : project.repo
-          ? "در GitHub"
+          ? "متصل به مخزن"
           : f.hasCode
-            ? f.isWebsite
-              ? "آماده ارسال"
-              : project.cloudApk?.configured
-                ? "بیلد ابری آماده"
-                : "آماده ساخت"
+            ? project.cloudApk?.configured
+              ? "بیلد ابری آماده"
+              : "آماده ساخت"
             : "قفل",
-    },
-    {
-      id: "deploy",
-      label: "استقرار",
-      icon: project.hosting === "none" ? "smartphone" : project.hosting === "vercel" ? "cloud" : "server",
-      state:
-        project.hosting === "none"
-          ? mark("deploy", f.buildSucceeded, !f.hasCode)
-          : mark("deploy", f.deployReady, !project.repo, f.deployFailed, f.deployRunning),
-      hint: f.deploy.phase === "idle" ? deployLabel(project) : f.deploy.label,
-    },
-  );
+    });
+  }
+
+  sections.push({
+    id: "deploy",
+    label: "تحویل و استقرار",
+    icon: project.hosting === "vps" ? "server" : "globe",
+    state:
+      project.hosting === "vps"
+        ? mark("deploy", f.deployReady, !project.repo, f.deployFailed, f.deployRunning)
+        : mark("deploy", f.deployReady, !f.hasCode),
+    hint: f.deploy.phase === "idle" ? deployLabel(project) : f.deploy.label,
+  });
 
   return sections;
 }
@@ -263,6 +253,20 @@ export function nextAction(project: ProjectView, githubConnected: boolean): Next
   }
   if (!f.hasCode) {
     return { title: `تولید کد ${product}`, description: "کد کامل پروژه بر اساس نیازمندی‌های تأییدشده ساخته می‌شود.", section: "code" };
+  }
+  if (f.isWebsite && project.hosting !== "vps") {
+    if (f.deploy.phase === "ready" && f.previewUrl) {
+      return {
+        title: "وب‌سایت منتشر شده است",
+        description: "برای اعمال تغییرات بعدی از «ویرایش هوشمند» در استودیوی کد استفاده کنید.",
+        section: "preview",
+      };
+    }
+    return {
+      title: "دریافت ZIP یا استقرار روی زیردامنه",
+      description: "پس از تسویه، بستهٔ ZIP پروژه را دانلود کنید یا دورهٔ میزبانی روی زیردامنهٔ پلتفرم را فعال کنید.",
+      section: "deploy",
+    };
   }
   const managedBuild = project.build?.provider === "managed";
   const cloudApkReady = !f.isWebsite && Boolean(project.cloudApk?.configured);
@@ -318,17 +322,15 @@ export function nextAction(project: ProjectView, githubConnected: boolean): Next
   }
   switch (f.deploy.phase) {
     case "failed":
-      return f.deploy.target === "vps"
-        ? { title: "بررسی خطای استقرار", description: "گزارش استقرار را ببینید یا اصلاح خودکار را اجرا کنید.", section: "deploy" }
-        : { title: "بررسی خطای استقرار", description: "پیام خطا را در بخش استقرار بخوانید، تنظیمات Vercel و Neon را بررسی کنید و دوباره تلاش کنید.", section: "deploy" };
+      return { title: "بررسی خطای استقرار", description: "گزارش استقرار را بررسی کنید یا اصلاح خودکار را اجرا کنید.", section: "deploy" };
     case "provisioning":
       return { title: "آماده‌سازی زیرساخت در حال انجام است", description: f.deploy.description, section: "deploy", running: true };
     case "deploying":
       return { title: "استقرار در حال انجام است", description: f.deploy.description, section: "deploy", running: true };
     case "waiting":
-      return { title: "نصب ایجنت روی سرور", description: f.deploy.description, section: "deploy" };
+      return { title: "نصب سرویس روی سرور", description: f.deploy.description, section: "deploy" };
     case "idle":
-      return { title: `انتشار ${product}`, description: `${deployLabel(project)} را راه‌اندازی کنید.`, section: "deploy" };
+      return { title: `تحویل و انتشار ${product}`, description: `${deployLabel(project)} را راه‌اندازی کنید.`, section: "deploy" };
     default:
       break;
   }

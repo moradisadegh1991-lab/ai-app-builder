@@ -27,7 +27,7 @@ import { StarterKitGallery } from "./StarterKitGallery";
 import { VoiceInputButton } from "./ui/VoiceInputButton";
 
 type Kind = "app" | "website";
-type Hosting = "vps" | "vercel";
+type Hosting = "none" | "vps" | "vercel";
 type VpsProvider = "own" | "oracle" | "gcp" | "aws";
 type Template = "capacitor" | "expo";
 type StepKey = "kind" | "cloud" | "hosting" | "details";
@@ -381,7 +381,7 @@ export function NewProjectForm() {
   const [productType, setProductType] = useState<ProductTypeChoice>("website");
   const [kind, setKind] = useState<Kind | null>("website");
   const [needsCloud, setNeedsCloud] = useState<boolean | null>(true);
-  const [hosting, setHosting] = useState<Hosting | "free-vps" | null>("vercel");
+  const [hosting, setHosting] = useState<Hosting | "free-vps" | null>("none");
   const [vpsProvider, setVpsProvider] = useState<VpsProvider | null>(null);
 
   const [idea, setIdea] = useState("");
@@ -657,10 +657,10 @@ export function NewProjectForm() {
     setKind(blueprint.kind);
     if (blueprint.kind === "website") {
       setNeedsCloud(true);
-      if (mode === "simple") setHosting("vercel");
+      if (mode === "simple") setHosting("none");
     } else {
       setNeedsCloud(blueprint.needsCloud);
-      if (mode === "simple") setHosting(blueprint.needsCloud ? "vercel" : null);
+      if (mode === "simple") setHosting(blueprint.needsCloud ? "none" : null);
     }
     setIdea(blueprint.idea);
     setError(null);
@@ -674,10 +674,10 @@ export function NewProjectForm() {
     setKind(kit.kind);
     if (kit.kind === "website") {
       setNeedsCloud(true);
-      setHosting("vercel");
+      setHosting("none");
     } else {
       setNeedsCloud(kit.needsCloud);
-      setHosting(kit.needsCloud ? "vercel" : null);
+      setHosting(kit.needsCloud ? "none" : null);
       setTemplate("capacitor");
     }
     setVpsProvider(null);
@@ -692,25 +692,26 @@ export function NewProjectForm() {
       const resolvedKind = kind ?? "website";
       setKind(resolvedKind);
       if (resolvedKind === "website") {
-        setHosting("vercel");
+        setHosting("none");
         setVpsProvider(null);
       } else {
         const resolvedCloud = needsCloud ?? false;
         setNeedsCloud(resolvedCloud);
-        setHosting(resolvedCloud ? "vercel" : null);
+        setHosting(resolvedCloud ? "none" : null);
         setVpsProvider(null);
       }
       setTemplate("capacitor");
     }
   }
 
-  const effectiveHosting = mode === "simple" ? (kind === "website" || needsCloud === true ? "vercel" : null) : hosting;
+  const effectiveHosting = mode === "simple" ? (kind === "website" || needsCloud === true ? "none" : null) : hosting;
   const online = kind === "website" || needsCloud === true;
   const showHosting = kind === "website" || (kind === "app" && needsCloud === true);
 
   const hostingDone =
     kind !== null &&
     (!online ||
+      effectiveHosting === "none" ||
       effectiveHosting === "vercel" ||
       (effectiveHosting === "vps" && vpsProvider === "own") ||
       (effectiveHosting === "free-vps" && vpsProvider !== null));
@@ -741,11 +742,11 @@ export function NewProjectForm() {
     if (mode === "simple") {
       if (value === "website") {
         setNeedsCloud(null);
-        setHosting("vercel");
+        setHosting("none");
       } else {
         const cloud = needsCloud ?? false;
         setNeedsCloud(cloud);
-        setHosting(cloud ? "vercel" : null);
+        setHosting(cloud ? "none" : null);
       }
       setVpsProvider(null);
       return;
@@ -890,7 +891,7 @@ export function NewProjectForm() {
           kind,
           template: mode === "simple" ? "capacitor" : template,
           needsCloud: kind === "app" ? needsCloud === true : true,
-          hosting: !online ? "none" : effectiveHosting === "vercel" ? "vercel" : "vps",
+          hosting: !online ? "none" : effectiveHosting === "none" ? "none" : "vps",
           vpsProvider:
             effectiveHosting === "vps" || effectiveHosting === "free-vps" ? vpsProvider : undefined,
           aiProvider,
@@ -1396,7 +1397,7 @@ export function NewProjectForm() {
                     selected={needsCloud === true}
                     onClick={() => {
                       setNeedsCloud(true);
-                      setHosting("vercel");
+                      setHosting("none");
                       setError(null);
                     }}
                     icon="cloud"
@@ -1807,21 +1808,21 @@ export function NewProjectForm() {
         >
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <Choice
-              selected={hosting === "vercel"}
+              selected={hosting === "none" || hosting === "vercel"}
               onClick={() => {
-                setHosting("vercel");
+                setHosting("none");
                 setVpsProvider(null);
                 setError(null);
               }}
-              icon="zap"
-              title="Vercel + Neon"
+              icon="globe"
+              title={pickLang(lang, "زیردامنهٔ پلتفرم / دریافت ZIP", "النطاق الفرعي / تنزيل ZIP", "Platform Subdomain / ZIP")}
               text={pickLang(
                 lang,
-                "استفاده از سرویس‌های ابری برای استقرار وب‌اپلیکیشن و دیتابیس، بدون مدیریت سرور لینوکس.",
-                "استخدام الخدمات السحابية لنشر التطبيق وقاعدة البيانات دون إدارة خادم لينكس.",
-                "Managed cloud deployment for your web app and database with zero Linux server maintenance.",
+                "پس از تسویه، بستهٔ کامل پروژه (ZIP) را دریافت کنید یا با انتخاب دورهٔ استقرار روی زیردامنهٔ اختصاصی پلتفرم منتشر کنید.",
+                "بعد التسوية، نزّل حزمة ZIP الكاملة أو انشر مشروعك على النطاق الفرعي للمنصة.",
+                "Once settled, export the full ZIP package or deploy to a managed platform subdomain.",
               )}
-              badge={pickLang(lang, "پیشنهادی · بدون مدیریت سرور", "موصى به · بلا إدارة خادم", "Recommended · Serverless")}
+              badge={pickLang(lang, "پیشنهادی · بدون مدیریت سرور", "موصى به · استضافة مُدارة", "Recommended · Managed")}
             />
             <Choice
               selected={hosting === "vps"}
@@ -2094,8 +2095,8 @@ export function NewProjectForm() {
                 <p className="mt-1 font-bold text-fg">
                   {!online
                     ? pickLang(lang, "محلی، بدون سرور", "محلي، دون خادم", "Local, no server")
-                    : effectiveHosting === "vercel"
-                      ? "Vercel + Neon"
+                    : effectiveHosting === "none" || effectiveHosting === "vercel"
+                      ? pickLang(lang, "زیردامنهٔ پلتفرم / فایل ZIP", "النطاق الفرعي / ملف ZIP", "Platform Subdomain / ZIP")
                       : effectiveHosting === "free-vps"
                         ? pickLang(
                             lang,

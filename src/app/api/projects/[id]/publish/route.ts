@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { getProjectSettlementStatus } from "@/lib/billing/project-settlement";
+import { db, schema } from "@/lib/db";
+import { getProjectHostingSubscription } from "@/lib/hosting-plans";
 import { HttpError, handleRoute, readJson } from "@/lib/http";
 import {
   managedPublishUrls,
@@ -33,6 +37,33 @@ export async function POST(
     const generation = await currentGeneration(project);
     if (!generation) {
       throw new HttpError(400, "ابتدا کد پروژه را بسازید؛ سپس با ۱ کلیک منتشر کنید.");
+    }
+
+    const settlement = await getProjectSettlementStatus(user.id, user.email, project.id, true);
+    if (!settlement.settled) {
+      throw new HttpError(
+        402,
+        settlement.reason ?? "پیش از انتشار پروژه روی زیردامنه، ابتدا تسویه حساب پروژه را تکمیل کنید.",
+      );
+    }
+
+    const hosting = await getProjectHostingSubscription(project.id, user.email, user.id);
+    if (!hosting.exempt && !hosting.active) {
+      const [legacyPublish] = await db()
+        .select({
+          id: schema.managedPublishes.id,
+          hostingExpiresAt: schema.managedPublishes.hostingExpiresAt,
+        })
+        .from(schema.managedPublishes)
+        .where(eq(schema.managedPublishes.projectId, project.id))
+        .limit(1);
+      const isLegacyGrandfathered = Boolean(legacyPublish && legacyPublish.hostingExpiresAt === null);
+      if (!isLegacyGrandfathered) {
+        throw new HttpError(
+          402,
+          "برای استقرار روی زیردامنهٔ پلتفرم، ابتدا یکی از دوره‌های میزبانی (ماهیانه، سه‌ماهه، شش‌ماهه یا سالیانه) را فعال کنید.",
+        );
+      }
     }
 
     let subdomain: string | undefined;

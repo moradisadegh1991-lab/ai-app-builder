@@ -12,12 +12,20 @@ import {
   resolvePlanTomanPrice,
   type EffectivePlan,
 } from "@/lib/billing/effective-plans";
-import { configuredCryptoNetworks, resolvedPaymentGateways } from "@/lib/billing/crypto-payments";
-import { BILLING_CURRENCY_COOKIE, formatPerMillionRate, resolveDisplayCurrency } from "@/lib/billing/currency";
+import {
+  configuredCryptoNetworks,
+  resolvedPaymentGateways,
+  resolvedRuntimeCryptoState,
+} from "@/lib/billing/crypto-payments";
+import {
+  BILLING_CURRENCY_COOKIE,
+  formatDisplayMoney,
+  formatPerMillionRate,
+  resolveDisplayCurrency,
+} from "@/lib/billing/currency";
 import { DEFAULT_FREE_TIER_RPD, DEFAULT_FREE_TIER_RPM } from "@/lib/billing/free-tier";
 import { listPublicModelPrices, paygMarginPercent } from "@/lib/billing/model-pricing";
-import { availableGateways } from "@/lib/billing/payments";
-import { CurrencyToggle } from "@/components/billing/CurrencyToggle";
+import { availableGateways, availableGatewaysRuntime } from "@/lib/billing/payments";
 import { BILLING_REGION_COOKIE, paymentMethodsFor, resolveBillingRegion } from "@/lib/billing/region";
 import { isPaidPlan, WINDOW_HOURS } from "@/lib/billing/plans";
 import { usageSummary } from "@/lib/billing/subscription";
@@ -367,25 +375,27 @@ export default async function PricingPage({
     getServerLanguage(),
   ]);
 
-  const [usage, cookieStore] = await Promise.all([
+  const platformCfg = getPlatformConfig();
+  const [usage, cookieStore, cryptoState, activeGateways] = await Promise.all([
     user ? usageSummary(user.id) : Promise.resolve(null),
     cookies(),
+    resolvedRuntimeCryptoState().catch(() => null),
+    availableGatewaysRuntime().catch(() => availableGateways()),
   ]);
-  // Iran: bank gateway (Zarinpal) + crypto. Outside Iran: crypto only (for now).
   const region = resolveBillingRegion(cookieStore.get(BILLING_REGION_COOKIE)?.value, lang);
   const displayCurrency = resolveDisplayCurrency(cookieStore.get(BILLING_CURRENCY_COOKIE)?.value, lang);
-  const cryptoNetworks = configuredCryptoNetworks(getPlatformConfig());
+  const runtimePayments = cryptoState?.payments ?? resolvedPaymentGateways(platformCfg);
+  const cryptoNetworks = cryptoState?.networks ?? configuredCryptoNetworks(platformCfg);
   const methods = paymentMethodsFor(region, {
-    zarinpal: availableGateways().includes("zarinpal"),
+    zarinpal: activeGateways.includes("zarinpal"),
     crypto: cryptoNetworks.length > 0,
   });
   const gateways: "zarinpal"[] = methods.includes("zarinpal") ? ["zarinpal"] : [];
 
   const { payment } = await searchParams;
-  const rate = env.usdToToman();
+  const rate = cryptoState?.settings.crypto.usdToToman ?? env.usdToToman();
   const modelPrices = listPublicModelPrices(rate);
   const marginPct = paygMarginPercent();
-  const platformCfg = getPlatformConfig();
   const effectiveList = getAllEffectivePlans();
   const effectiveById = Object.fromEntries(effectiveList.map((p) => [p.id, p])) as Record<PlanId, EffectivePlan>;
   const resultMessages = getResultMessages(lang);
@@ -401,7 +411,7 @@ export default async function PricingPage({
 
       <main id="main-content" className="page-container flex flex-col gap-10 pb-16 pt-8">
         {/* Hero */}
-        <section className="relative overflow-hidden rounded-3xl border border-primary-line bg-surface px-6 py-12 shadow-card sm:px-10 lg:px-14">
+        <section className="glass-card animate-fade-up relative overflow-hidden px-6 py-12 sm:px-10 lg:px-14">
           <div className="pointer-events-none absolute -left-24 -top-24 size-72 rounded-full bg-primary/10 blur-3xl" />
           <div className="pointer-events-none absolute -bottom-32 right-1/3 size-80 rounded-full bg-primary/10 blur-3xl" />
 
@@ -592,34 +602,45 @@ export default async function PricingPage({
                           {isEn ? "No credit card required" : isAr ? "لا حاجة لبطاقة بنكية" : "بدون نیاز به کارت بانکی"}
                         </p>
                       </>
-                    ) : lang === "fa" && toman && toman > 0 ? (
+                    ) : displayCurrency === "USDT" ? (
                       <>
                         <div className="flex flex-wrap items-baseline gap-1.5">
                           <span className="text-2xl font-black text-fg">
-                            {formatLocalizedNumber(toman, lang)}
+                            {toman && toman > 0
+                              ? formatDisplayMoney(toman, "USDT", rate, lang)
+                              : formatLocalizedUsd(plan.priceUsd, lang)}
                           </span>
-                          <span className="text-xs font-semibold text-muted">تومان</span>
+                          <span className="text-xs font-semibold text-muted">
+                            {isEn ? "/ 30 days" : isAr ? "/ ٣٠ يوماً" : "/ ۳۰ روز"}
+                          </span>
                         </div>
                         <p className="mt-1.5 text-xs text-muted">
-                          اعتبار ۳۰ روزه · معادل {formatLocalizedUsd(plan.priceUsd, lang)}
+                          {isEn
+                            ? "30-day pass · no auto-renewal"
+                            : isAr
+                              ? "صلاحية ٣٠ يوماً · بدون تجديد تلقائي"
+                              : `اعتبار ۳۰ روزه · معادل ${formatLocalizedNumber(toman ?? Math.round(plan.priceUsd * (rate ?? 65000)), lang)} تومان`}
                         </p>
                       </>
                     ) : (
                       <>
                         <div className="flex flex-wrap items-baseline gap-1.5">
                           <span className="text-2xl font-black text-fg">
-                            {formatLocalizedUsd(plan.priceUsd, lang)}
+                            {formatLocalizedNumber(
+                              toman && toman > 0 ? toman : Math.round(plan.priceUsd * (rate ?? 65000)),
+                              lang,
+                            )}
                           </span>
                           <span className="text-xs font-semibold text-muted">
-                            {isEn ? "/ 30 days" : isAr ? "/ ٣٠ يوماً" : "دلار"}
+                            {isEn ? "Toman / 30 days" : "تومان"}
                           </span>
                         </div>
                         <p className="mt-1.5 text-xs text-muted">
                           {isEn
-                            ? "30-day one-time pass · no auto-renewal"
+                            ? `30-day pass · approx. ${formatLocalizedUsd(plan.priceUsd, lang)}`
                             : isAr
-                              ? "صلاحية ٣٠ يوماً · بدون تجديد تلقائي"
-                              : "اعتبار ۳۰ روزه"}
+                              ? `صلاحية ٣٠ يوماً · يعادل ${formatLocalizedUsd(plan.priceUsd, lang)}`
+                              : `اعتبار ۳۰ روزه · معادل ${formatLocalizedUsd(plan.priceUsd, lang)}`}
                         </p>
                       </>
                     )}
@@ -813,7 +834,17 @@ export default async function PricingPage({
                       : `پس از پایان سهمیهٔ طرح، هزینهٔ واقعی هر تماس به‌صورت دقیق از کیف پول کسر می‌شود (تعرفهٔ درگاه + ${marginPct}٪ کارمزد زیرساخت).`}
                 </p>
               </div>
-              <CurrencyToggle initialCurrency={displayCurrency} compact />
+              <Link
+                href={user ? "/settings#preferences" : "/account"}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-2 px-3 py-1.5 text-xs font-semibold text-fg-2 transition hover:border-primary-line hover:text-primary"
+              >
+                <Icon name="settings" size={13} />
+                {isEn
+                  ? `Currency: ${displayCurrency === "USDT" ? "USDT" : "Toman"}`
+                  : isAr
+                    ? `العملة: ${displayCurrency === "USDT" ? "USDT" : "تومان"}`
+                    : `واحد نمایش: ${displayCurrency === "USDT" ? "تتر (USDT)" : "تومان"}`}
+              </Link>
             </div>
 
             <div className="mt-5 overflow-x-auto">
@@ -868,12 +899,13 @@ export default async function PricingPage({
 
         {/* Extra Token Top-Up & Crypto Checkout */}
         <TopUpAndCryptoPanel
-          payments={resolvedPaymentGateways(platformCfg)}
+          payments={runtimePayments}
           extraTokenPricing={platformCfg.extraTokenPricing}
           plans={platformCfg.plans}
           signedIn={Boolean(user)}
           region={region}
           currency={displayCurrency}
+          usdToTomanRate={rate ?? undefined}
           zarinpalAvailable={methods.includes("zarinpal")}
           cryptoNetworks={cryptoNetworks}
         />
@@ -885,34 +917,29 @@ export default async function PricingPage({
             <div>
               <h3 className="font-bold text-fg">
                 {isEn
-                  ? "Transparent Subscription & Usage Rules"
+                  ? "Subscription & Usage Terms"
                   : isAr
-                    ? "قواعد واضحة للاشتراك والاستهلاك"
-                    : "قوانین شفاف اشتراک و مصرف"}
+                    ? "شروط الاشتراك والاستهلاك"
+                    : "ضوابط اشتراک و مصرف"}
               </h3>
               <ul className="mt-3 space-y-2 text-sm leading-7 text-fg-2">
                 {isEn ? (
                   <>
-                    <li>• Every payment activates 30 calendar days with zero automatic recurring charges.</li>
-                    <li>• Renewing the same plan adds 30 days on top of your remaining period.</li>
-                    <li>• Upgrading to a higher tier takes effect immediately with expanded quotas.</li>
-                    <li>• Free tier includes up to {DEFAULT_FREE_TIER_RPM} requests/min and {DEFAULT_FREE_TIER_RPD} requests/day on economy models; charging your wallet lifts free-tier rate limits immediately.</li>
-                    <li>• Adding your personal API key (BYOK) in Settings removes platform token caps.</li>
+                    <li>• Paid plans remain active for 30 calendar days without automatic renewal.</li>
+                    <li>• Renewing extends your expiry by 30 days; upgrading takes effect immediately.</li>
+                    <li>• Free tier includes {DEFAULT_FREE_TIER_RPM} req/min and {DEFAULT_FREE_TIER_RPD} req/day; wallet top-up lifts rate limits.</li>
+                    <li>• Project source ZIP export is available once project billing is settled.</li>
                   </>
                 ) : isAr ? (
                   <>
-                    <li>• كل دفعة تفعّل ٣٠ يوماً تقويمياً بدون أي خصم تلقائي متكرر.</li>
-                    <li>• تجديد نفس الباقة يضيف ٣٠ يوماً فوق تاريخ انتهاء باقتك الحالية.</li>
-                    <li>• الترقية إلى باقة أعلى تُفعّل فوراً بالحصص الجديدة.</li>
-                    <li>• عند إضافة مفتاح API شخصي في الإعدادات لا تُطبّق حدود رموز المنصة.</li>
+                    <li>• تظل الباقات المدفوعة نشطة ٣٠ يوماً بدون تجديد تلقائي.</li>
+                    <li>• الترقية تُفعّل فوراً، ويمكن تصدير كود المشروع بصيغة ZIP بعد التسوية المالية.</li>
                   </>
                 ) : (
                   <>
-                    <li>• هر پرداخت برای ۳۰ روز تقویمی فعال است و هیچ برداشت خودکاری انجام نمی‌شود.</li>
-                    <li>• خرید مجدد همان طرح، ۳۰ روز به تاریخ انقضای فعلی شما اضافه می‌کند.</li>
-                    <li>• ارتقا به طرح بالاتر از همان لحظه فعال شده و سهمیهٔ جدید بلافاصله در دسترس قرار می‌گیرد.</li>
-                    <li>• طرح رایگان شامل تا {formatLocalizedNumber(DEFAULT_FREE_TIER_RPM, lang)} درخواست در دقیقه و {formatLocalizedNumber(DEFAULT_FREE_TIER_RPD, lang)} درخواست در روز روی مدل‌های اقتصادی است؛ با شارژ کیف پول، محدودیت نرخ برداشته می‌شود.</li>
-                    <li>• در صورت ثبت کلید API شخصی در بخش تنظیمات، محدودیت توکن مرکزی پلتفرم اعمال نخواهد شد.</li>
+                    <li>• تمام طرح‌ها دارای اعتبار ۳۰ روزه بدون تمدید خودکار هستند و ارتقا از همان لحظه اعمال می‌شود.</li>
+                    <li>• طرح رایگان شامل تا {formatLocalizedNumber(DEFAULT_FREE_TIER_RPM, lang)} درخواست در دقیقه و {formatLocalizedNumber(DEFAULT_FREE_TIER_RPD, lang)} درخواست در روز است؛ شارژ کیف پول این محدودیت را برمی‌دارد.</li>
+                    <li>• پس از تسویه حساب پروژه، خروجی کامل ZIP کد قابل دریافت است و میزبانی زیردامنه در دوره‌های ۱ تا ۱۲ ماهه فعال می‌شود.</li>
                   </>
                 )}
               </ul>

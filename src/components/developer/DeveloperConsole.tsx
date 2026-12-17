@@ -3,14 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
-import { AdminUsersManager } from "@/components/admin/AdminUsersManager";
-import { PricingCalculatorPanel } from "@/components/admin/PricingCalculatorPanel";
 import { ServiceHealthPanel } from "@/components/ServiceHealthPanel";
-import { UsageMeter } from "@/components/UsageMeter";
 import { Icon, type IconName } from "@/components/ui/Icon";
-import { AgentModelPreferences } from "@/components/workspace/AgentModelPreferences";
-import type { AdminUserRow } from "@/lib/admin/platform";
-import type { AgentModelsPayload } from "@/lib/ai/agent-models";
 import type { DeveloperOverview } from "@/lib/developer/dashboard";
 import {
   agentRoleLabel,
@@ -20,20 +14,13 @@ import {
   pickLang,
   type AppLanguage,
 } from "@/lib/i18n";
-import type { PlatformConfig } from "@/lib/platform/shared";
-import { AgentModelsManager } from "./AgentModelsManager";
-import { PlatformGovernancePanel } from "./PlatformGovernancePanel";
 
-type TabId = "projects" | "runs" | "routing" | "users" | "pricing" | "governance" | "diagnostics";
+type TabId = "projects" | "runs" | "diagnostics";
 
-const TABS: { id: TabId; fa: string; ar: string; en: string; icon: IconName; adminOnly?: boolean }[] = [
+const TABS: { id: TabId; fa: string; ar: string; en: string; icon: IconName }[] = [
   { id: "projects", fa: "پروژه‌ها و پایپ‌لاین", ar: "المشاريع وخطوط النشر", en: "Projects & Pipelines", icon: "git-branch" },
   { id: "runs", fa: "بازرس ایجنت‌ها و اجراها", ar: "فاحص الوكلاء والتشغيل", en: "Agent Runs Inspector", icon: "activity" },
-  { id: "routing", fa: "مدیریت مدل هر ایجنت (آروان)", ar: "إدارة نماذج الوكلاء (Arvan)", en: "Agent Model Routing", icon: "zap" },
-  { id: "users", fa: "کاربران و سهمیه‌ها", ar: "المستخدمون والحصص", en: "Users & Quotas", icon: "user" },
-  { id: "pricing", fa: "محاسبه نرخ و طرح‌ها", ar: "حاسبة الأسعار والباقات", en: "Pricing & Plans", icon: "credit-card", adminOnly: true },
-  { id: "governance", fa: "نقش‌ها و پرداخت‌ها", ar: "الأدوار والمدفوعات", en: "Roles & Payments", icon: "shield", adminOnly: true },
-  { id: "diagnostics", fa: "API، وب‌هوک و سلامت", ar: "API والويب‌هوك والصحة", en: "API, Webhooks & Health", icon: "terminal" },
+  { id: "diagnostics", fa: "API، کلیدها و سلامت", ar: "API والمفاتيح والصحة", en: "API, Keys & Health", icon: "terminal" },
 ];
 
 function runStatusMeta(status: string, lang: AppLanguage): { label: string; cls: string } {
@@ -115,18 +102,10 @@ const API_ENDPOINTS: { method: string; path: string; fa: string; ar: string; en:
 
 export function DeveloperConsole({
   initial,
-  agentModels,
   isAdmin = false,
-  isDeveloper = false,
-  initialUsers = null,
-  platformConfig = null,
 }: {
   initial: DeveloperOverview;
-  agentModels: AgentModelsPayload;
   isAdmin?: boolean;
-  isDeveloper?: boolean;
-  initialUsers?: AdminUserRow[] | null;
-  platformConfig?: PlatformConfig | null;
 }) {
   const { lang } = useLanguage();
   const [data, setData] = useState(initial);
@@ -192,17 +171,17 @@ export function DeveloperConsole({
             <h1 className="mt-2.5 text-2xl font-black tracking-tight text-white sm:text-3xl">
               {pickLang(
                 lang,
-                "پنل توسعه‌دهنده، مدیریت مدل ایجنت‌ها و سهمیه‌ها",
-                "لوحة المطوّر، إدارة نماذج الوكلاء والحصص",
-                "Developer Console, Agent Models & Quotas",
+                "پنل فنی، پایش اجراها و ابزارهای API",
+                "لوحة المطوّر، فحص المهام وأدوات API",
+                "Developer Console, Run Inspector & API Tools",
               )}
             </h1>
             <p className="mt-1.5 text-sm leading-7 text-emerald-100/80">
               {pickLang(
                 lang,
-                "تنظیم مدل اختصاصی هر ایجنت (آروان و چندمدله)، مدیریت کاربران و سهمیه توکن، پایش اجراها و ابزارهای API.",
-                "تخصيص نموذج لكل وكيل (Arvan ومتعدّد النماذج)، إدارة المستخدمين وحصص الرموز، مراقبة التشغيل وأدوات API.",
-                "Configure per-agent models (Arvan & multi-model), manage user token quotas, inspect runs, and access API diagnostics.",
+                "پایش لحظه‌ای پروژه‌ها، گزارش اجرای ایجنت‌ها، سلامت سرویس‌ها و نقاط پایانی API پلتفرم.",
+                "مراقبة المشاريع، سجل تشغيل الوكلاء، صحة الخدمات ونقاط نهاية API.",
+                "Monitor projects, agent run telemetry, service health, and platform API diagnostics.",
               )}
             </p>
           </div>
@@ -222,6 +201,18 @@ export function DeveloperConsole({
               <Icon name="key" size={14} />
               {pickLang(lang, "مدیریت کلیدهای API", "إدارة مفاتيح API", "Manage API Keys")}
             </Link>
+            {isAdmin && (
+              <>
+                <Link href="/admin/models" className="btn-secondary btn-sm">
+                  <Icon name="zap" size={14} />
+                  {pickLang(lang, "مدل‌ها و ایجنت‌ها", "النماذج والوكلاء", "Admin Models")}
+                </Link>
+                <Link href="/admin/finance" className="btn-secondary btn-sm">
+                  <Icon name="credit-card" size={14} />
+                  {pickLang(lang, "مالی و پرداخت", "المالية والدفع", "Admin Finance")}
+                </Link>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -311,7 +302,7 @@ export function DeveloperConsole({
         role="tablist"
         aria-label={pickLang(lang, "بخش‌های پنل توسعه‌دهنده", "أقسام لوحة المطوّر", "Developer console tabs")}
       >
-        {TABS.filter((t) => !t.adminOnly || isAdmin).map((item) => {
+        {TABS.map((item) => {
           const active = tab === item.id;
           return (
             <button
@@ -628,12 +619,9 @@ export function DeveloperConsole({
         </section>
       )}
 
-      {/* TAB 3: ARVAN & PER-AGENT MODEL MANAGEMENT + BYOK */}
-      {tab === "routing" && (
+      {/* TAB 3: API, BYOK STATUS & DIAGNOSTICS */}
+      {tab === "diagnostics" && (
         <div className="flex flex-col gap-5">
-          <AgentModelPreferences needsBackend />
-          <AgentModelsManager initial={agentModels} canEdit={isAdmin} />
-
           <section className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
             <h2 className="text-base font-extrabold text-fg">
               {pickLang(
@@ -678,53 +666,7 @@ export function DeveloperConsole({
               ))}
             </div>
           </section>
-        </div>
-      )}
 
-      {/* TAB 4: USERS & QUOTAS MANAGEMENT */}
-      {tab === "users" && (
-        <div className="flex flex-col gap-5">
-          {isAdmin && initialUsers ? (
-            <AdminUsersManager initialUsers={initialUsers} />
-          ) : (
-            <section className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
-              <div className="mb-4">
-                <h2 className="text-base font-extrabold text-fg">
-                  {pickLang(
-                    lang,
-                    "سهمیه و مصرف حساب کاربری شما",
-                    "حصتك واستهلاك حسابك",
-                    "Your Account Quota & Usage",
-                  )}
-                </h2>
-                <p className="mt-1 text-xs text-muted">
-                  {pickLang(
-                    lang,
-                    "وضعیت مصرف ۵ ساعته، هفتگی و سقف پروژه‌های حساب شما. (مدیریت کاربران کل پلتفرم تنها برای مدیران سیستم فعال است.)",
-                    "حالة الاستهلاك لـ ٥ ساعات وأسبوعياً وحدّ المشاريع لحسابك. (إدارة جميع مستخدمي المنصة متاحة لمديري النظام فقط.)",
-                    "Your 5-hour quota, weekly usage, and project cap. (Platform-wide user management is restricted to admins.)",
-                  )}
-                </p>
-              </div>
-              <UsageMeter usage={data.usage} />
-            </section>
-          )}
-        </div>
-      )}
-
-      {/* TAB 5: PRICING CALCULATOR & DYNAMIC PLAN LIMITS */}
-      {tab === "pricing" && isAdmin && platformConfig && (
-        <PricingCalculatorPanel initialConfig={platformConfig} />
-      )}
-
-      {/* TAB 6: RBAC ROLES & PAYMENT GATEWAYS */}
-      {tab === "governance" && isAdmin && platformConfig && (
-        <PlatformGovernancePanel initialConfig={platformConfig} isDeveloper={isDeveloper} />
-      )}
-
-      {/* TAB 7: API & DIAGNOSTICS */}
-      {tab === "diagnostics" && (
-        <div className="flex flex-col gap-5">
           <section className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
             <h2 className="text-base font-extrabold text-fg">
               {pickLang(

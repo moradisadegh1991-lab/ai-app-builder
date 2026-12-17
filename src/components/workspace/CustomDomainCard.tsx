@@ -30,8 +30,8 @@ function localizedDnsPurpose(rec: DnsRecordInstruction, lang: AppLanguage): stri
     return pickLang(
       lang,
       rec.purpose,
-      "توجيه النطاق (سجّله كـ CNAME Flattening / ALIAS في لوحة Cloudflare أو ArvanCloud)",
-      "Route apex domain (add via CNAME Flattening / ALIAS in Cloudflare or ArvanCloud)",
+      "توجيه النطاق (سجّله كـ CNAME Flattening / ALIAS في لوحة مزوّد DNS)",
+      "Route apex domain (add via CNAME Flattening / ALIAS in your DNS provider)",
     );
   }
   return pickLang(
@@ -119,9 +119,9 @@ export function CustomDomainCard({
         tone: "success",
         text: pickLang(
           lang,
-          `دامنهٔ ${check.domain} ثبت شد. رکوردهای DNS زیر را در پنل دامنه (آروان‌کلود، کلودفلر یا ثبت‌کننده) اضافه کرده و روی «بررسی و تأیید DNS» بزنید.`,
-          `تم تسجيل النطاق ${check.domain}. أضف سجلات DNS أدناه في لوحة النطاق (Cloudflare أو ArvanCloud أو المسجّل) ثم انقر على «فحص وتأكيد DNS».`,
-          `Domain ${check.domain} added. Create the DNS records below in your DNS panel (Cloudflare, ArvanCloud, or registrar), then click "Verify DNS".`,
+          `دامنهٔ ${check.domain} ثبت شد. رکوردهای DNS زیر را در پنل دامنه یا ثبت‌کننده اضافه کرده و روی «بررسی و تأیید DNS» بزنید.`,
+          `تم تسجيل النطاق ${check.domain}. أضف سجلات DNS أدناه في لوحة النطاق أو المسجّل ثم انقر على «فحص وتأكيد DNS».`,
+          `Domain ${check.domain} added. Create the DNS records below in your DNS panel or registrar, then click "Verify DNS".`,
         ),
       });
     } catch (error) {

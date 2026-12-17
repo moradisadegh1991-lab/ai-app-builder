@@ -172,59 +172,10 @@ export function SettingsConnectionOverview({
     };
   });
 
-  const infrastructureServices: ServiceItem[] = [
-    {
-      id: "vercel",
-      name: "Vercel",
-      category: pickLang(lang, "انتشار و استقرار", "النشر والاستضافة", "DEPLOYMENT"),
-      href: "#api-keys",
-      status: hasPersonalKey("vercel")
-        ? pickLang(lang, "کلید شخصی ثبت شده", "مفتاح شخصي محفوظ", "Personal key saved")
-        : pickLang(lang, "بررسی نشده", "غير مضاف", "Not configured"),
-      detail: hasPersonalKey("vercel")
-        ? pickLang(
-            lang,
-            "توکن اختصاصی Vercel در حساب ذخیره شده است.",
-            "رمز Vercel الشخصي محفوظ في حسابك.",
-            "Your personal Vercel token is saved in this account.",
-          )
-        : pickLang(
-            lang,
-            "توکن شخصی Vercel در تنظیمات حساب ثبت نشده است.",
-            "لم يتم حفظ رمز Vercel الشخصي في إعدادات الحساب.",
-            "No personal Vercel token is saved in account settings.",
-          ),
-      tone: hasPersonalKey("vercel") ? "success" : "neutral",
-    },
-    {
-      id: "neon",
-      name: "Neon",
-      category: pickLang(lang, "پلتفرم دیتابیس", "منصة قاعدة البيانات", "DATABASE PLATFORM"),
-      href: "#api-keys",
-      status: hasPersonalKey("neon")
-        ? pickLang(lang, "کلید شخصی ثبت شده", "مفتاح شخصي محفوظ", "Personal key saved")
-        : pickLang(lang, "بررسی نشده", "غير مضاف", "Not configured"),
-      detail: hasPersonalKey("neon")
-        ? pickLang(
-            lang,
-            "کلید اختصاصی Neon در حساب ذخیره شده است.",
-            "مفتاح Neon الشخصي محفوظ في حسابك.",
-            "Your personal Neon API key is saved in this account.",
-          )
-        : pickLang(
-            lang,
-            "توکن شخصی Neon در تنظیمات حساب ثبت نشده است.",
-            "لم يتم حفظ رمز Neon الشخصي في إعدادات الحساب.",
-            "No personal Neon token is saved in account settings.",
-          ),
-      tone: hasPersonalKey("neon") ? "success" : "neutral",
-    },
-  ];
-
   const githubService: ServiceItem = {
     id: "github",
     name: "GitHub",
-    category: pickLang(lang, "کنترل نسخه", "التحكم بالإصدارات", "SOURCE CONTROL"),
+    category: pickLang(lang, "ساخت اپ اندروید", "بناء تطبيق أندرويد", "ANDROID APK BUILDS"),
     href: "#github",
     status: githubConnected
       ? pickLang(lang, "متصل", "متصل", "Connected")
@@ -232,22 +183,21 @@ export function SettingsConnectionOverview({
     detail: githubConnected
       ? pickLang(
           lang,
-          "اتصال OAuth برای دسترسی به مخازن GitHub برقرار است.",
-          "اتصال OAuth للوصول إلى مستودعات GitHub نشط.",
-          "OAuth connection is active for accessing GitHub repositories.",
+          "اتصال OAuth برای ساخت اپلیکیشن‌های اندروید (APK) در حساب GitHub برقرار است.",
+          "اتصال OAuth نشط لبناء حزم أندرويد (APK) عبر حساب GitHub.",
+          "OAuth connection is active for compiling Android APK builds via GitHub.",
         )
       : pickLang(
           lang,
-          "برای ذخیره و مدیریت کد پروژه‌ها، GitHub را متصل کنید.",
-          "اربط GitHub لحفظ وإدارة كود مشاريعك.",
-          "Connect GitHub to store and manage project code.",
+          "تنها در صورتی که قصد ساخت APK در مخزن شخصی خود را دارید متصل شوید.",
+          "اربط الحساب فقط إذا أردت بناء ملفات APK في مستودعك الشخصي.",
+          "Connect only if you want to compile Android APKs in your personal repository.",
         ),
-    tone: githubConnected ? "success" : "warning",
+    tone: githubConnected ? "success" : "neutral",
   };
 
   const allServices = [
     githubService,
-    ...infrastructureServices,
     ...aiServices,
   ];
 

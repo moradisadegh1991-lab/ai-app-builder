@@ -10,8 +10,8 @@ describe("user-facing errors", () => {
     expect(friendlyError("401 Unauthorized")).toContain("وارد حساب");
   });
   it("separates Arvan and upstream gateway 429s from internal quota exhaustion", () => {
-    const arvan429 = friendlyError("محدودیت نرخ درخواست درگاه هوش مصنوعی آروان فعال شده است.");
-    expect(arvan429).toContain("درگاه هوش مصنوعی آروان");
+    const arvan429 = friendlyError("محدودیت نرخ درخواست سرویس هوش مصنوعی پلتفرم فعال شده است.");
+    expect(arvan429).toContain("سرویس هوشمند پلتفرم");
     expect(arvan429).toContain("خارج از سهمیهٔ داخلی");
 
     const upstream429 = friendlyError("AI provider error 429: rate limit exceeded");
@@ -19,7 +19,7 @@ describe("user-facing errors", () => {
     expect(upstream429).toContain("خارج از سهمیهٔ داخلی");
 
     const arvanCredit = friendlyError("اعتبار درگاه هوش مصنوعی آروان کافی نیست.");
-    expect(arvanCredit).toContain("اعتبار درگاه هوش مصنوعی آروان");
+    expect(arvanCredit).toContain("اعتبار سرویس هوشمند پلتفرم");
 
     const invalidModel = friendlyError("AI provider error 404: model not found");
     expect(invalidModel).toContain("مدل هوش مصنوعی انتخاب‌شده");
@@ -28,8 +28,8 @@ describe("user-facing errors", () => {
     const internalQuota = friendlyError("بودجهٔ باقی‌مانده کافی نیست یا مصرف قبلی نیاز به بررسی دارد.");
     expect(internalQuota).toContain("سهمیهٔ داخلی");
 
-    const arvan502 = friendlyError("درگاه هوش مصنوعی آروان با خطای موقت HTTP 502 پاسخ داد. شناسهٔ درخواست: req-502");
-    expect(arvan502).toContain("درگاه هوش مصنوعی آروان");
+    const arvan502 = friendlyError("سرویس هوش مصنوعی پلتفرم با خطای موقت HTTP 502 پاسخ داد. شناسهٔ درخواست: req-502");
+    expect(arvan502).toContain("سرویس هوشمند پلتفرم");
     expect(arvan502).toContain("خارج از سهمیهٔ داخلی");
     expect(arvan502).not.toMatch(/<html|nginx/i);
 
@@ -38,7 +38,7 @@ describe("user-facing errors", () => {
     expect(raw502).not.toMatch(/<html|nginx/i);
   });
   it("distinguishes upstream unavailability, timeouts, truncated output and invalid frontend code", () => {
-    expect(friendlyError("AI provider error 424: hidden body")).toContain("درگاه آروان موقتاً");
+    expect(friendlyError("AI provider error 424: hidden body")).toContain("سرویس هوشمند پلتفرم موقتاً");
     expect(friendlyError("TimeoutError: The operation was aborted due to timeout")).toContain("مهلت مقرر");
     expect(friendlyError("CompletionTruncatedError: پاسخ مدل به سقف خروجی رسید")).toContain("سقف خروجی");
     const invalid = friendlyError("اعتبارسنجی فرانت‌اند ناموفق بود: private/path.ts");

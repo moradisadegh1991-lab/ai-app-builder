@@ -302,8 +302,10 @@ export const payments = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     /** Set for kind="plan"; null for token packs. */
     plan: planId("plan"),
-    /** plan = 30-day subscription; topup = consumable token pack; wallet = Toman wallet deposit. */
-    kind: text("kind").$type<"plan" | "topup" | "wallet">().notNull().default("plan"),
+    /** plan = 30-day subscription; topup = consumable token pack; wallet = Toman wallet deposit; hosting = project subdomain hosting. */
+    kind: text("kind").$type<"plan" | "topup" | "wallet" | "hosting">().notNull().default("plan"),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    hostingCycle: text("hosting_cycle").$type<"monthly" | "quarterly" | "semiannual" | "annual">(),
     tokens: bigint("tokens", { mode: "number" }),
     // zarinpal | stripe | crypto
     provider: text("provider").notNull(),
@@ -513,6 +515,9 @@ export const managedPublishes = pgTable(
     html: text("html").notNull(),
     bundledBytes: integer("bundled_bytes").notNull().default(0),
     viewsCount: integer("views_count").notNull().default(0),
+    hostingCycle: text("hosting_cycle").$type<"monthly" | "quarterly" | "semiannual" | "annual">(),
+    hostingExpiresAt: timestamp("hosting_expires_at", { withTimezone: true }),
+    hostingPaidToman: integer("hosting_paid_toman").notNull().default(0),
     showcaseEnabled: boolean("showcase_enabled").notNull().default(false),
     showcaseCategory: text("showcase_category").notNull().default("business"),
     showcaseTagline: text("showcase_tagline"),
@@ -593,5 +598,44 @@ export const aiTariffs = pgTable("ai_tariffs", {
   key: text("key").primaryKey(),
   price: jsonb("price").$type<{ inputTomanPerMillion: number; outputTomanPerMillion: number; updatedAt: string }>().notNull(),
   updatedBy: uuid("updated_by").notNull().references(() => users.id),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const platformSettings = pgTable("platform_settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").$type<Record<string, unknown>>().notNull().default({}),
+  encryptedSecret: text("encrypted_secret"),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const supportTickets = pgTable(
+  "support_tickets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    email: text("email").notNull().default(""),
+    stage: text("stage").notNull().default("general"),
+    language: text("language").notNull().default("fa"),
+    message: text("message").notNull(),
+    status: text("status").$type<"open" | "answered" | "closed">().notNull().default("open"),
+    reply: text("reply"),
+    repliedBy: uuid("replied_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("support_tickets_user_idx").on(t.userId, t.createdAt),
+    index("support_tickets_status_idx").on(t.status, t.createdAt),
+  ],
+);
+
+export const projectHostingSubscriptions = pgTable("project_hosting_subscriptions", {
+  projectId: uuid("project_id")
+    .primaryKey()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  cycle: text("cycle").$type<"monthly" | "quarterly" | "semiannual" | "annual">().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  paidToman: bigint("paid_toman", { mode: "number" }).notNull().default(0),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

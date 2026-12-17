@@ -4,6 +4,7 @@ import {
   CRYPTO_NETWORKS,
   configuredCryptoNetworks,
   createCryptoOrder,
+  resolvedRuntimeCryptoState,
   tokenPackPrice,
 } from "@/lib/billing/crypto-payments";
 import { validateWalletTopupAmount } from "@/lib/billing/wallet";
@@ -34,8 +35,10 @@ export async function POST(request: Request) {
     const user = await requireApiUser();
     const body = await readJson(request, (v) => submitOrderSchema.parse(v));
     const cfg = getPlatformConfig();
+    const runtime = await resolvedRuntimeCryptoState().catch(() => null);
+    const activeNetworks = runtime ? runtime.networks : configuredCryptoNetworks(cfg);
 
-    if (!configuredCryptoNetworks(cfg).includes(body.network)) {
+    if (!activeNetworks.includes(body.network)) {
       throw new HttpError(400, `پرداخت با شبکه ${body.network} در حال حاضر فعال نیست.`);
     }
     if (body.kind === "topup" && !hasFeatureAccess(user.email, "extraTokenPurchase", user.id)) {
@@ -51,7 +54,7 @@ export async function POST(request: Request) {
       amountToman = planCfg.priceToman;
     } else if (body.kind === "wallet") {
       amountToman = validateWalletTopupAmount(body.amountToman ?? 0);
-      const rate = env.usdToToman() || 65_000;
+      const rate = runtime?.settings.crypto.usdToToman ?? (env.usdToToman() || 65_000);
       amountUsdCents = Math.max(100, Math.round((amountToman / rate) * 100));
     } else {
       const price = tokenPackPrice(cfg, body.tokens ?? 0);

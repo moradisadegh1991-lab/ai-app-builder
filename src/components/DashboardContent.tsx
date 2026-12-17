@@ -63,7 +63,7 @@ export function DashboardContent({
     <main id="main-content" className="page-container flex flex-col gap-7 py-7">
       {/* Unified Studio Command Hero — replaces bulky stacked KPI + plan + welcome banners */}
       <section
-        className="studio-aura-hero p-6 sm:p-8"
+        className="studio-aura-hero animate-fade-up p-6 sm:p-8"
         aria-label={pickLang(lang, "مرکز فرماندهی استودیو", "مركز قيادة الاستوديو", "Studio Command Center")}
       >
         <StudioAuraCanvas />
@@ -105,17 +105,17 @@ export function DashboardContent({
               <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl">
                 {pickLang(
                   lang,
-                  `سلام ${displayName}، امروز چه محصولی می‌سازی؟`,
+                  `خوش آمدید ${displayName}، امروز چه محصولی طراحی می‌کنید؟`,
                   `مرحباً ${displayName}، ماذا ستبني اليوم؟`,
-                  `Hi ${displayName}, what are we building today?`,
+                  `Welcome ${displayName}, what are you building today?`,
                 )}
               </h1>
               <p className="max-w-2xl text-sm leading-7 text-emerald-100/80">
                 {pickLang(
                   lang,
-                  "فقط ایده‌ات را به فارسی بنویس یا یک الگوی آماده انتخاب کن؛ موتور هوشمند بدون نیاز به دانش فنی، کد استاندارد و قابل انتشار می‌سازد.",
-                  "اكتب فكرتك ببساطة أو اختر قالباً جاهزاً؛ سيقوم المحرك الذكي ببناء كود احترافي وجاهز للنشر دون الحاجة لخبرة برمجية.",
-                  "Just describe your idea or pick a ready-made template — our AI engine builds clean, production-ready code with zero technical setup.",
+                  "ایدهٔ خود را به فارسی شرح دهید یا یک الگوی آماده برگزینید؛ موتور هوشمند بدون نیاز به دانش فنی، محصولی استاندارد و آمادهٔ انتشار تولید می‌کند.",
+                  "صف فكرتك ببساطة أو اختر قالباً جاهزاً؛ سيقوم المحرك الذكي ببناء كود احترافي وجاهز للنشر دون الحاجة لخبرة برمجية.",
+                  "Describe your idea or pick a ready-made blueprint — our AI engine builds clean, production-ready software with zero technical setup.",
                 )}
               </p>
             </div>
@@ -177,8 +177,8 @@ export function DashboardContent({
 
             {isAdmin && (
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <Link href="/admin/revenue" className="text-emerald-200/80 transition hover:text-white">
-                  {pickLang(lang, "درآمد و FinOps", "الإيرادات و FinOps", "Revenue & FinOps")}
+                <Link href="/admin/finance?tab=revenue" className="text-emerald-200/80 transition hover:text-white">
+                  {pickLang(lang, "مالی و درآمد", "المالية والإيرادات", "Finance & Revenue")}
                 </Link>
                 <span className="text-white/20">·</span>
                 <Link href="/admin/workflows" className="text-emerald-200/80 transition hover:text-white">

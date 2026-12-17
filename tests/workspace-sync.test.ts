@@ -114,60 +114,27 @@ describe("ResponseGate: stale poll responses never overwrite newer state", () =>
   });
 });
 
-describe("deployment lifecycle (Vercel)", () => {
-  it("tells provisioning and deploying apart, with different descriptions", () => {
-    const provisioning = deployInfo(vercel("provisioning"));
-    const deploying = deployInfo(vercel("deploying"));
-    expect(provisioning.phase).toBe("provisioning");
-    expect(deploying.phase).toBe("deploying");
-    expect(provisioning.label).not.toBe(deploying.label);
-    expect(provisioning.description).not.toBe(deploying.description);
-    expect(provisioning.description).toContain("Neon");
-    expect(deployInfo({ ...vercel("provisioning"), spec: { needsBackend: false } } as unknown as ProjectView).description).not.toContain("Neon");
+describe("deployment lifecycle (Managed Subdomain & ZIP Delivery)", () => {
+  it("reports ready only when managed subdomain publishing is live", () => {
+    const idle = project({ managedPublish: null });
+    expect(deployInfo(idle).phase).toBe("idle");
+    expect(workspaceFacts(idle).previewUrl).toBeNull();
+    expect(nextAction(idle, true).title).toBe("دریافت ZIP یا استقرار روی زیردامنه");
+
+    const live = project({ managedPublish: { status: "live", subdomain: "cafe", previewPath: "/sites/cafe" } });
+    expect(deployInfo(live).phase).toBe("ready");
+    expect(workspaceFacts(live).previewUrl).toBe("/sites/cafe");
+    expect(nextAction(live, true).title).toBe("وب‌سایت منتشر شده است");
   });
 
-  it("shows the navigation hint and next action of the real phase", () => {
-    for (const [status, hint, title] of [
-      ["provisioning", "در حال آماده‌سازی", "آماده‌سازی زیرساخت در حال انجام است"],
-      ["deploying", "در حال استقرار", "استقرار در حال انجام است"],
-    ] as const) {
-      const p = vercel(status);
-      expect(workspaceSections(p, false).find((s) => s.id === "deploy")).toMatchObject({ state: "running", hint });
-      expect(nextAction(p, true)).toMatchObject({ title, section: "deploy", running: true });
-    }
-  });
-
-  it("never exposes a live URL before the deployment is ready", () => {
-    for (const status of ["provisioning", "deploying", "failed"]) {
-      expect(workspaceFacts(vercel(status, { url: "https://cafe.vercel.app" })).previewUrl).toBeNull();
-    }
-    expect(workspaceFacts(vercel("ready", { url: "https://cafe.vercel.app" })).previewUrl).toBe("https://cafe.vercel.app");
-  });
-
-  it("does not call a ready deployment without a usable address a live site", () => {
-    const p = vercel("ready", { url: null });
-    expect(workspaceFacts(p).previewUrl).toBeNull();
-    expect(nextAction(p, true).title).toBe("استقرار تمام شد");
-    expect(nextAction(vercel("ready", { url: "javascript:alert(1)" }), true).title).toBe("استقرار تمام شد");
-  });
-
-  it("shows failure clearly and gives Vercel-specific advice (no auto-repair promised)", () => {
-    const p = vercel("failed", { error: "403" });
-    expect(deployInfo(p).phase).toBe("failed");
-    expect(workspaceSections(p, false).find((s) => s.id === "deploy")!.state).toBe("error");
-    const action = nextAction(p, true);
-    expect(action.title).toBe("بررسی خطای استقرار");
-    expect(action.description).not.toContain("اصلاح خودکار");
-    expect(action.description).toContain("دوباره تلاش کنید");
-  });
-
-  it("suggests starting a deployment only when none exists", () => {
-    expect(nextAction(project(), true).title).toBe("انتشار سایت");
-    expect(deployInfo(project()).phase).toBe("idle");
+  it("ignores legacy Vercel deployment rows now that managed subdomain + ZIP delivery is used", () => {
+    const legacy = vercel("ready", { url: "https://cafe.vercel.app" });
+    expect(deployInfo(legacy).phase).toBe("idle");
+    expect(workspaceFacts(legacy).previewUrl).toBeNull();
   });
 });
 
-describe("deployment lifecycle (VPS) stays separate from Vercel", () => {
+describe("deployment lifecycle (VPS) stays separate from Managed Hosting", () => {
   it("has its own phases", () => {
     expect(deployInfo(project({ hosting: "vps", vps: null })).phase).toBe("idle");
     expect(deployInfo(vps("pending", { registered: false })).phase).toBe("waiting");
@@ -183,7 +150,7 @@ describe("deployment lifecycle (VPS) stays separate from Vercel", () => {
   });
 
   it("waits for the installer and offers the auto-repair only for VPS failures", () => {
-    expect(nextAction(vps("pending", { registered: false }), true).title).toBe("نصب ایجنت روی سرور");
+    expect(nextAction(vps("pending", { registered: false }), true).title).toBe("نصب سرویس روی سرور");
     expect(nextAction(vps("error"), true).description).toContain("اصلاح خودکار");
   });
 
@@ -217,7 +184,8 @@ describe("workflow sync error reconciliation (failed -> running -> succeeded)", 
       status: wfStatus === "running" ? "generating" : opts.ready ? "pushed" : "failed",
       lastError: opts.lastError ?? null,
       cost: { pricedCalls: 2, unpricedCalls: 0, heldCalls: 0, estimatedToman: 5000 },
-      deployment: opts.ready ? { status: "ready", url: "https://cafe.vercel.app", error: null, hasDatabase: true } : null,
+      managedPublish: opts.ready ? { status: "live", subdomain: "cafe", previewPath: "/sites/cafe" } : null,
+      deployment: null,
       workflow: {
         id: "wf-1",
         kind: "code",

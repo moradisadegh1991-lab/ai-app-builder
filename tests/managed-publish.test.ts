@@ -145,6 +145,21 @@ beforeEach(async () => {
     .set({ currentGenerationId: gen2!.id })
     .where(eq(schema.projects.id, otherProject.id));
 
+  await database.insert(schema.projectHostingSubscriptions).values([
+    {
+      projectId: project.id,
+      cycle: "monthly",
+      paidToman: 290_000,
+      expiresAt: new Date(Date.now() + 30 * 86_400_000),
+    },
+    {
+      projectId: otherProject.id,
+      cycle: "monthly",
+      paidToman: 290_000,
+      expiresAt: new Date(Date.now() + 30 * 86_400_000),
+    },
+  ]);
+
   h.sessionUser = owner!;
 });
 

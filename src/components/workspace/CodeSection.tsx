@@ -656,29 +656,41 @@ export function CodeSection({
   const projectBase = base ?? `/api/projects/${project.id}`;
   const aiFileCount = files.filter((f) => isEditableSourcePath(f.path)).length;
 
-  function downloadProjectBundle() {
-    const payload = {
-      project: {
-        id: project.id,
-        name: project.name,
-        slug: project.slug,
-        kind: project.kind,
-        template: project.template,
-      },
-      generatedAt: generation?.createdAt ?? new Date().toISOString(),
-      model: generation?.model ?? null,
-      files,
-    };
-    const url = URL.createObjectURL(
-      new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" }),
-    );
+  const [zipBusy, setZipBusy] = useState(false);
+  const [zipError, setZipError] = useState<string | null>(null);
+
+  async function downloadProjectBundle() {
+    if (zipBusy) return;
+    setZipBusy(true);
+    setZipError(null);
     try {
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `${project.slug || "idea2app"}-source.json`;
-      anchor.click();
+      const response = await fetch(`${projectBase}/export-zip`, { method: "GET" });
+      if (!response.ok) {
+        const err = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(
+          err.error ??
+            pickLang(
+              lang,
+              "برای دریافت فایل کامل پروژه (ZIP)، ابتدا تسویه حساب پروژه را تکمیل کنید.",
+              "للحصول على ملف المشروع (ZIP)، يرجى إكمال تسوية الحساب أولاً.",
+              "Complete project settlement to export the full ZIP archive.",
+            ),
+        );
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      try {
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = `${project.slug || "idea2app"}-source.zip`;
+        anchor.click();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    } catch (error) {
+      setZipError(error instanceof Error ? error.message : "خطا در دانلود فایل ZIP.");
     } finally {
-      URL.revokeObjectURL(url);
+      setZipBusy(false);
     }
   }
 
@@ -807,9 +819,9 @@ export function CodeSection({
               {pickLang(lang, "انتشار و ابزارها", "النشر والأدوات", "Publish & Tools")}
             </button>
           </div>
-          <button type="button" className="btn-secondary btn-sm" onClick={downloadProjectBundle}>
+          <button type="button" className="btn-secondary btn-sm" disabled={zipBusy} onClick={() => void downloadProjectBundle()}>
             <Icon name="download" size={14} />
-            {pickLang(lang, "دانلود سورس", "تنزيل الكود", "Download")}
+            {zipBusy ? "…" : pickLang(lang, "دانلود ZIP", "تنزيل ZIP", "Download ZIP")}
           </button>
           <button type="button" className="btn-secondary btn-sm" disabled={disabled} onClick={() => onGenerate(selectedProfile)}>
             <Icon name="refresh" size={14} />
@@ -818,6 +830,12 @@ export function CodeSection({
         </div>
       }
     >
+      {zipError && (
+        <div role="alert" className="alert alert-warning mb-3 text-xs">
+          <Icon name="alert" size={15} />
+          <span>{zipError}</span>
+        </div>
+      )}
       {viewMode === "studio" ? (
         <div className="flex flex-col gap-4">
           {/* Compact Google AI Studio–style Status & Quick Action Strip */}

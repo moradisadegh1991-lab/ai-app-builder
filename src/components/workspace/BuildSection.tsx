@@ -42,60 +42,16 @@ function runningHint(status: string, isWebsite: boolean, lang: AppLanguage) {
   );
 }
 
-function localizeDeploySummary(deploy: DeployInfo, project: ProjectView, lang: AppLanguage): { label: string; description: string } {
-  const needsBackend = Boolean(project.spec?.needsBackend);
-  if (deploy.target === "vercel") {
-    switch (deploy.phase) {
-      case "provisioning":
-        return {
-          label: pickLang(lang, "در حال آماده‌سازی", "جارٍ التجهيز", "Provisioning"),
-          description: needsBackend
-            ? pickLang(
-                lang,
-                "دیتابیس Neon و پروژهٔ Vercel در حال ساخته شدن است؛ هنوز استقرار شروع نشده است.",
-                "جارٍ إنشاء قاعدة بيانات Neon ومشروع Vercel؛ لم يبدأ النشر بعد.",
-                "Creating Neon database and Vercel project; deployment has not started yet.",
-              )
-            : pickLang(
-                lang,
-                "پروژهٔ Vercel در حال ساخته شدن است؛ هنوز استقرار شروع نشده است.",
-                "جارٍ إنشاء مشروع Vercel؛ لم يبدأ النشر بعد.",
-                "Creating Vercel project; deployment has not started yet.",
-              ),
-        };
-      case "deploying":
-        return {
-          label: pickLang(lang, "در حال استقرار", "جارٍ النشر", "Deploying"),
-          description: pickLang(
-            lang,
-            "Vercel در حال Build و انتشار است؛ نشانی پس از آماده شدن نمایش داده می‌شود.",
-            "يقوم Vercel بالبناء والنشر الآن؛ سيظهر الرابط فور الجاهزية.",
-            "Vercel is building and deploying; the live URL will appear once ready.",
-          ),
-        };
-      case "ready":
-        return {
-          label: pickLang(lang, "منتشر شده", "منشور وجاهز", "Live"),
-          description: pickLang(
-            lang,
-            "سایت روی Vercel منتشر شده و در دسترس است.",
-            "الموقع منشور ومتاح الآن على Vercel.",
-            "Your website is live on Vercel.",
-          ),
-        };
-      default:
-        return { label: deploy.label, description: deploy.description };
-    }
-  }
+function localizeDeploySummary(deploy: DeployInfo, _project: ProjectView, lang: AppLanguage): { label: string; description: string } {
   if (deploy.target === "vps") {
     if (deploy.phase === "deploying") {
       return {
         label: pickLang(lang, "در حال استقرار روی سرور", "جارٍ النشر على الخادم", "Deploying to server"),
         description: pickLang(
           lang,
-          "ایجنت در حال دریافت، Build و راه‌اندازی آخرین نسخه است.",
-          "يقوم الوكيل بجلب آخر نسخة وبنائها وتشغيلها.",
-          "The agent is pulling, building, and starting the latest release.",
+          "سرویس استقرار در حال دریافت، ساخت و راه‌اندازی آخرین نسخه است.",
+          "جارٍ جلب آخر نسخة وبنائها وتشغيلها.",
+          "Pulling, building, and starting the latest release.",
         ),
       };
     }
@@ -104,9 +60,9 @@ function localizeDeploySummary(deploy: DeployInfo, project: ProjectView, lang: A
         label: pickLang(lang, "فعال", "متصل ونشط", "Online"),
         description: pickLang(
           lang,
-          "سایت روی سرور شما در دسترس است.",
-          "الموقع متاح الآن على خادمك.",
-          "Your website is live on your server.",
+          "سرویس روی سرور شما در دسترس است.",
+          "الخدمة متاحة الآن على خادمك.",
+          "Your service is live on your server.",
         ),
       };
     }
@@ -164,9 +120,9 @@ export function BuildSection({
             )
           : pickLang(
               lang,
-              "اگر می‌خواهید مالکیت کامل مخزن سورس‌کد در حساب GitHub خودتان باشد یا از استقرار Vercel/VPS استفاده کنید، GitHub را متصل کنید.",
-              "إذا أردت ملكية كاملة لمستودع الشيفرة في حسابك على GitHub أو استخدام النشر على Vercel/VPS، اربط حساب GitHub.",
-              "Connect GitHub if you want full repository ownership in your own account or want to deploy via Vercel/VPS.",
+              "اگر می‌خواهید فایل APK از مخزن GitHub شخصی خودتان ساخته شود، حساب GitHub را متصل کنید (پیشنهادی: استفاده از بیلد ابری آمادهٔ بالا).",
+              "إذا أردت بناء APK من مستودع GitHub الشخصي، اربط حسابك (يُفضّل استخدام البناء السحابي أعلاه).",
+              "Connect GitHub only if you prefer compiling your Android APK from your personal repository (Cloud APK Build above requires no GitHub).",
             )
       }
     >
@@ -177,15 +133,15 @@ export function BuildSection({
             {isWebsite
               ? pickLang(
                   lang,
-                  "برای ذخیرهٔ کد و ساخت سایت، ابتدا حساب GitHub خود را متصل کنید (رایگان).",
-                  "لحفظ الكود وبناء الموقع، اربط حساب GitHub الخاص بك أولاً (مجاناً).",
-                  "Connect your GitHub account first (free) to store your code and build the website.",
+                  "برای وب‌سایت‌ها نیازی به اتصال GitHub نیست؛ از بخش «تحویل و استقرار» فایل ZIP بگیرید یا روی زیردامنه مستقر کنید.",
+                  "لا تحتاج المواقع إلى ربط GitHub؛ استخدم قسم «التسليم والنشر» لتنزيل ZIP أو النشر على النطاق الفرعي.",
+                  "Websites do not require GitHub; use Delivery & Hosting to export ZIP or deploy to a subdomain.",
                 )
               : pickLang(
                   lang,
-                  "برای ساخت و دانلود APK نیازی به GitHub ندارید (از بیلد ابری بالا استفاده کنید). اتصال GitHub فقط برای ذخیرهٔ سورس در حساب شخصی شما یا استقرار اختصاصی لازم است.",
-                  "لا تحتاج إلى GitHub لبناء ملف APK وتنزيله (استخدم البناء السحابي أعلاه). ربط GitHub مطلوب فقط لحفظ الكود في حسابك الشخصي أو للنشر المخصّص.",
-                  "You don't need GitHub to build and download an APK (use Cloud APK Build above). Connecting GitHub is only needed to sync source code to your account or use custom Vercel/VPS deploys.",
+                  "برای ساخت و دانلود APK نیازی به GitHub ندارید (از بیلد ابری بالا استفاده کنید). اتصال GitHub فقط برای ذخیرهٔ سورس اپ موبایل و ساخت APK در حساب شخصی شماست.",
+                  "لا تحتاج إلى GitHub لبناء ملف APK وتنزيله (استخدم البناء السحابي أعلاه). ربط GitHub مخصّص لبناء التطبيق في حسابك الشخصي فقط.",
+                  "You don't need GitHub to build and download an APK (use Cloud APK Build above). Personal GitHub connection is strictly optional for Android APK builds.",
                 )}
           </span>
         </div>
@@ -423,8 +379,37 @@ export function BuildSection({
 
   if (isWebsite) return githubSection;
 
+  const backendWiringNotice = project.spec?.needsBackend ? (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-primary-line/60 bg-primary-soft/35 px-4 py-3 text-xs">
+      <div className="flex items-center gap-2 font-semibold text-fg">
+        <Icon name="globe" size={15} className="text-primary" />
+        {project.liveBackendUrl ? (
+          <span>
+            {pickLang(
+              lang,
+              "اپلیکیشن آنلاین به‌صورت خودکار به زیردامنهٔ سرور متصل است:",
+              "التطبيق المتصل بالإنترنت مربوط تلقائياً بالنطاق الفرعي للخادم:",
+              "Online app automatically wired to backend subdomain:",
+            )}{" "}
+            <code className="ltr font-mono text-primary">{project.liveBackendUrl}</code>
+          </span>
+        ) : (
+          <span>
+            {pickLang(
+              lang,
+              "در زمان ساخت APK، ارتباط بین اپلیکیشن و زیردامنهٔ پلتفرم به‌صورت خودکار تنظیم و تزریق می‌شود.",
+              "أثناء بناء APK، يتم ربط التطبيق بالنطاق الفرعي للمنصة تلقائياً.",
+              "During APK build, the connection between your mobile app and platform subdomain is wired automatically.",
+            )}
+          </span>
+        )}
+      </div>
+    </div>
+  ) : null;
+
   return (
     <div className="flex flex-col gap-5">
+      {backendWiringNotice}
       <CloudApkBuildCard
         project={project}
         disabled={disabled}

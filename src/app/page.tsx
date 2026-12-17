@@ -181,7 +181,7 @@ const FAQS: Record<AppLanguage, { q: string; a: string }[]> = {
     },
     {
       q: "مالکیت کد و دیتابیس محصول ساخته‌شده متعلق به چه کسی است؟",
-      a: "۱۰۰٪ متعلق به شماست. سورس‌کد کامل در مخزن خصوصی GitHub خودتان ذخیره می‌شود، هیچ وابستگی اجباری (Vendor Lock-in) به پلتفرم ندارید و هر زمان بخواهید می‌توانید روی سرور شخصی (VPS) یا کلود منتشرش کنید.",
+      a: "۱۰۰٪ متعلق به شماست. پس از تسویه، کل سورس‌کد آماده اجرا در قالب بستهٔ ZIP در اختیارتان قرار می‌گیرد و یا می‌توانید آن را روی زیردامنهٔ پلتفرم و سرور اختصاصی منتشر کنید.",
     },
     {
       q: "چگونه می‌توانم از این پلتفرم کسب درآمد کنم؟",
@@ -203,7 +203,7 @@ const FAQS: Record<AppLanguage, { q: string; a: string }[]> = {
     },
     {
       q: "لمن تعود ملكية الشيفرة المصدرية وقاعدة البيانات؟",
-      a: "ملكيتك ١٠٠٪. تُحفظ الشيفرة الكاملة في مستودع GitHub الخاص بك دون أي تقييد بالمنصة (Vendor Lock-in)، ويمكنك نشرها على خادمك الخاص (VPS) أو أي سحابة متى شئت.",
+      a: "ملكيتك ١٠٠٪. بعد التسوية يمكنك تنزيل الشيفرة الكاملة بصيغة ZIP أو نشرها مباشرةً على النطاق الفرعي للمنصة أو على خادمك الخاص (VPS).",
     },
     {
       q: "كيف يمكنني تحقيق الدخل باستخدام هذه المنصة؟",
@@ -225,7 +225,7 @@ const FAQS: Record<AppLanguage, { q: string; a: string }[]> = {
     },
     {
       q: "Who owns the generated source code and database?",
-      a: "100% yours. Full source code lives in your own private GitHub repository with zero vendor lock-in, and you can deploy it anytime to your own VPS or any cloud provider.",
+      a: "100% yours. After settlement, download the full runnable codebase as a ZIP archive or publish directly to your managed platform subdomain or private VPS.",
     },
     {
       q: "How can I monetize products built on Idea2App?",
@@ -247,20 +247,20 @@ const HOW_STEPS: Record<AppLanguage, { number: string; icon: IconName; title: st
     {
       number: "۰۱",
       icon: "pencil",
-      title: "ایده یا الگوی آماده را انتخاب کن",
-      text: "به زبان ساده بنویس چه می‌خواهی بسازی یا یکی از الگوهای آمادهٔ فروشگاهی، نوبت‌دهی و خدماتی را انتخاب کن.",
+      title: "ایده یا الگوی آماده را انتخاب کنید",
+      text: "به زبان ساده بنویسید چه محصولی می‌خواهید بسازید یا یکی از الگوهای آمادهٔ فروشگاهی، نوبت‌دهی و خدماتی را برگزینید.",
     },
     {
       number: "۰۲",
       icon: "sparkles",
-      title: "مشخصات محصول را بازبینی و تأیید کن",
-      text: "معمار هوش مصنوعی صفحات، امکانات و مدل داده را پیشنهاد می‌دهد؛ آن را ویرایش یا تأیید کن تا کدنویسی موازی آغاز شود.",
+      title: "مشخصات محصول را بازبینی و تأیید کنید",
+      text: "معمار هوش مصنوعی صفحات، امکانات و مدل داده را پیشنهاد می‌دهد؛ آن را ویرایش یا تأیید کنید تا کدنویسی موازی آغاز شود.",
     },
     {
       number: "۰۳",
       icon: "rocket",
-      title: "پیش‌نمایش ببین، خروجی APK بگیر و منتشر کن",
-      text: "محصول را زنده امتحان کن، کد را به GitHub بفرست، فایل نصب اندروید بگیر یا روی سرور دلخواهت منتشر کن.",
+      title: "پیش‌نمایش ببینید، ZIP یا APK بگیرید و منتشر کنید",
+      text: "محصول را زنده بررسی کنید، پس از تسویه بستهٔ کامل ZIP را دریافت کنید، روی زیردامنهٔ پلتفرم مستقر کنید یا فایل نصب APK اندروید بسازید.",
     },
   ],
   ar: [
@@ -280,7 +280,7 @@ const HOW_STEPS: Record<AppLanguage, { number: string; icon: IconName; title: st
       number: "٠٣",
       icon: "rocket",
       title: "عاين منتجك، حمّل ملف APK وانشره",
-      text: "جرّب المنتج مباشرة، احفظ الشيفرة في GitHub، حمّل ملف تثبيت أندرويد أو انشره على خادمك المفضّل.",
+      text: "جرّب المنتج مباشرة، حمّل حزمة ZIP الكاملة بعد التسوية أو انشره على النطاق الفرعي للمنصة، واصنع ملف APK لأندرويد.",
     },
   ],
   en: [
@@ -299,8 +299,8 @@ const HOW_STEPS: Record<AppLanguage, { number: string; icon: IconName; title: st
     {
       number: "03",
       icon: "rocket",
-      title: "Preview live, export APK & ship",
-      text: "Test your app live, push full code to GitHub, download an Android APK, or deploy to your own server in one click.",
+      title: "Preview live, export ZIP/APK & ship",
+      text: "Test your app live, download the full ZIP archive after settlement, publish on a managed subdomain, or compile an Android APK.",
     },
   ],
 };
@@ -329,7 +329,7 @@ export default async function LandingPage({
       <PublicHeader />
       <main id="main-content">
         {/* Hero */}
-        <section className="landing-hero landing-hero-ambient page-container">
+        <section className="landing-hero landing-hero-ambient animate-fade-up page-container">
           <div className="hero-announcement">
             <span className="status-dot" />
             <span>
@@ -346,9 +346,9 @@ export default async function LandingPage({
             {pickLang(
               lang,
               <>
-                ایده‌ات را در چند دقیقه به
+                ایدهٔ خود را در چند دقیقه به
                 <br />
-                <span className="hero-accent">محصول واقعی و درآمدزا</span> تبدیل کن.
+                <span className="hero-accent">محصول واقعی و درآمدزا</span> تبدیل کنید.
               </>,
               <>
                 حوّل فكرتك خلال دقائق إلى
@@ -367,15 +367,15 @@ export default async function LandingPage({
               lang,
               <>
                 از فروشگاه آنلاین و سامانه نوبت‌دهی تا اپلیکیشن اندروید (APK)؛
-                <br className="hidden sm:block" /> بدون نیاز به کدنویسی، با تقویم شمسی، واحد پولی تومان و مالکیت کامل سورس‌کد در GitHub.
+                <br className="hidden sm:block" /> بدون نیاز به کدنویسی، با تقویم شمسی، مالکیت کامل سورس‌کد (ZIP) و استقرار روی زیردامنه.
               </>,
               <>
                 من المتاجر الإلكترونية وأنظمة الحجز إلى تطبيقات أندرويد (APK)؛
-                <br className="hidden sm:block" /> بدون برمجة، بدعم كامل للعربية وRTL، مع ملكية كاملة للشيفرة المصدرية على GitHub.
+                <br className="hidden sm:block" /> بدون برمجة، بدعم كامل للعربية وRTL، مع تنزيل ZIP الكامل والاستضافة على نطاق فرعي.
               </>,
               <>
                 From online stores and booking portals to installable Android APKs —
-                <br className="hidden sm:block" /> no coding required, with full RTL/LTR support and 100% source code ownership on GitHub.
+                <br className="hidden sm:block" /> no coding required, with full RTL/LTR support, ZIP export, and managed subdomain hosting.
               </>,
             )}
           </p>
@@ -390,8 +390,8 @@ export default async function LandingPage({
               {pickLang(lang, "خروجی وب‌سایت + فایل APK اندروید", "مخرجات موقع ويب + ملف APK لأندرويد", "Website + Android APK output")}
             </span>
             <span>
-              <Icon name="git-branch" size={14} />
-              {pickLang(lang, "مالکیت ۱۰۰٪ کد در GitHub شما", "ملكية ١٠٠٪ للكود في GitHub الخاص بك", "100% code ownership on GitHub")}
+              <Icon name="download" size={14} />
+              {pickLang(lang, "دریافت ZIP و استقرار زیردامنه", "تصدير ZIP واستضافة نطاق فرعي", "ZIP export & subdomain hosting")}
             </span>
             <span>
               <Icon name="credit-card" size={14} />
@@ -926,7 +926,7 @@ export default async function LandingPage({
               <p className="mt-3 text-sm leading-7 text-fg-2">
                 {pickLang(
                   lang,
-                  "محصول ساخته‌شده روی وب، تبلت و گوشی اندروید (APK) آماده اجراست. با طرح رایگان شروع کن و هر زمان به مدل‌های پرچم‌دار و ظرفیت بالاتر برای پروژه‌های تجاری نیاز داشتی، بدون تمدید خودکار اشتراک خود را ارتقا بده.",
+                  "محصول ساخته‌شده روی وب، تبلت و گوشی اندروید (APK) آمادهٔ اجراست. با طرح رایگان شروع کنید و هر زمان به مدل‌های پرچم‌دار و ظرفیت بالاتر نیاز داشتید، بدون تمدید خودکار اشتراک خود را ارتقا دهید.",
                   "منتجك جاهز للعمل على الويب والأجهزة اللوحية وهواتف أندرويد (APK). ابدأ بالباقة المجانية، ومتى احتجت إلى النماذج الرائدة وسعة أكبر لمشاريعك التجارية، رقّ باقتك بدون تجديد تلقائي.",
                   "Your generated product runs cleanly on web, tablet, and Android (APK). Start on the free plan and upgrade anytime you need flagship models and higher capacity — with no automatic recurring renewals.",
                 )}
@@ -956,13 +956,13 @@ export default async function LandingPage({
                 className="aspect-video w-full object-cover"
               />
               <div className="ai-glass-pill ai-float absolute bottom-3 start-3 inline-flex items-center gap-2 rounded-full px-3 py-1 text-[11px] font-bold">
-                <Icon name="git-branch" size={13} className="text-emerald-300" />
+                <Icon name="download" size={13} className="text-emerald-300" />
                 <span>
                   {pickLang(
                     lang,
-                    "سورس‌کد ۱۰۰٪ در مخزن خصوصی GitHub شما",
-                    "الشيفرة ١٠٠٪ في مستودع GitHub الخاص بك",
-                    "100% source code in your private GitHub repo",
+                    "دریافت بسته کامل ZIP + استقرار زیردامنه + APK",
+                    "تصدير ZIP كامل + نطاق فرعي + APK",
+                    "Full ZIP export + managed subdomain + APK",
                   )}
                 </span>
               </div>
@@ -1019,9 +1019,9 @@ export default async function LandingPage({
               {pickLang(
                 lang,
                 <>
-                  برای ساختن محصولت
+                  برای ساخت محصول خود
                   <br />
-                  آماده‌ای؟
+                  آماده‌اید؟
                 </>,
                 <>
                   هل أنت مستعد
@@ -1039,9 +1039,9 @@ export default async function LandingPage({
               {pickLang(
                 lang,
                 <>
-                  با ایمیل، گوگل یا گیت‌هاب وارد شو و اولین پروژه‌ات را استارت بزن.
+                  با ایمیل، گوگل یا گیت‌هاب وارد شوید و اولین پروژهٔ خود را آغاز کنید.
                   <br />
-                  ایده‌ای که بالا انتخاب کردی در مرورگرت ذخیره شده و آمادهٔ ساخت است.
+                  ایده‌ای که در بالا انتخاب کرده‌اید در مرورگر ذخیره شده و آمادهٔ ساخت است.
                 </>,
                 <>
                   سجّل دخولك بالبريد أو Google أو GitHub وابدأ مشروعك الأول فوراً.

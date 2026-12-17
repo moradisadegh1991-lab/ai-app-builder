@@ -1,7 +1,8 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { HttpError } from "../http";
-import type { CryptoPaymentRequest, PlatformConfig } from "../platform/shared";
+import type { CryptoPaymentRequest, PaymentGatewayConfig, PlatformConfig } from "../platform/shared";
+import { getRuntimePaymentSettings, toPublicPaymentGatewayConfig } from "../platform/settings-store";
 import { queryRows } from "../workflows/sql";
 
 import { CRYPTO_NETWORKS, MAX_TOKEN_PACK, MIN_TOKEN_PACK, TOKEN_PACK_STEP, type CryptoNetwork } from "./region";
@@ -36,10 +37,37 @@ export function resolvedPaymentGateways(cfg: PlatformConfig): PlatformConfig["pa
   };
 }
 
-/** Networks the administrator has enabled with a real receiving address. */
+/** Accepts either PlatformConfig or PaymentGatewayConfig to check configured crypto networks. */
+export function configuredCryptoNetworksFromGateway(payments: PaymentGatewayConfig): CryptoNetwork[] {
+  if (!payments.crypto.enabled) return [];
+  const addrFor = (n: CryptoNetwork) => {
+    const fromCfg = (
+      n === "USDT-TRC20" ? payments.crypto.usdtTrc20Address : n === "TON" ? payments.crypto.tonAddress : payments.crypto.btcAddress
+    ).trim();
+    if (fromCfg) return fromCfg;
+    const fromEnv =
+      n === "USDT-TRC20"
+        ? process.env.CRYPTO_USDT_TRC20_ADDRESS
+        : n === "TON"
+          ? process.env.CRYPTO_TON_ADDRESS
+          : process.env.CRYPTO_BTC_ADDRESS;
+    return (fromEnv ?? "").trim();
+  };
+  return CRYPTO_NETWORKS.filter((n) => isPlausibleWalletAddress(n, addrFor(n)));
+}
+
+export async function resolvedRuntimeCryptoState() {
+  const settings = await getRuntimePaymentSettings();
+  const payments = toPublicPaymentGatewayConfig(settings);
+  return {
+    settings,
+    payments,
+    networks: configuredCryptoNetworksFromGateway(payments),
+  };
+}
+
 export function configuredCryptoNetworks(cfg: PlatformConfig): CryptoNetwork[] {
-  if (!cfg.payments.crypto.enabled) return [];
-  return CRYPTO_NETWORKS.filter((n) => isPlausibleWalletAddress(n, walletAddressFor(cfg, n)));
+  return configuredCryptoNetworksFromGateway(cfg.payments);
 }
 
 /** Rejects empty and placeholder addresses so users never pay to an example wallet. */
@@ -89,9 +117,11 @@ function toRequest(row: PaymentRow, email: string): CryptoPaymentRequest {
 
 export async function createCryptoOrder(input: {
   userId: string;
-  kind: "plan" | "topup" | "wallet";
+  kind: "plan" | "topup" | "wallet" | "hosting";
   plan?: "plus" | "pro" | "max";
   tokens?: number;
+  projectId?: string;
+  hostingCycle?: "monthly" | "quarterly" | "semiannual" | "annual";
   network: CryptoNetwork;
   txHash: string;
   amountUsdCents: number;
@@ -102,9 +132,12 @@ export async function createCryptoOrder(input: {
   }
   const reference = normalizeTxHash(input.txHash);
   const rows = await queryRows<{ id: string }>(sql`insert into payments
-      (user_id,kind,plan,tokens,provider,network,amount,currency,amount_toman,reference,receipt,status)
+      (user_id,kind,plan,tokens,project_id,hosting_cycle,provider,network,amount,currency,amount_toman,reference,receipt,status)
     values(${input.userId}::uuid,${input.kind},${input.kind === "plan" ? (input.plan ?? null) : null},
-      ${input.kind === "topup" ? (input.tokens ?? null) : null},'crypto',${input.network},${input.amountUsdCents},'usd',
+      ${input.kind === "topup" ? (input.tokens ?? null) : null},
+      ${input.kind === "hosting" ? (input.projectId ?? null) : null}::uuid,
+      ${input.kind === "hosting" ? (input.hostingCycle ?? null) : null},
+      'crypto',${input.network},${input.amountUsdCents},'usd',
       ${input.amountToman || null},${reference},${input.txHash.trim()},'pending')
     on conflict (provider, reference) do nothing returning id`);
   if (!rows[0]) {

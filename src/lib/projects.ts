@@ -7,7 +7,10 @@ import { computeProjectDiff, type ProjectDiffResult } from "./diff";
 import { HttpError } from "./http";
 import { getIntegration } from "./integrations/store";
 import { cloudApkStatus } from "./managed-apk";
+import { getProjectSettlementStatus } from "./billing/project-settlement";
+import { getProjectHostingSubscription } from "./hosting-plans";
 import { managedPublishUrls } from "./managed-hosting-domain";
+import { resolveProjectBackendUrl } from "./managed-hosting";
 import { getProjectAnalyticsSummary } from "./project-analytics";
 import { workflowView } from "./workflows/queue";
 import { queryRows } from "./workflows/sql";
@@ -476,6 +479,14 @@ export function requireRepo(project: schema.Project) {
 
 /** Client-safe project view, used by pages and API responses. */
 export async function projectView(project: schema.Project) {
+  const [userRow] = await db()
+    .select({ email: schema.users.email })
+    .from(schema.users)
+    .where(eq(schema.users.id, project.userId))
+    .limit(1)
+    .catch(() => []);
+  const ownerEmail = userRow?.email ?? null;
+
   const [
     generation,
     generations,
@@ -501,7 +512,12 @@ export async function projectView(project: schema.Project) {
     workflowView(project.id),
     projectCost(project.id, project.userId),
   ]);
-  const customDomains = await listProjectCustomDomains(project.id, managedPublish?.subdomain ?? null);
+  const [customDomains, settlement, hostingSubscription, liveBackendUrl] = await Promise.all([
+    listProjectCustomDomains(project.id, managedPublish?.subdomain ?? null),
+    getProjectSettlementStatus(project.userId, ownerEmail, project.id, Boolean(generation?.files?.length)),
+    getProjectHostingSubscription(project.id, ownerEmail, project.userId),
+    resolveProjectBackendUrl(project.id),
+  ]);
   return {
     id: project.id,
     name: project.name,
@@ -611,6 +627,9 @@ export async function projectView(project: schema.Project) {
       : null,
     customDomains,
     analytics,
+    settlement,
+    hostingSubscription,
+    liveBackendUrl,
     createdAt: project.createdAt.toISOString(),
     updatedAt: project.updatedAt.toISOString(),
   };

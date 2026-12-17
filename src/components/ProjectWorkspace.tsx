@@ -27,7 +27,8 @@ import { BuildSection } from "./workspace/BuildSection";
 import { CodeSection } from "./workspace/CodeSection";
 import { CostEstimate } from "./workspace/CostEstimate";
 import { VisualStudio } from "./workspace/VisualStudio";
-import { CloudDeploySection, LocalDeploySection, VpsDeploySection } from "./workspace/DeploySection";
+import { LocalDeploySection, VpsDeploySection } from "./workspace/DeploySection";
+import { DeliveryAndHostingPanel, type HostingBillingContext } from "./workspace/DeliveryAndHostingPanel";
 import { CustomDomainCard } from "./workspace/CustomDomainCard";
 import { InstantPublishCard } from "./workspace/InstantPublishCard";
 import { ProjectAnalyticsCard } from "./workspace/ProjectAnalyticsCard";
@@ -129,21 +130,21 @@ function busyMessageText(kind: Exclude<Busy, null>, lang: AppLanguage): string {
     case "cloud":
       return pickLang(
         lang,
-        "در حال ساخت دیتابیس Neon و پروژه Vercel…",
-        "جارٍ إنشاء قاعدة بيانات Neon ومشروع Vercel…",
-        "Provisioning Neon database and Vercel project…",
+        "در حال آماده‌سازی استقرار پروژه…",
+        "جارٍ تجهيز استضافة المشروع…",
+        "Preparing project deployment…",
       );
   }
 }
 
 function localizedErrorText(raw: string, lang: AppLanguage): string {
   if (lang === "fa") return friendlyError(raw);
-  if (/اعتبار درگاه هوش مصنوعی آروان/i.test(raw)) {
+  if (/اعتبار درگاه هوش مصنوعی آروان|سرویس پردازش هوش مصنوعی/i.test(raw)) {
     return pickLang(
       lang,
       friendlyError(raw),
-      "رصيد بوابة Arvan AI غير كافٍ. اشحن رصيد الحساب أو أدخل مفتاح API شخصياً في صفحة «الإعدادات».",
-      "Insufficient Arvan AI gateway balance. Top up the gateway balance or add a personal API key in Settings.",
+      "رصيد خدمة الذكاء الاصطناعي للمنصة غير كافٍ مؤقتاً. أعد المحاولة لاحقاً أو أضف مفتاح API شخصياً في الإعدادات.",
+      "Platform AI processing credit is temporarily unavailable. Retry shortly or add a personal API key in Settings.",
     );
   }
   if (/402|اعتبار سرویس هوش مصنوعی|balance must be higher/i.test(raw)) {
@@ -214,8 +215,8 @@ function localizedErrorText(raw: string, lang: AppLanguage): string {
     return pickLang(
       lang,
       friendlyError(raw),
-      "لم تُضبط مفاتيح النشر السحابي بعد. أضف رمز Vercel أو مفتاح Neon في «الإعدادات».",
-      "Cloud deploy credentials are not configured. Add your Vercel token or Neon key in Settings.",
+      "استخدم قسم «التسليم والاستضافة» لتنزيل ملف ZIP أو التفعيل على النطاق الفرعي للمنصة.",
+      "Use the Delivery & Hosting section to export a ZIP archive or activate platform subdomain hosting.",
     );
   }
   if (/در حال کار روی این پروژه|عملیاتی در صف است/i.test(raw)) {
@@ -235,48 +236,40 @@ function localizedErrorText(raw: string, lang: AppLanguage): string {
 }
 
 function localizedDeployLabel(project: ProjectView, lang: AppLanguage): string {
-  if (project.hosting === "none") return pickLang(lang, "اجرا روی گوشی", "التشغيل على الهاتف", "Run on device");
-  if (project.hosting === "vercel") return "Vercel + Neon";
-  return project.vpsProvider === "own"
-    ? pickLang(lang, "VPS شخصی", "خادم VPS خاص", "Own VPS")
-    : pickLang(lang, "VPS رایگان", "خادم VPS مجاني", "Free VPS");
+  if (project.hosting === "vps") {
+    return project.vpsProvider === "own"
+      ? pickLang(lang, "سرور اختصاصی", "خادم خاص", "Own VPS")
+      : pickLang(lang, "سرور مستقل", "خادم مستقل", "Self-hosted VPS");
+  }
+  if (project.kind === "website" || project.hosting === "vercel") {
+    return pickLang(lang, "زیردامنهٔ پلتفرم / ZIP", "النطاق الفرعي / ZIP", "Platform Subdomain / ZIP");
+  }
+  return pickLang(lang, "اجرا روی گوشی", "التشغيل على الهاتف", "Run on device");
 }
 
 function localizedDeployPhaseText(project: ProjectView, facts: WorkspaceFacts, lang: AppLanguage): { label: string; description: string } {
   const { deploy } = facts;
   if (lang === "fa") return { label: deploy.label, description: deploy.description };
-  if (deploy.target === "vercel") {
-    switch (deploy.phase) {
-      case "provisioning":
-        return {
-          label: pickLang(lang, "در حال آماده‌سازی", "جارٍ التجهيز", "Provisioning"),
-          description: project.spec?.needsBackend
-            ? pickLang(lang, deploy.description, "جارٍ إنشاء قاعدة Neon ومشروع Vercel.", "Creating Neon database and Vercel project.")
-            : pickLang(lang, deploy.description, "جارٍ إنشاء مشروع Vercel.", "Creating Vercel project."),
-        };
-      case "deploying":
-        return {
-          label: pickLang(lang, "در حال استقرار", "جارٍ النشر", "Deploying"),
-          description: pickLang(lang, deploy.description, "يقوم Vercel بالبناء والنشر الآن.", "Vercel is building and deploying now."),
-        };
-      case "ready":
-        return {
+  if (deploy.target === "managed") {
+    return deploy.phase === "ready"
+      ? {
           label: pickLang(lang, "منتشر شده", "منشور وجاهز", "Live"),
-          description: facts.previewUrl
-            ? pickLang(lang, deploy.description, "الموقع منشور ومتاح على Vercel.", "Your site is live on Vercel.")
-            : pickLang(lang, deploy.description, "اكتمل النشر لكن لم يُسجَّل رابط صالح بعد.", "Deployment finished, but no valid URL was recorded."),
+          description: pickLang(
+            lang,
+            deploy.description,
+            "الموقع منشور على النطاق الفرعي للمنصة.",
+            "Your site is live on your managed platform subdomain.",
+          ),
+        }
+      : {
+          label: pickLang(lang, "تحویل ZIP / زیردامنه", "تسليم ZIP / نطاق فرعي", "ZIP / Subdomain"),
+          description: pickLang(
+            lang,
+            deploy.description,
+            "بعد تسوية الحساب، يمكنك تنزيل ملف ZIP أو تفعيل النطاق الفرعي.",
+            "Once settled, export the full ZIP or activate platform subdomain hosting.",
+          ),
         };
-      case "failed":
-        return {
-          label: pickLang(lang, "استقرار ناموفق", "فشل النشر", "Deploy failed"),
-          description: pickLang(lang, deploy.description, "توقف النشر بسبب خطأ؛ راجع التفاصيل وأعد المحاولة.", "Deployment failed; check the details and retry."),
-        };
-      default:
-        return {
-          label: pickLang(lang, "آماده استقرار", "جاهز للنشر", "Ready to deploy"),
-          description: pickLang(lang, deploy.description, "لم يُسجَّل أي نشر لهذا المشروع بعد.", "No deployment has been created yet."),
-        };
-    }
   }
   if (deploy.target === "vps") {
     switch (deploy.phase) {
@@ -568,15 +561,7 @@ function localizeNextAction(
       return {
         ...base,
         title: pickLang(lang, base.title, "مراجعة خطأ النشر", "Review deploy error"),
-        description:
-          facts.deploy.target === "vps"
-            ? pickLang(lang, base.description, "راجع سجل النشر أو شغّل الإصلاح التلقائي بالذكاء الاصطناعي.", "Check the deploy log or run AI auto-fix.")
-            : pickLang(
-                lang,
-                base.description,
-                "اقرأ رسالة الخطأ في قسم النشر وراجع إعدادات Vercel وNeon ثم أعد المحاولة.",
-                "Check the error in Deploy, verify your Vercel/Neon credentials, and retry.",
-              ),
+        description: pickLang(lang, base.description, "راجع سجل النشر أو شغّل الإصلاح التلقائي بالذكاء الاصطناعي.", "Check the deploy log or run AI auto-fix."),
       };
     case "provisioning":
       return {
@@ -789,9 +774,11 @@ function isAiProviderId(value: string): value is ProviderInfo["id"] {
 export function ProjectWorkspace({
   initialProject,
   githubConnected,
+  hostingBilling,
 }: {
   initialProject: ProjectView;
   githubConnected: boolean;
+  hostingBilling?: HostingBillingContext;
 }) {
   const { lang } = useLanguage();
   const [project, setProject] = useState(initialProject);
@@ -1574,6 +1561,7 @@ export function ProjectWorkspace({
           {activeSection === "preview" && facts.previewUrl && <PreviewSection url={facts.previewUrl} />}
 
           {activeSection === "build" &&
+            !facts.isWebsite &&
             (facts.hasCode ? (
               <BuildSection
                 project={project}
@@ -1601,6 +1589,13 @@ export function ProjectWorkspace({
 
           {activeSection === "deploy" && (
             <div className="flex flex-col gap-5">
+              <DeliveryAndHostingPanel
+                project={project}
+                disabled={disabled}
+                billing={hostingBilling}
+                onProjectUpdate={applySyncedProject}
+              />
+
               {facts.hasCode && project.template !== "expo" && (
                 <>
                   <InstantPublishCard
@@ -1622,34 +1617,9 @@ export function ProjectWorkspace({
 
               {facts.hasCode && <ProjectAnalyticsCard project={project} />}
 
-              {project.hosting === "none" ? (
-                facts.hasCode ? (
-                  <LocalDeploySection />
-                ) : (
-                  <LockedSection
-                    message={pickLang(lang, "ابتدا کد پروژه را تولید کنید.", "قم بتوليد كود المشروع أولاً.", "Generate your project code first.")}
-                    onGo={() => go("code")}
-                    action={pickLang(lang, "رفتن به کد پروژه", "الانتقال لكود المشروع", "Go to Code Studio")}
-                  />
-                )
-              ) : !project.repo ? (
-                <LockedSection
-                  message={pickLang(
-                    lang,
-                    "برای استقرار اختصاصی روی Vercel یا VPS شخصی، ابتدا کد را به GitHub بفرستید (یا از انتشار فوری ساب‌دامین رایگان بالا استفاده کنید).",
-                    "للنشر المخصّص على Vercel أو خادم VPS شخصي، ارفع الكود إلى GitHub أولاً (أو استخدم النشر الفوري على النطاق المجاني أعلاه).",
-                    "For custom deployment on Vercel or your own VPS, push your code to GitHub first (or use Instant Subdomain Publish above).",
-                  )}
-                  onGo={() => go("build")}
-                  action={pickLang(lang, "رفتن به GitHub و Build", "الانتقال إلى GitHub والبناء", "Go to GitHub & Build")}
-                />
-              ) : project.hosting === "vercel" ? (
-                <CloudDeploySection
-                  project={project}
-                  disabled={disabled}
-                  onProvision={() => run("cloud", `${base}/cloud`, "POST")}
-                />
-              ) : (
+              {project.kind === "app" && project.hosting === "none" && facts.hasCode && <LocalDeploySection />}
+
+              {project.hosting === "vps" && project.repo && (
                 <VpsDeploySection
                   project={project}
                   disabled={disabled}

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { getActiveModelCooldowns } from "@/lib/ai/model-circuit-breaker";
+import { getCachedArvanCatalogSnapshot } from "@/lib/ai/arvan-catalog-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -63,5 +65,21 @@ export async function GET() {
     checks.encryptionKey &&
     checks.sessionSecret &&
     checks.githubOAuth;
-  return NextResponse.json({ ok, checks }, { status: ok ? 200 : 503 });
+  const cachedCatalog = getCachedArvanCatalogSnapshot();
+  const aiGatewayHealth = {
+    cooldownModels: getActiveModelCooldowns().map((entry) => ({
+      model: entry.model,
+      status: entry.status,
+      failures: entry.failures,
+      cooldownUntil: new Date(entry.cooldownUntil).toISOString(),
+    })),
+    catalog: cachedCatalog
+      ? {
+          checkedAt: cachedCatalog.checkedAt,
+          totalGatewayModels: cachedCatalog.totalGatewayModels,
+          missingModels: cachedCatalog.missingModels,
+        }
+      : null,
+  };
+  return NextResponse.json({ ok, checks, aiGatewayHealth }, { status: ok ? 200 : 503 });
 }

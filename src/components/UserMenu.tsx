@@ -108,9 +108,13 @@ export function UserMenu({
                   <Icon name="shield" size={16} />
                   {pickLang(lang, "مرکز مدیریت پلتفرم", "مركز إدارة المنصة", "Admin Console")}
                 </Link>
-                <Link href="/admin/revenue" className="nav-link w-full" onClick={() => setOpen(false)}>
-                  <Icon name="activity" size={16} />
-                  {pickLang(lang, "درآمد و اقتصاد واحد", "الإيرادات والمالية", "Revenue & FinOps")}
+                <Link href="/admin/finance" className="nav-link w-full" onClick={() => setOpen(false)}>
+                  <Icon name="credit-card" size={16} />
+                  {pickLang(lang, "مالی، درگاه پرداخت و درآمد", "المالية والدفع والإيرادات", "Finance & Gateways")}
+                </Link>
+                <Link href="/admin/models" className="nav-link w-full" onClick={() => setOpen(false)}>
+                  <Icon name="zap" size={16} />
+                  {pickLang(lang, "مدل‌ها، ایجنت‌ها و تعرفه", "النماذج والوكلاء", "Models & Agents")}
                 </Link>
                 <Link href="/admin/users" className="nav-link w-full" onClick={() => setOpen(false)}>
                   <Icon name="user" size={16} />
@@ -118,11 +122,11 @@ export function UserMenu({
                 </Link>
                 <Link href="/admin/workflows" className="nav-link w-full" onClick={() => setOpen(false)}>
                   <Icon name="layers" size={16} />
-                  {pickLang(lang, "صف اجراها و ایجنت‌ها", "طابور المهام والوكلاء", "Workflows & Agents")}
+                  {pickLang(lang, "صف اجراها", "طابور المهام", "Workflows")}
                 </Link>
-                <Link href="/admin/ai-pricing" className="nav-link w-full" onClick={() => setOpen(false)}>
-                  <Icon name="zap" size={16} />
-                  {pickLang(lang, "تعرفه مدل‌های AI", "أسعار نماذج AI", "AI Model Pricing")}
+                <Link href="/admin/support" className="nav-link w-full" onClick={() => setOpen(false)}>
+                  <Icon name="chat" size={16} />
+                  {pickLang(lang, "تیکت‌های پشتیبانی", "تذاكر الدعم", "Support Inbox")}
                 </Link>
               </>
             )}

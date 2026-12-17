@@ -66,7 +66,7 @@ function classifyTransportError(error: unknown, gatewayKind?: string, signal?: A
   const preConnect = Boolean(causeCode && PRE_CONNECT_CAUSE_RE.test(causeCode));
   const message =
     gatewayKind === "arvan"
-      ? "اتصال به درگاه هوش مصنوعی آروان موقتاً قطع شد."
+      ? "اتصال به سرویس هوش مصنوعی پلتفرم موقتاً قطع شد."
       : "اتصال به سرویس هوش مصنوعی موقتاً قطع شد.";
   return new AiProviderError(503, message, {
     gatewayKind,
@@ -105,27 +105,27 @@ async function postJson(
     if (response.status === 402 || ((response.status === 429 || response.status === 403) && CREDIT_EXHAUSTED_RE.test(text))) {
       const message =
         gatewayKind === "arvan"
-          ? "اعتبار درگاه هوش مصنوعی آروان کافی نیست یا بدهکار است. موجودی پنل ابر آروان را شارژ کنید یا در بخش تنظیمات کلید API شخصی وارد کنید."
+          ? "اعتبار سرویس هوش مصنوعی پلتفرم کافی نیست. موجودی سرویس را بررسی کنید یا در بخش تنظیمات کلید API شخصی وارد کنید."
           : "اعتبار سرویس هوش مصنوعی برای مدل انتخاب‌شده کافی نیست. موجودی سرویس را بررسی کنید یا از بخش اتصالات یک کلید شخصی و مدل در دسترس انتخاب کنید؛ سپس دوباره تلاش کنید.";
       throw new AiProviderError(402, message, { gatewayKind, retryAfterMs, reason: "credit" });
     }
     if (response.status === 429) {
       const message =
         gatewayKind === "arvan"
-          ? "محدودیت نرخ درخواست درگاه هوش مصنوعی آروان فعال شده است. چند لحظه صبر کنید و دوباره تلاش کنید."
+          ? "محدودیت نرخ درخواست سرویس هوش مصنوعی پلتفرم فعال شده است. چند لحظه صبر کنید و دوباره تلاش کنید."
           : "محدودیت نرخ درخواست سرویس هوش مصنوعی بالادست فعال شده است. چند لحظه دیگر دوباره تلاش کنید.";
       throw new AiProviderError(429, message, { gatewayKind, retryAfterMs, reason: "rate_limit" });
     }
     if (gatewayKind === "arvan" && response.status === 404) {
-      const message = `مدل انتخاب‌شده در درگاه آروان در دسترس نیست.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
+      const message = `مدل انتخاب‌شده در سرویس هوش مصنوعی پلتفرم در دسترس نیست.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
       throw new AiProviderError(404, message, { gatewayKind, requestId });
     }
     if (gatewayKind === "arvan" && response.status === 424) {
-      const message = `مدل انتخاب‌شده در درگاه آروان موقتاً در دسترس نیست.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
+      const message = `مدل انتخاب‌شده در سرویس هوش مصنوعی پلتفرم موقتاً در دسترس نیست.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
       throw new AiProviderError(424, message, { gatewayKind, requestId });
     }
     if (gatewayKind === "arvan" && (response.status === 502 || response.status === 503 || response.status === 504)) {
-      const message = `درگاه هوش مصنوعی آروان با خطای موقت HTTP ${response.status} پاسخ داد.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
+      const message = `سرویس هوش مصنوعی پلتفرم با خطای موقت HTTP ${response.status} پاسخ داد.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
       throw new AiProviderError(response.status, message, {
         gatewayKind,
         requestId,
@@ -398,27 +398,27 @@ async function postGateway(
     if (response.status === 402 || ((response.status === 429 || response.status === 403) && CREDIT_EXHAUSTED_RE.test(text))) {
       const message =
         gatewayKind === "arvan"
-          ? "اعتبار درگاه هوش مصنوعی آروان کافی نیست یا بدهکار است. موجودی پنل ابر آروان را شارژ کنید یا در بخش تنظیمات کلید API شخصی وارد کنید."
+          ? "اعتبار سرویس هوش مصنوعی پلتفرم کافی نیست. موجودی سرویس را بررسی کنید یا در بخش تنظیمات کلید API شخصی وارد کنید."
           : "اعتبار سرویس هوش مصنوعی برای مدل انتخاب‌شده کافی نیست. موجودی سرویس را بررسی کنید یا از بخش اتصالات یک کلید شخصی و مدل در دسترس انتخاب کنید؛ سپس دوباره تلاش کنید.";
       throw new AiProviderError(402, message, { gatewayKind, retryAfterMs, reason: "credit" });
     }
     if (response.status === 429) {
       const message =
         gatewayKind === "arvan"
-          ? "محدودیت نرخ درخواست درگاه هوش مصنوعی آروان فعال شده است. چند لحظه صبر کنید و دوباره تلاش کنید."
+          ? "محدودیت نرخ درخواست سرویس هوش مصنوعی پلتفرم فعال شده است. چند لحظه صبر کنید و دوباره تلاش کنید."
           : "محدودیت نرخ درخواست سرویس هوش مصنوعی بالادست فعال شده است. چند لحظه دیگر دوباره تلاش کنید.";
       throw new AiProviderError(429, message, { gatewayKind, retryAfterMs, reason: "rate_limit" });
     }
     if (gatewayKind === "arvan" && response.status === 404) {
-      const message = `مدل انتخاب‌شده در درگاه آروان در دسترس نیست.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
+      const message = `مدل انتخاب‌شده در سرویس هوش مصنوعی پلتفرم در دسترس نیست.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
       throw new AiProviderError(404, message, { gatewayKind, requestId });
     }
     if (gatewayKind === "arvan" && response.status === 424) {
-      const message = `مدل انتخاب‌شده در درگاه آروان موقتاً در دسترس نیست.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
+      const message = `مدل انتخاب‌شده در سرویس هوش مصنوعی پلتفرم موقتاً در دسترس نیست.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
       throw new AiProviderError(424, message, { gatewayKind, requestId });
     }
     if (gatewayKind === "arvan" && (response.status === 502 || response.status === 503 || response.status === 504)) {
-      const message = `درگاه هوش مصنوعی آروان با خطای موقت HTTP ${response.status} پاسخ داد.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
+      const message = `سرویس هوش مصنوعی پلتفرم با خطای موقت HTTP ${response.status} پاسخ داد.${requestId ? ` شناسهٔ درخواست: ${requestId}` : ""}`;
       throw new AiProviderError(response.status, message, {
         gatewayKind,
         requestId,
