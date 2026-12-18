@@ -33,9 +33,6 @@ const createSchema = z
   })
   .superRefine((value, ctx) => {
     const online = value.kind === "website" || value.needsCloud;
-    if (online && value.hosting === "none") {
-      ctx.addIssue({ code: "custom", path: ["hosting"], message: "محل اجرای سرور را انتخاب کنید." });
-    }
     if (!online && value.hosting !== "none") {
       ctx.addIssue({ code: "custom", path: ["hosting"], message: "اپ محلی به سرور نیاز ندارد." });
     }

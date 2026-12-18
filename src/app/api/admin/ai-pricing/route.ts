@@ -18,7 +18,10 @@ export async function GET(request?: Request) {
     requirePricingAdmin(user.id, user.email);
     const refreshCatalog = request ? new URL(request.url).searchParams.get("refreshCatalog") === "1" : false;
     const [entries, catalog] = await Promise.all([
-      db().select().from(schema.aiTariffs),
+      db()
+        .select()
+        .from(schema.aiTariffs)
+        .catch(() => []),
       syncArvanCatalog({ forceRefresh: refreshCatalog }),
     ]);
     return NextResponse.json(

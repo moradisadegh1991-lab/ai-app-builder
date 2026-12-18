@@ -891,7 +891,11 @@ export function NewProjectForm() {
           kind,
           template: mode === "simple" ? "capacitor" : template,
           needsCloud: kind === "app" ? needsCloud === true : true,
-          hosting: !online ? "none" : effectiveHosting === "none" ? "none" : "vps",
+          hosting: !online
+            ? "none"
+            : effectiveHosting === "vps" || effectiveHosting === "free-vps"
+              ? "vps"
+              : "none",
           vpsProvider:
             effectiveHosting === "vps" || effectiveHosting === "free-vps" ? vpsProvider : undefined,
           aiProvider,

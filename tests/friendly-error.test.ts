@@ -49,6 +49,8 @@ describe("user-facing errors", () => {
     expect(friendlyError("حساب GitHub متصل نیست.")).toContain("GitHub");
     expect(friendlyError("پس از دو دور اصلاح، بررسی کیفیت هنوز موفق نیست")).toContain("چند قدم کوچک‌تر");
     expect(friendlyError("ابتدا نیازمندی‌ها را تأیید کنید.")).toContain("نقشهٔ اولیه");
+    expect(friendlyError("ایده را کمی کامل‌تر توضیح دهید.")).toBe("ایده را کمی کامل‌تر توضیح دهید.");
+    expect(friendlyError("طرح «رایگان» حداکثر ۲ پروژه دارد.")).toBe("طرح «رایگان» حداکثر ۲ پروژه دارد.");
   });
   it("does not expose raw stack traces or model output", () => {
     expect(friendlyError("Error: package.json internal token SECRET")).not.toMatch(/package|SECRET|Error/);

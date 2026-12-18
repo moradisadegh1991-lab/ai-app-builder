@@ -26,6 +26,7 @@ vi.mock("../src/lib/session", () => ({
   getCurrentUser: async () => h.sessionUser,
 }));
 
+import { POST as createProjectRoute } from "../src/app/api/projects/route";
 import { GET as exportZipRoute } from "../src/app/api/projects/[id]/export-zip/route";
 import { POST as hostingCheckoutRoute } from "../src/app/api/projects/[id]/hosting/checkout/route";
 import { pushToGitHub } from "../src/lib/pipeline";
@@ -62,7 +63,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   vi.stubEnv("SESSION_SECRET", "test-session-secret-32-chars-minimum-000");
-  await client.exec("DELETE FROM project_hosting_subscriptions; DELETE FROM wallet_ledger; DELETE FROM users;");
+  await client.exec("DELETE FROM rate_limits; DELETE FROM project_hosting_subscriptions; DELETE FROM wallet_ledger; DELETE FROM users;");
   [owner] = await database.insert(schema.users).values({ email: "zip-owner@example.com" }).returning();
 
   [websiteProject] = await database
@@ -194,5 +195,63 @@ describe("Pure-Node PKZIP Builder, Paid Hosting Activation & APK-Only GitHub Gua
     await expect(pushToGitHub(owner!, websiteProject!)).rejects.toMatchObject({
       status: 400,
     });
+  });
+
+  it("allows creating websites and online Android apps with hosting='none' while blocking invalid local VPS hosting", async () => {
+    // Give the user active plus plan capacity so multiple creates succeed cleanly
+    await database.delete(schema.projects).where(eq(schema.projects.id, websiteProject.id));
+
+    const webRes = await createProjectRoute(
+      new Request("http://localhost/api/projects", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          idea: "یک وب‌سایت معرفی خدمات طراحی داخلی با گالری نمونه‌کار و فرم تماس آنلاین",
+          kind: "website",
+          needsCloud: true,
+          hosting: "none",
+          aiProvider: "openai",
+          name: "وب‌سایت تست",
+        }),
+      }),
+    );
+    expect(webRes.status).toBe(201);
+    const webJson = await webRes.json();
+    expect(webJson.id).toBeTruthy();
+
+    const onlineAppRes = await createProjectRoute(
+      new Request("http://localhost/api/projects", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          idea: "اپلیکیشن اندروید سفارش آنلاین غذا با پنل مدیریت و اتصال به سرور",
+          kind: "app",
+          template: "capacitor",
+          needsCloud: true,
+          hosting: "none",
+          aiProvider: "openai",
+          name: "اپ آنلاین تست",
+        }),
+      }),
+    );
+    expect(onlineAppRes.status).toBe(201);
+
+    const invalidLocalVps = await createProjectRoute(
+      new Request("http://localhost/api/projects", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          idea: "اپلیکیشن آفلاین ماشین حساب مهندسی بدون نیاز به اینترنت و سرور",
+          kind: "app",
+          template: "capacitor",
+          needsCloud: false,
+          hosting: "vps",
+          vpsProvider: "own",
+          aiProvider: "openai",
+          name: "اپ محلی نامعتبر",
+        }),
+      }),
+    );
+    expect(invalidLocalVps.status).toBe(400);
   });
 });

@@ -22,7 +22,10 @@ export default async function AdminModelsPage() {
 
   const [lang, entries, arvanCatalog] = await Promise.all([
     getServerLanguage(),
-    db().select().from(schema.aiTariffs),
+    db()
+      .select()
+      .from(schema.aiTariffs)
+      .catch(() => []),
     syncArvanCatalog(),
   ]);
   const agentModels = listAgentModelConfigs();
