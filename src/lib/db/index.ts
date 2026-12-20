@@ -1,11 +1,16 @@
 import { neon } from "@neondatabase/serverless";
+import type { SQL } from "drizzle-orm";
 import { drizzle as drizzleNeon, type NeonHttpDatabase } from "drizzle-orm/neon-http";
 import { drizzle as drizzlePostgres } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { env } from "../env";
 import * as schema from "./schema";
 
-type Database = NeonHttpDatabase<typeof schema>;
+export type Database = NeonHttpDatabase<typeof schema>;
+
+export interface SqlExecutor {
+  execute: (query: SQL) => Promise<unknown>;
+}
 
 let instance: Database | undefined;
 
@@ -25,6 +30,26 @@ export function db(): Database {
     }
   }
   return instance;
+}
+
+/**
+ * Runs a callback inside a real SQL transaction (`BEGIN ... COMMIT / ROLLBACK`)
+ * on postgres-js (production VPS) and PGlite (automated tests).
+ */
+export async function withTransaction<T>(fn: (tx: Database) => Promise<T>): Promise<T> {
+  const database = db() as unknown as Database & {
+    transaction?: <R>(cb: (tx: Database) => Promise<R>) => Promise<R>;
+  };
+  if (typeof database.transaction === "function") {
+    return database.transaction((tx) => fn(tx as unknown as Database));
+  }
+  return fn(database);
+}
+
+/** Normalizes row arrays returned by postgres-js, PGlite, and Neon HTTP executors. */
+export async function executeRows<T>(executor: SqlExecutor, query: SQL): Promise<T[]> {
+  const result = await executor.execute(query);
+  return (Array.isArray(result) ? result : (result as { rows?: unknown[] }).rows ?? []) as T[];
 }
 
 export { schema };

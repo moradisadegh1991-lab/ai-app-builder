@@ -4,12 +4,15 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import type { Attachment } from "../attachments";
 import type { AppSpec } from "../spec";
@@ -128,6 +131,13 @@ export const projects = pgTable(
     managedBuildRepo: text("managed_build_repo"),
     lastCommitSha: text("last_commit_sha"),
     lastError: text("last_error"),
+    workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "set null" }),
+    filesJson: jsonb("files_json").$type<Record<string, string> | GeneratedFile[]>(),
+    filesS3Key: text("files_s3_key"),
+    isPublic: boolean("is_public").notNull().default(false),
+    remixedFromId: uuid("remixed_from_id").references((): AnyPgColumn => projects.id, { onDelete: "set null" }),
+    customDomain: text("custom_domain"),
+    hostingAddonActive: boolean("hosting_addon_active").notNull().default(false),
     ...timestamps,
   },
   (t) => [index("projects_user_idx").on(t.userId)],
@@ -645,3 +655,121 @@ export const projectHostingSubscriptions = pgTable("project_hosting_subscription
   paidToman: bigint("paid_toman", { mode: "number" }).notNull().default(0),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// Phase 2: Workspace & Weighted Credit Engine, AI Usage Logs, and Zarinpal v4 Payment Invoices
+export type WorkspacePlanCode = "free" | "starter" | "pro" | "agency";
+export type CreditBucket = "monthly" | "topup";
+export type CreditLedgerReason = "agent_turn" | "plan_renewal" | "topup_purchase" | "remix_reward" | "loop_refund";
+export type WorkspaceBillingCode = "starter" | "pro" | "agency" | "topup_100";
+export type PaymentInvoiceStatus = "pending" | "paid" | "failed";
+
+export const workspaces = pgTable(
+  "workspaces",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerUserId: uuid("owner_user_id").references(() => users.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    planCode: text("plan_code").$type<WorkspacePlanCode>().notNull().default("free"),
+    planExpiresAt: timestamp("plan_expires_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("workspaces_owner_idx").on(t.ownerUserId)],
+);
+
+export const workspaceMembers = pgTable(
+  "workspace_members",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: text("role").$type<"owner" | "admin" | "member">().notNull().default("member"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.userId] }), index("workspace_members_user_idx").on(t.userId)],
+);
+
+export const creditWallets = pgTable("credit_wallets", {
+  workspaceId: uuid("workspace_id")
+    .primaryKey()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  monthlyCredits: numeric("monthly_credits", { precision: 14, scale: 4 }).notNull().default("0"),
+  topupCredits: numeric("topup_credits", { precision: 14, scale: 4 }).notNull().default("0"),
+  reservedCredits: numeric("reserved_credits", { precision: 14, scale: 4 }).notNull().default("0"),
+  reservedMonthlyCredits: numeric("reserved_monthly_credits", { precision: 14, scale: 4 }).notNull().default("0"),
+  reservedTopupCredits: numeric("reserved_topup_credits", { precision: 14, scale: 4 }).notNull().default("0"),
+  topupExpiresAt: timestamp("topup_expires_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const creditLedger = pgTable(
+  "credit_ledger",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    delta: numeric("delta", { precision: 14, scale: 4 }).notNull(),
+    bucket: text("bucket").$type<CreditBucket>().notNull(),
+    reason: text("reason").$type<CreditLedgerReason>().notNull(),
+    referenceId: text("reference_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("credit_ledger_workspace_created_idx").on(t.workspaceId, t.createdAt),
+    uniqueIndex("credit_ledger_idempotency_idx").on(t.workspaceId, t.referenceId, t.bucket, t.reason),
+  ],
+);
+
+export const aiUsageLogs = pgTable(
+  "ai_usage_logs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    provider: text("provider").notNull(),
+    providerRequestId: text("provider_request_id"),
+    modelName: text("model_name").notNull(),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
+    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    thinkingTokens: integer("thinking_tokens").notNull().default(0),
+    actualCostUsd: numeric("actual_cost_usd", { precision: 14, scale: 6 }).notNull().default("0"),
+    creditsCharged: numeric("credits_charged", { precision: 14, scale: 4 }).notNull().default("0"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("ai_usage_logs_workspace_created_idx").on(t.workspaceId, t.createdAt),
+    index("ai_usage_logs_project_created_idx").on(t.projectId, t.createdAt),
+  ],
+);
+
+export const paymentInvoices = pgTable(
+  "payment_invoices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    planOrPackCode: text("plan_or_pack_code").$type<WorkspaceBillingCode>().notNull(),
+    amountToman: bigint("amount_toman", { mode: "number" }).notNull(),
+    authority: text("authority").unique(),
+    refId: text("ref_id"),
+    status: text("status").$type<PaymentInvoiceStatus>().notNull().default("pending"),
+    hedgedAt: timestamp("hedged_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+  },
+  (t) => [index("payment_invoices_workspace_created_idx").on(t.workspaceId, t.createdAt)],
+);
+
+export type Workspace = typeof workspaces.$inferSelect;
+export type CreditWallet = typeof creditWallets.$inferSelect;
+export type CreditLedgerEntry = typeof creditLedger.$inferSelect;
+export type AiUsageLog = typeof aiUsageLogs.$inferSelect;
+export type PaymentInvoice = typeof paymentInvoices.$inferSelect;

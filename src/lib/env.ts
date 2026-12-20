@@ -67,7 +67,16 @@ export const env = {
   smtpPass: () => optional("SMTP_PASS"),
   // Payments
   zarinpalMerchantId: () => optional("ZARINPAL_MERCHANT_ID"),
-  zarinpalSandbox: () => optional("ZARINPAL_SANDBOX") === "1",
+  zarinpalSandbox: () => {
+    const raw = optional("ZARINPAL_SANDBOX")?.trim().toLowerCase();
+    return raw === "1" || raw === "true";
+  },
+  telegramFxAlertWebhookUrl: () => optional("TELEGRAM_FX_ALERT_WEBHOOK_URL"),
+  telegramFxAlertChatId: () => optional("TELEGRAM_FX_ALERT_CHAT_ID"),
+  fxHedgeThresholdToman: () => {
+    const parsed = Number(optional("FX_HEDGE_THRESHOLD_TOMAN") ?? "20000000");
+    return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 20_000_000;
+  },
   usdToToman: () => Number(optional("USD_TO_TOMAN") ?? "0"),
   stripeSecretKey: () => optional("STRIPE_SECRET_KEY"),
   stripeWebhookSecret: () => optional("STRIPE_WEBHOOK_SECRET"),
