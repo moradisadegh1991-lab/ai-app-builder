@@ -99,7 +99,14 @@ export function AccountDashboard({
   extraTokenPricing: { tomanPer100k: number; usdPer100k: number };
   plans?: Record<PlanId, DynamicPlanConfig>;
   /** Region-specific payment methods (Iran: bank + crypto; abroad: crypto only). */
-  billing?: { region: BillingRegion; currency?: DisplayCurrency; zarinpalAvailable: boolean; cryptoNetworks: CryptoNetwork[] };
+  billing?: {
+    region: BillingRegion;
+    currency?: DisplayCurrency;
+    zarinpalAvailable: boolean;
+    zibalAvailable?: boolean;
+    oxapayAvailable?: boolean;
+    cryptoNetworks: CryptoNetwork[];
+  };
   /** Toman pay-as-you-go wallet balance and recent ledger entries. */
   wallet?: { balanceToman: number; entries: WalletLedgerEntryView[] };
   /** Per-model, per-project, and daily usage/cost analytics with CSV export. */
@@ -486,6 +493,8 @@ export function AccountDashboard({
             currency={displayCurrency}
             usdToTomanRate={usdToTomanRate ?? undefined}
             zarinpalAvailable={billing?.zarinpalAvailable}
+            zibalAvailable={billing?.zibalAvailable}
+            oxapayAvailable={billing?.oxapayAvailable}
             cryptoNetworks={billing?.cryptoNetworks}
           />
 

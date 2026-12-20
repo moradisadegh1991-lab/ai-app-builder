@@ -40,6 +40,8 @@ export function TopUpAndCryptoPanel({
   region = "IR",
   currency,
   zarinpalAvailable = false,
+  zibalAvailable = false,
+  oxapayAvailable = false,
   cryptoNetworks = [],
   usdToTomanRate,
 }: {
@@ -50,6 +52,8 @@ export function TopUpAndCryptoPanel({
   region?: BillingRegion;
   currency?: DisplayCurrency;
   zarinpalAvailable?: boolean;
+  zibalAvailable?: boolean;
+  oxapayAvailable?: boolean;
   cryptoNetworks?: CryptoNetwork[];
   usdToTomanRate?: number;
 }) {
@@ -58,7 +62,7 @@ export function TopUpAndCryptoPanel({
   const inIran = region === "IR";
   const showUsdtPrimary = currency ? currency === "USDT" : !inIran;
   const bankEnabled = inIran && zarinpalAvailable;
-  const [bankBusy, setBankBusy] = useState(false);
+  const [bankBusy, setBankBusy] = useState<"zarinpal" | "zibal" | "oxapay" | null>(null);
   const [kind, setKind] = useState<"wallet" | "topup" | "plan">("wallet");
   const [walletToman, setWalletToman] = useState(300_000);
   const [tokens, setTokens] = useState(500_000);
@@ -96,7 +100,7 @@ export function TopUpAndCryptoPanel({
   }
 
   async function payWithBank() {
-    setBankBusy(true);
+    setBankBusy("zarinpal");
     setResult(null);
     try {
       const res = await fetch("/api/billing/checkout", {
@@ -113,7 +117,37 @@ export function TopUpAndCryptoPanel({
       window.location.href = json.redirectUrl;
     } catch (err) {
       setResult({ ok: false, text: (err as Error).message });
-      setBankBusy(false);
+      setBankBusy(null);
+    }
+  }
+
+  function resolveWorkspacePackCode(): "starter" | "pro" | "agency" | "topup_100" {
+    if (kind === "plan") {
+      if (plan === "max") return "agency";
+      if (plan === "pro") return "pro";
+      return "starter";
+    }
+    return "topup_100";
+  }
+
+  async function payWithMultiGateway(gateway: "zibal" | "oxapay") {
+    setBankBusy(gateway);
+    setResult(null);
+    try {
+      const endpoint = gateway === "zibal" ? "/api/billing/zibal/request" : "/api/billing/oxapay/request";
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ planOrPackCode: resolveWorkspacePackCode() }),
+      });
+      const json = (await res.json()) as { redirectUrl?: string; error?: string };
+      if (!res.ok || !json.redirectUrl) {
+        throw new Error(json.error ?? "اتصال به درگاه پرداخت ناموفق بود.");
+      }
+      window.location.href = json.redirectUrl;
+    } catch (err) {
+      setResult({ ok: false, text: (err as Error).message });
+      setBankBusy(null);
     }
   }
 
@@ -312,38 +346,102 @@ export function TopUpAndCryptoPanel({
         </div>
       )}
 
-      {(kind === "wallet" || kind === "topup") && bankEnabled && (
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface-2 p-4">
-          <span className="text-xs font-extrabold text-fg">
-            {lang === "en" ? "Pay with an Iranian bank card" : lang === "ar" ? "الدفع بالبطاقة المصرفية الإيرانية" : `پرداخت با کارت بانکی (${payments.bankGateway.name})`}
+      {/* Multi-Gateway RTL Payment Options (Zibal, Zarinpal, OxaPay USDT) */}
+      <div dir="rtl" className="mt-5 space-y-3 rounded-2xl border border-line bg-surface-2 p-4 text-start">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-extrabold text-fg">انتخاب درگاه پرداخت</span>
+          <span className="text-[11px] text-muted">
+            مبلغ انتخابی: {formatLocalizedToman(kind === "wallet" ? walletToman : kind === "topup" ? topupToman : selectedPlanCfg.priceToman, lang)}
+            {" · "}
+            <span dir="ltr">≈ ${kind === "wallet" ? walletUsd : kind === "topup" ? topupUsd : selectedPlanCfg.priceUsd} USDT</span>
           </span>
-          <button
-            type="button"
-            className="btn-primary btn-sm"
-            disabled={!signedIn || bankBusy || (kind === "wallet" && walletToman < 50_000)}
-            onClick={payWithBank}
-          >
-            {bankBusy
-              ? "…"
-              : signedIn
-                ? `${lang === "en" ? "Pay" : lang === "ar" ? "ادفع" : "پرداخت"} ${formatLocalizedToman(kind === "wallet" ? walletToman : topupToman, lang)}`
-                : lang === "en"
-                  ? "Sign in to buy"
-                  : lang === "ar"
-                    ? "سجّل الدخول للشراء"
-                    : "برای خرید وارد شوید"}
-          </button>
         </div>
-      )}
-      {kind === "plan" && inIran && bankEnabled && (
-        <p className="mt-4 text-[11px] text-muted">
-          {lang === "en"
-            ? "To pay for a plan by bank card, use the buttons on the plan cards above."
-            : lang === "ar"
-              ? "للدفع بالبطاقة المصرفية استخدم أزرار بطاقات الباقات أعلاه."
-              : "برای خرید طرح با کارت بانکی از دکمه‌های کارت طرح‌ها در بالا استفاده کنید."}
-        </p>
-      )}
+
+        <div className="grid gap-3 md:grid-cols-3">
+          {/* 1. Zibal (Shaparak) */}
+          <div className={`flex flex-col justify-between rounded-2xl border p-4 ${zibalAvailable ? "border-line bg-surface" : "border-line/60 bg-surface/50 opacity-75"}`}>
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-fg">کارت بانکی (زیبال — شاپرک)</span>
+                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${zibalAvailable ? "bg-emerald-500/15 text-emerald-400" : "bg-surface-2 text-muted"}`}>
+                  {zibalAvailable ? "فعال" : "غیرفعال"}
+                </span>
+              </div>
+              <p className="mt-1.5 text-[11px] leading-5 text-muted">
+                {zibalAvailable
+                  ? "پرداخت ریالی آنی با کلیه کارت‌های عضو شبکه شتاب و شارژ خودکار کیف پول."
+                  : "درگاه زیبال در حال حاضر روی سرور پیکربندی نشده است."}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn-primary btn-sm mt-3 w-full"
+              disabled={!signedIn || !zibalAvailable || bankBusy !== null}
+              onClick={() => payWithMultiGateway("zibal")}
+            >
+              {bankBusy === "zibal" ? "در حال انتقال..." : signedIn ? "پرداخت با زیبال" : "برای پرداخت وارد شوید"}
+            </button>
+          </div>
+
+          {/* 2. Zarinpal (Shaparak) */}
+          <div className={`flex flex-col justify-between rounded-2xl border p-4 ${bankEnabled ? "border-line bg-surface" : "border-line/60 bg-surface/50 opacity-75"}`}>
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-fg">کارت بانکی (زرین‌پال — شاپرک)</span>
+                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${bankEnabled ? "bg-emerald-500/15 text-emerald-400" : "bg-surface-2 text-muted"}`}>
+                  {bankEnabled ? "فعال" : "غیرفعال"}
+                </span>
+              </div>
+              <p className="mt-1.5 text-[11px] leading-5 text-muted">
+                {bankEnabled
+                  ? "پرداخت امن بانکی شاپرک با تایید آنی تراکنش و صدور فاکتور رسمی."
+                  : !inIran
+                    ? "برای پرداخت بانکی ایران، منطقه پرداخت را روی «داخل ایران» قرار دهید."
+                    : "درگاه زرین‌پال در حال حاضر پیکربندی نشده است."}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn-primary btn-sm mt-3 w-full"
+              disabled={!signedIn || !bankEnabled || bankBusy !== null || kind === "plan" || (kind === "wallet" && walletToman < 50_000)}
+              onClick={payWithBank}
+            >
+              {bankBusy === "zarinpal"
+                ? "در حال انتقال..."
+                : !signedIn
+                  ? "برای پرداخت وارد شوید"
+                  : kind === "plan"
+                    ? "از کارت طرح‌ها اقدام کنید"
+                    : "پرداخت با زرین‌پال"}
+            </button>
+          </div>
+
+          {/* 3. OxaPay International Crypto (USDT TON / TRC20) */}
+          <div className={`flex flex-col justify-between rounded-2xl border p-4 ${oxapayAvailable ? "border-line bg-surface" : "border-line/60 bg-surface/50 opacity-75"}`}>
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-fg">پرداخت بین‌المللی / رمزارز (OxaPay)</span>
+                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${oxapayAvailable ? "bg-emerald-500/15 text-emerald-400" : "bg-surface-2 text-muted"}`}>
+                  {oxapayAvailable ? "فعال" : "غیرفعال"}
+                </span>
+              </div>
+              <p className="mt-1.5 text-[11px] leading-5 text-muted">
+                {oxapayAvailable
+                  ? "پرداخت خودکار با تتر (USDT) روی شبکه‌های TON و TRC20 با شارژ آنی پس از تایید شبکه."
+                  : "درگاه بین‌المللی OxaPay در حال حاضر پیکربندی نشده است."}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn-primary btn-sm mt-3 w-full"
+              disabled={!signedIn || !oxapayAvailable || bankBusy !== null}
+              onClick={() => payWithMultiGateway("oxapay")}
+            >
+              {bankBusy === "oxapay" ? "در حال ساخت فاکتور تتر..." : signedIn ? "پرداخت با تتر (USDT)" : "برای پرداخت وارد شوید"}
+            </button>
+          </div>
+        </div>
+      </div>
 
       {/* Crypto Transfer Box */}
       {cryptoNetworks.length === 0 && (!bankEnabled || kind === "plan") && (

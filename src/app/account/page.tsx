@@ -13,6 +13,8 @@ import { BILLING_REGION_COOKIE, paymentMethodsFor, resolveBillingRegion } from "
 import { BILLING_CURRENCY_COOKIE, resolveDisplayCurrency } from "@/lib/billing/currency";
 import { listWalletLedger, walletBalanceToman } from "@/lib/billing/wallet";
 import { loadUserUsageDashboard } from "@/lib/billing/usage-dashboard";
+import { isOxaPayConfigured } from "@/billing/oxapay";
+import { isZibalConfigured } from "@/billing/zibal";
 import { env } from "@/lib/env";
 import { getServerLanguage } from "@/lib/i18n-server";
 import { usageSummary } from "@/lib/billing/subscription";
@@ -131,7 +133,14 @@ export default async function AccountPage() {
           paymentGateways={runtimePayments}
           extraTokenPricing={cfg.extraTokenPricing}
           plans={cfg.plans}
-          billing={{ region, currency: displayCurrency, zarinpalAvailable: methods.includes("zarinpal"), cryptoNetworks }}
+          billing={{
+            region,
+            currency: displayCurrency,
+            zarinpalAvailable: methods.includes("zarinpal"),
+            zibalAvailable: isZibalConfigured(),
+            oxapayAvailable: isOxaPayConfigured(),
+            cryptoNetworks,
+          }}
           wallet={{ balanceToman: walletToman, entries: walletEntries }}
           usageDashboard={{ data: usageDashboard, usdToTomanRate }}
         />

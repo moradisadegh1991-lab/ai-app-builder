@@ -78,6 +78,10 @@ export const env = {
     return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 20_000_000;
   },
   usdToToman: () => Number(optional("USD_TO_TOMAN") ?? "0"),
+  // Multi-Gateway: Zibal (Iranian Shaparak) & OxaPay (International USDT/Crypto)
+  zibalMerchantId: () => optional("ZIBAL_MERCHANT_ID") ?? (optional("ZIBAL_SANDBOX") === "true" || optional("ZIBAL_SANDBOX") === "1" ? "zibal" : undefined),
+  zibalSandbox: () => optional("ZIBAL_SANDBOX") === "true" || optional("ZIBAL_SANDBOX") === "1",
+  oxapayMerchantApiKey: () => optional("OXAPAY_MERCHANT_API_KEY"),
   stripeSecretKey: () => optional("STRIPE_SECRET_KEY"),
   stripeWebhookSecret: () => optional("STRIPE_WEBHOOK_SECRET"),
   // Economy models for the free plan (cheaper per token).
