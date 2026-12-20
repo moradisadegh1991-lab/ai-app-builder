@@ -116,7 +116,7 @@ function SettingsNav({ lang }: { lang: AppLanguage }) {
     },
     {
       href: "#github",
-      label: pickLang(lang, "اتصال GitHub (ساخت APK)", "ربط GitHub (بناء APK)", "GitHub (APK Builds)"),
+      label: pickLang(lang, "اتصال GitHub (اختیاری)", "ربط GitHub (اختياري)", "GitHub (Optional)"),
     },
     {
       href: "#api-keys",
@@ -360,7 +360,7 @@ export default async function SettingsPage({
               <span className="text-lg font-extrabold text-fg">
                 {githubConnected
                   ? pickLang(lang, "متصل", "متصل", "Connected")
-                  : pickLang(lang, "نیازمند اتصال", "يتطلب الربط", "Not connected")}
+                  : pickLang(lang, "اختیاری (متصل نیست)", "اختياري (غير متصل)", "Optional (not connected)")}
               </span>
             </div>
 
@@ -368,15 +368,15 @@ export default async function SettingsPage({
               {githubConnected
                 ? pickLang(
                     lang,
-                    "امکان استفاده از مخازن و Build",
-                    "إمكانية استخدام المستودعات والبناء",
-                    "Ready for repositories and builds",
+                    "امکان ارسال سورس به مخزن شخصی فعال است",
+                    "إمكانية رفع الكود إلى المستودع الشخصي مفعّلة",
+                    "Personal repository export is enabled",
                   )
                 : pickLang(
                     lang,
-                    "برای ساخت و ذخیره کد متصل شوید",
-                    "اربط حسابك لبناء وحفظ الكود",
-                    "Connect to store code and run builds",
+                    "ساخت APK مستقیم روی سرور انجام می‌شود و نیازی به GitHub نیست",
+                    "يُبنى APK مباشرةً على الخادم دون الحاجة إلى GitHub",
+                    "APK builds run natively on our server — GitHub is optional",
                   )}
             </p>
           </div>
@@ -454,13 +454,13 @@ export default async function SettingsPage({
           {/* GitHub */}
           <section id="github" className="scroll-mt-24">
             <SectionHeading
-              eyebrow={pickLang(lang, "کنترل نسخه", "التحكم بالإصدارات", "SOURCE CONTROL")}
-              title={pickLang(lang, "اتصال GitHub", "ربط GitHub", "GitHub Connection")}
+              eyebrow={pickLang(lang, "کنترل نسخه (اختیاری)", "التحكم بالإصدارات (اختياري)", "SOURCE CONTROL (OPTIONAL)")}
+              title={pickLang(lang, "اتصال GitHub (اختیاری)", "ربط GitHub (اختياري)", "GitHub Connection (Optional)")}
               description={pickLang(
                 lang,
-                "اتصال GitHub منحصراً برای ساخت و تولید فایل نصب اندروید (APK) در مخازن شخصی استفاده می‌شود.",
-                "يُستخدم ربط GitHub حصرياً لبناء وإنتاج حزم أندرويد (APK) في مستودعاتك الشخصية.",
-                "GitHub connection is used strictly for compiling Android APK builds in your personal repositories.",
+                "ساخت مستقیم فایل نصب اندروید (APK) در داخل سرور پلتفرم انجام می‌شود و نیازی به GitHub ندارید. اتصال GitHub صرفاً در صورتی کاربرد دارد که بخواهید سورس اپلیکیشن در مخزن شخصی شما نیز ذخیره شود.",
+                "يتم بناء ملف APK مباشرةً داخل خادم المنصة دون الحاجة إلى GitHub. ربط GitHub اختياري فقط إذا أردت حفظ الكود في مستودعك الشخصي.",
+                "Android APK compilation runs natively inside the platform server with zero GitHub requirement. Connect GitHub only if you also want to mirror source code to a personal repo.",
               )}
             />
 

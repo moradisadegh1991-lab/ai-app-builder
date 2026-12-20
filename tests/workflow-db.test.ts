@@ -564,10 +564,10 @@ describe("developer quota exemption and platform-key accounting", () => {
     cfg.userQuotas[user!.id] = { bonusTokens: 50_000 };
     try {
       const summary = await usageSummary(user!.id);
-      // The window stays at the plan's 100,000; the 50,000 bonus is a one-time balance.
-      expect(summary.window.limit).toBe(100_000);
+      // The window stays at the plan's 150,000; the 50,000 bonus is a one-time balance.
+      expect(summary.window.limit).toBe(150_000);
       expect(summary.creditTokens).toBe(50_000);
-      await expect(reserveUsage(user!.id, undefined, 90_000, true, { projectId: project!.id, amount: 100 })).resolves.toBeTypeOf("string");
+      await expect(reserveUsage(user!.id, undefined, 140_000, true, { projectId: project!.id, amount: 100 })).resolves.toBeTypeOf("string");
       // Beyond the window, a call is admitted only if the credit covers all of it.
       await expect(reserveUsage(user!.id, undefined, 40_000, true, { projectId: project!.id, amount: 100 })).resolves.toBeTypeOf("string");
       await expect(reserveUsage(user!.id, undefined, 15_000, true, { projectId: project!.id, amount: 100 })).rejects.toMatchObject({ status: 429 });

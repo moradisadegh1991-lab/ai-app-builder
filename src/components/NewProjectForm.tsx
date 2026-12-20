@@ -6,7 +6,8 @@ import type { FormEvent, ReactNode } from "react";
 import { Button, SegmentedControl, Select } from "glisse";
 import type { Attachment } from "@/lib/attachments";
 import { prepareAttachments } from "@/lib/attachments-client";
-import { formatLocalizedNumber, pickLang, projectKindLabel, type AppLanguage } from "@/lib/i18n";
+import { formatLocalizedNumber, formatLocalizedToman, pickLang, projectKindLabel, type AppLanguage } from "@/lib/i18n";
+import { estimateProjectPrice, inferPricingProfile } from "@/lib/billing/project-pricing";
 import { api, type ProviderInfo, type ProvidersResponse } from "./api";
 import { AttachmentPicker } from "./AttachmentPicker";
 import { useLanguage } from "./LanguageProvider";
@@ -2125,6 +2126,39 @@ export function NewProjectForm() {
                   {providers.find((provider) => provider.id === aiProvider)?.label ??
                     pickLang(lang, "انتخاب نشده", "غير محدد", "Not selected")}
                 </p>
+              </div>
+              <div className="sm:col-span-2 rounded-xl border border-primary-line/50 bg-primary-soft/35 px-3 py-2.5">
+                {(() => {
+                  const est = estimateProjectPrice({
+                    profileId: inferPricingProfile(kind, online, enrichedIdea.length),
+                    modelTier: "balanced",
+                  });
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-bold text-primary">
+                          {pickLang(lang, "برآورد شفاف هزینه ساخت این پروژه:", "التكلفة التقديرية لهذا المشروع:", "Estimated Build Cost:")}
+                        </span>{" "}
+                        <strong className="font-black text-fg">{formatLocalizedToman(est.totalToman, lang)}</strong>
+                      </div>
+                      <span className="text-[11px] text-muted">
+                        {kind === "app"
+                          ? pickLang(
+                              lang,
+                              "شامل بیلد مستقیم APK روی سرور (بدون نیاز به GitHub)",
+                              "يشمل بناء APK المباشر على الخادم بدون GitHub",
+                              "Includes native in-server APK build (no GitHub needed)",
+                            )
+                          : pickLang(
+                              lang,
+                              "شامل خروجی ZIP کامل پس از تسویه · میزبانی زیردامنه اختیاری",
+                              "يشمل تصدير ZIP الكامل بعد التسوية",
+                              "Includes full ZIP export after settlement · optional hosting",
+                            )}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>

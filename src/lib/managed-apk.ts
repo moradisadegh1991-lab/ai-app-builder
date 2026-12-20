@@ -10,6 +10,7 @@ import * as github from "./integrations/github";
 import { getIntegration } from "./integrations/store";
 import { getProjectSettlementStatus } from "./billing/project-settlement";
 import { getProjectHostingSubscription } from "./hosting-plans";
+import { isLocalApkBuilderAvailable } from "./local-apk-builder";
 import { managedPublishUrls, publishProjectToManagedSubdomain, resolveProjectBackendUrl } from "./managed-hosting";
 import { slugify } from "./templates";
 import { queryRows } from "./workflows/sql";
@@ -25,6 +26,7 @@ const QUOTA_ENV_KEYS: Record<PlanId, string> = {
 
 export interface CloudApkQuotaView {
   configured: boolean;
+  engine: "local" | "managed" | "none";
   supported: boolean;
   planId: PlanId;
   planName: string;
@@ -72,8 +74,12 @@ export async function cloudApkStatus(
   const limit = cloudApkQuotaLimit(plan, isDeveloper);
   const windowMs = CLOUD_APK_WINDOW_DAYS * 24 * 60 * 60_000;
 
+  const localAvailable = isLocalApkBuilderAvailable() && project.template !== "expo";
+  const managedAvailable = env.managedApkConfigured();
+
   return {
-    configured: env.managedApkConfigured(),
+    configured: localAvailable || managedAvailable,
+    engine: localAvailable ? "local" : managedAvailable ? "managed" : "none",
     supported: project.kind === "app" && project.template !== "web",
     planId: plan.id,
     planName: plan.name,
@@ -209,11 +215,51 @@ export async function startManagedApkBuild(
     throw new HttpError(409, "یک بیلد APK هم‌اکنون در حال اجرا است؛ لطفاً تا پایان آن صبر کنید.");
   }
 
+  // Primary path: compile Android APK natively inside the platform server (zero GitHub dependency).
+  if (isLocalApkBuilderAvailable() && project.template !== "expo") {
+    const admissionId = await admitManagedApkBuild(user.id, project.id);
+
+    // For online apps, auto-publish the managed subdomain if settled & active/exempt so API_URL is wired.
+    if (project.spec?.needsBackend) {
+      const existingBackend = await resolveProjectBackendUrl(project.id);
+      if (!existingBackend) {
+        try {
+          const [settlement, hosting] = await Promise.all([
+            getProjectSettlementStatus(user.id, user.email, project.id, Boolean(generation.files?.length)),
+            getProjectHostingSubscription(project.id, user.email, user.id),
+          ]);
+          if (settlement.settled && (hosting.exempt || hosting.active)) {
+            await publishProjectToManagedSubdomain(project, generation);
+          }
+        } catch {
+          // Non-blocking: local builder will still compile with any existing API_URL or offline fallback.
+        }
+      }
+    }
+
+    const [job] = await db()
+      .insert(schema.buildJobs)
+      .values({
+        projectId: project.id,
+        generationId: generation.id,
+        provider: "local",
+        builderOwner: "local",
+        builderRepo: project.slug,
+        commitSha: generation.id,
+        trigger: "local",
+        status: "queued",
+      })
+      .returning();
+
+    await linkManagedApkAdmission(admissionId, job!.id);
+    return job!;
+  }
+
   const token = env.managedApkGithubToken();
   if (!token) {
     throw new HttpError(
       503,
-      "زیرساخت بیلد ابری APK روی این سرور هنوز پیکربندی نشده است. می‌توانید موقتاً از اتصال GitHub شخصی استفاده کنید.",
+      "زیرساخت ساخت مستقیم APK روی این سرور در دسترس نیست. می‌توانید از اتصال GitHub شخصی استفاده کنید.",
     );
   }
 

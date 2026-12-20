@@ -94,7 +94,7 @@ export async function pushToGitHub(user: schema.User, project: schema.Project, m
 
   // Prevent accidental double-clicks from creating duplicate repos or wasting quota for the same version.
   const latest = await latestBuild(project.id);
-  if (latest && latest.provider !== "managed" && latest.status !== "completed" && latest.generationId === generation.id) {
+  if (latest && latest.provider !== "managed" && latest.provider !== "local" && latest.status !== "completed" && latest.generationId === generation.id) {
     throw new HttpError(409, "یک بیلد GitHub برای همین نسخه هم‌اکنون در حال اجرا است؛ لطفاً تا پایان آن صبر کنید.");
   }
 
@@ -187,6 +187,7 @@ export async function pushToGitHub(user: schema.User, project: schema.Project, m
 export async function syncBuild(user: schema.User, project: schema.Project) {
   const build = await latestBuild(project.id);
   if (!build) return build;
+  if (build.provider === "local") return build;
   if (build.provider !== "managed" && (!project.githubOwner || !project.githubRepo)) return build;
   if (build.provider === "managed" && !env.managedApkConfigured()) return build;
   if (build.status === "completed" && (build.conclusion !== "success" || build.releaseAssetId || build.artifactId)) {
@@ -252,8 +253,8 @@ export async function syncBuild(user: schema.User, project: schema.Project) {
 
 export async function rebuild(user: schema.User, project: schema.Project) {
   const latest = await latestBuild(project.id);
-  if (latest?.provider === "managed") {
-    await startManagedApkBuild(user, project, "rebuild: managed cloud APK");
+  if (latest?.provider === "managed" || latest?.provider === "local") {
+    await startManagedApkBuild(user, project, "rebuild: server APK");
     return;
   }
   if (latest && latest.status !== "completed") {

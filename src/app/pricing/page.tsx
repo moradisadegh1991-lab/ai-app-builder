@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CheckoutButtons } from "@/components/CheckoutButtons";
+import { ProjectPriceCalculator } from "@/components/billing/ProjectPriceCalculator";
 import { TopUpAndCryptoPanel } from "@/components/billing/TopUpAndCryptoPanel";
 import { Header } from "@/components/Header";
 import { PricingAdvisor } from "@/components/PricingAdvisor";
@@ -40,6 +41,7 @@ import {
 } from "@/lib/i18n";
 import { getServerLanguage } from "@/lib/i18n-server";
 import { getPlatformConfig } from "@/lib/platform/config";
+import { DEFAULT_HOSTING_PLAN_PRICES, getRuntimeHostingPrices } from "@/lib/platform/settings-store";
 import { getCurrentUser } from "@/lib/session";
 import { cookies } from "next/headers";
 
@@ -376,11 +378,12 @@ export default async function PricingPage({
   ]);
 
   const platformCfg = getPlatformConfig();
-  const [usage, cookieStore, cryptoState, activeGateways] = await Promise.all([
+  const [usage, cookieStore, cryptoState, activeGateways, hostingPrices] = await Promise.all([
     user ? usageSummary(user.id) : Promise.resolve(null),
     cookies(),
     resolvedRuntimeCryptoState().catch(() => null),
     availableGatewaysRuntime().catch(() => availableGateways()),
+    getRuntimeHostingPrices().catch(() => DEFAULT_HOSTING_PLAN_PRICES),
   ]);
   const region = resolveBillingRegion(cookieStore.get(BILLING_REGION_COOKIE)?.value, lang);
   const displayCurrency = resolveDisplayCurrency(cookieStore.get(BILLING_CURRENCY_COOKIE)?.value, lang);
@@ -499,6 +502,15 @@ export default async function PricingPage({
             <p>{resultMessages[payment].text}</p>
           </div>
         )}
+
+        {/* Interactive Per-Project Cost Calculator */}
+        <ProjectPriceCalculator
+          currency={displayCurrency}
+          usdToTomanRate={rate ?? null}
+          hostingPrices={hostingPrices}
+          marginPercent={marginPct}
+          signedIn={Boolean(user)}
+        />
 
         {/* Current Usage for Logged-in Users */}
         {usage && (

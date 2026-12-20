@@ -64,6 +64,7 @@ afterEach(() => {
 });
 
 beforeEach(async () => {
+  vi.stubEnv("LOCAL_APK_BUILDER_ENABLED", "0");
   await client.exec("DELETE FROM rate_limits; DELETE FROM users;");
   [owner] = await database.insert(schema.users).values({ email: "apk-owner@example.com" }).returning();
   [otherUser] = await database.insert(schema.users).values({ email: "apk-other@example.com" }).returning();
@@ -459,10 +460,10 @@ describe("Managed Cloud APK Builds (P3-2)", () => {
       cost: { pricedCalls: 0, unpricedCalls: 0, heldCalls: 0, estimatedToman: 0 },
     } as unknown as ProjectView;
 
-    // Without GitHub, recommends 1-click Cloud APK instead of blocking on GitHub
+    // Without GitHub, recommends 1-click server/cloud APK instead of blocking on GitHub
     const step1 = nextAction(appBase, false);
     expect(step1.section).toBe("build");
-    expect(step1.title).toContain("ساخت ابری APK");
+    expect(step1.title).toContain("ساخت مستقیم APK");
 
     // Once managed build succeeds and is current, build section is done and nextAction recommends APK install
     const built = {

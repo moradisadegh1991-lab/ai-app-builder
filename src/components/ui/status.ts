@@ -43,7 +43,7 @@ export function projectStatus(status: string, lang: AppLanguage = "fa") {
 export interface BuildLike {
   status: string;
   conclusion: string | null;
-  provider?: "github" | "managed";
+  provider?: "github" | "managed" | "local";
 }
 
 export function buildStatus(build: BuildLike | null, isWebsite: boolean, lang: AppLanguage = "fa"): { label: string; tone: Tone } {
@@ -54,9 +54,11 @@ export function buildStatus(build: BuildLike | null, isWebsite: boolean, lang: A
     const running: Record<string, string> = {
       waiting: pickLang(lang, "در انتظار شروع", "بانتظار البدء", "Waiting to start"),
       queued:
-        build.provider === "managed"
-          ? pickLang(lang, "در صف بیلد ابری", "في طابور البناء السحابي", "Queued in Cloud Builder")
-          : pickLang(lang, "در صف GitHub Actions", "في طابور GitHub Actions", "Queued in GitHub Actions"),
+        build.provider === "local"
+          ? pickLang(lang, "در صف ساخت روی سرور", "في طابور البناء على الخادم", "Queued on Server Compiler")
+          : build.provider === "managed"
+            ? pickLang(lang, "در صف بیلد ابری", "في طابور البناء السحابي", "Queued in Cloud Builder")
+            : pickLang(lang, "در صف GitHub Actions", "في طابور GitHub Actions", "Queued in GitHub Actions"),
       in_progress: isWebsite
         ? pickLang(lang, "در حال Build سایت", "جارٍ بناء الموقع", "Building Website")
         : pickLang(lang, "در حال ساخت APK", "جارٍ بناء APK", "Building Android APK"),

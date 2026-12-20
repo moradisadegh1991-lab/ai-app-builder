@@ -565,7 +565,13 @@ export async function projectView(project: schema.Project) {
     build: build
       ? {
           id: build.id,
-          provider: (build.provider === "managed" ? "managed" : "github") as "github" | "managed",
+          provider: (
+            build.provider === "local"
+              ? "local"
+              : build.provider === "managed"
+                ? "managed"
+                : "github"
+          ) as "github" | "managed" | "local",
           generationId: build.generationId ?? null,
           isOutdated: Boolean(
             project.currentGenerationId &&
@@ -574,12 +580,15 @@ export async function projectView(project: schema.Project) {
           ),
           status: build.status,
           conclusion: build.conclusion,
-          // Never expose the platform's private managed builder repository URL to users.
-          runUrl: build.provider === "managed" ? null : build.runUrl,
+          // Never expose internal or platform-managed build repository URLs to users.
+          runUrl: build.provider === "managed" || build.provider === "local" ? null : build.runUrl,
           runNumber: build.runNumber,
           apkName: build.apkName,
           apkSizeBytes: build.apkSizeBytes,
-          downloadable: Boolean(build.releaseAssetId || build.artifactId),
+          downloadable:
+            build.provider === "local"
+              ? build.conclusion === "success" && Boolean(build.apkName)
+              : Boolean(build.releaseAssetId || build.artifactId),
           commitSha: build.commitSha,
           createdAt: build.createdAt.toISOString(),
         }

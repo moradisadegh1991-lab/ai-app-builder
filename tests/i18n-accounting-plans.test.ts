@@ -290,7 +290,7 @@ describe("accounting, crypto ledger & revenue analytics", () => {
         kind: "plan",
         plan: "max",
         network: "USDT-TRC20",
-        amountUsdCents: 20_000,
+        amountUsdCents: 14_900,
       }),
     );
 

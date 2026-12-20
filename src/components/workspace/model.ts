@@ -136,7 +136,9 @@ export function currentSection(project: ProjectView, facts = workspaceFacts(proj
   if (facts.isWebsite) {
     return facts.deployReady ? "overview" : "deploy";
   }
-  const managedDone = project.build?.provider === "managed" && !project.build.isOutdated;
+  const managedDone =
+    (project.build?.provider === "managed" || project.build?.provider === "local") &&
+    !project.build.isOutdated;
   if (!facts.buildSucceeded || (project.status !== "pushed" && !managedDone)) return "build";
   if (project.hosting !== "none" && !facts.deployReady) return "deploy";
   return "overview";
@@ -186,7 +188,8 @@ export function workspaceSections(project: ProjectView, busy: boolean): Workspac
     sections.push({ id: "preview", label: "پیش‌نمایش زنده", icon: "eye", state: "done", hint: "نسخه منتشرشده" });
   }
 
-  const managedBuild = project.build?.provider === "managed";
+  const managedBuild =
+    project.build?.provider === "managed" || project.build?.provider === "local";
   const buildDone = f.buildSucceeded && (project.status === "pushed" || (managedBuild && !project.build?.isOutdated));
 
   if (!f.isWebsite) {
@@ -198,7 +201,7 @@ export function workspaceSections(project: ProjectView, busy: boolean): Workspac
       hint: project.build
         ? f.buildRunning
           ? managedBuild
-            ? "بیلد ابری در حال اجرا"
+            ? "ساخت APK در سرور"
             : "در حال اجرا"
           : f.buildSucceeded
             ? managedBuild && project.build.isOutdated
@@ -213,7 +216,7 @@ export function workspaceSections(project: ProjectView, busy: boolean): Workspac
           ? "متصل به مخزن"
           : f.hasCode
             ? project.cloudApk?.configured
-              ? "بیلد ابری آماده"
+              ? "ساخت مستقیم APK آماده"
               : "آماده ساخت"
             : "قفل",
     });
@@ -268,12 +271,13 @@ export function nextAction(project: ProjectView, githubConnected: boolean): Next
       section: "deploy",
     };
   }
-  const managedBuild = project.build?.provider === "managed";
+  const managedBuild =
+    project.build?.provider === "managed" || project.build?.provider === "local";
   const cloudApkReady = !f.isWebsite && Boolean(project.cloudApk?.configured);
 
   if (f.buildRunning) {
     return {
-      title: managedBuild ? "بیلد ابری APK در حال اجراست" : "Build در حال اجراست",
+      title: managedBuild ? "ساخت APK روی سرور در حال اجراست" : "Build در حال اجراست",
       description: "وضعیت هر چند ثانیه خودکار به‌روز می‌شود.",
       section: "build",
       running: true,
@@ -296,8 +300,8 @@ export function nextAction(project: ProjectView, githubConnected: boolean): Next
       }
     } else if (cloudApkReady) {
       return {
-        title: "ساخت ابری APK (بدون نیاز به GitHub)",
-        description: "با ۱ کلیک فایل نصب اندروید (.apk) را روی زیرساخت ابری پلتفرم بسازید و دانلود کنید.",
+        title: "ساخت مستقیم APK روی سرور (بدون نیاز به GitHub)",
+        description: "با ۱ کلیک فایل نصب اندروید (.apk) را مستقیماً روی سرور پلتفرم کامپایل و دانلود کنید.",
         section: "build",
       };
     } else {

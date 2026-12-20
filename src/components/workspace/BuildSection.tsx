@@ -92,7 +92,8 @@ export function BuildSection({
 }) {
   const { lang } = useLanguage();
   const build = project.build;
-  const personalBuild = build && build.provider !== "managed" ? build : null;
+  const personalBuild =
+    build && build.provider !== "managed" && build.provider !== "local" ? build : null;
   const isWebsite = project.kind === "website";
   const pushedCurrent = Boolean(project.repo && project.status === "pushed" && !personalBuild?.isOutdated);
   const deploy = deployInfo(project);
@@ -417,7 +418,24 @@ export function BuildSection({
         onFix={onFix}
         autoFix={autoFix}
       />
-      {githubSection}
+      <details
+        className="group rounded-2xl border border-line/70 bg-surface-2/60 px-4 py-3"
+        open={Boolean(personalBuild || !project.cloudApk?.configured)}
+      >
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-bold text-fg-2">
+          <span className="inline-flex items-center gap-2">
+            <Icon name="github" size={14} className="text-muted" />
+            {pickLang(
+              lang,
+              "گزینهٔ پیشرفته: ارسال به مخزن GitHub شخصی (کاملاً اختیاری)",
+              "خيار متقدم: الرفع إلى مستودع GitHub شخصي (اختياري تماماً)",
+              "Advanced option: Push to personal GitHub repository (optional)",
+            )}
+          </span>
+          <Icon name="chevron-down" size={14} className="text-muted transition group-open:rotate-180" />
+        </summary>
+        <div className="mt-4">{githubSection}</div>
+      </details>
     </div>
   );
 }

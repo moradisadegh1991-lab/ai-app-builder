@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { getActiveModelCooldowns } from "@/lib/ai/model-circuit-breaker";
 import { getCachedArvanCatalogSnapshot } from "@/lib/ai/arvan-catalog-sync";
+import { isLocalApkBuilderAvailable } from "@/lib/local-apk-builder";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,8 @@ export async function GET() {
     aiGateway: Boolean(process.env.AI_GATEWAY_BASE_URL && process.env.AI_GATEWAY_API_KEY),
     // Optional: bot check on the e-mail code request, and the rate-limit table (migration 0005).
     turnstile: Boolean(process.env.TURNSTILE_SITE_KEY && process.env.TURNSTILE_SECRET_KEY),
+    // Native in-server Android APK compiler (Android SDK + Java 21 + Gradle).
+    localApkBuilder: isLocalApkBuilderAvailable(),
     // Optional: platform-managed cloud APK builder (builds Android APKs without user GitHub).
     managedApkBuilder: Boolean(process.env.MANAGED_APK_GITHUB_TOKEN),
     rateLimits: false,

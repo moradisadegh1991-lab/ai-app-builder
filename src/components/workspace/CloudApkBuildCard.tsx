@@ -64,7 +64,11 @@ export function CloudApkBuildCard({
   const hasCode = Boolean(project.generation?.files?.length) && project.generation?.kind !== "spec";
   if (!hasCode) return null;
 
-  const managedBuild = project.build?.provider === "managed" ? project.build : null;
+  const managedBuild =
+    project.build?.provider === "local" || project.build?.provider === "managed"
+      ? project.build
+      : null;
+  const isLocalEngine = cloudApk.engine === "local" || managedBuild?.provider === "local";
   const anyBuildRunning = Boolean(project.build && project.build.status !== "completed");
   const managedRunning = Boolean(managedBuild && managedBuild.status !== "completed");
   const status = buildStatus(managedBuild, false, lang);
@@ -94,14 +98,14 @@ export function CloudApkBuildCard({
   }
 
   const ctaLabel = submitting
-    ? pickLang(lang, "در حال ارسال به سرور بیلد ابری…", "جارٍ الإرسال إلى خادم البناء السحابي…", "Sending to Cloud Builder…")
+    ? pickLang(lang, "در حال ثبت در صف ساخت سرور…", "جارٍ الإرسال إلى خادم البناء…", "Queueing server APK build…")
     : managedRunning
-      ? pickLang(lang, "بیلد ابری در حال اجرا…", "البناء السحابي قيد التنفيذ…", "Cloud build in progress…")
+      ? pickLang(lang, "در حال ساخت APK روی سرور…", "جارٍ بناء APK على الخادم…", "Compiling APK on server…")
       : managedBuild?.conclusion === "success" && managedBuild.isOutdated
         ? pickLang(lang, "ساخت APK از نسخهٔ جدید کد", "بناء APK من النسخة الجديدة للكود", "Build APK from latest code")
         : managedBuild
-          ? pickLang(lang, "ساخت مجدد APK ابری", "إعادة بناء APK سحابياً", "Rebuild Cloud APK")
-          : pickLang(lang, "ساخت ابری APK (۱ کلیک)", "بناء APK سحابياً (نقرة واحدة)", "Build Cloud APK (1-Click)");
+          ? pickLang(lang, "ساخت مجدد APK روی سرور", "إعادة بناء APK على الخادم", "Rebuild APK on Server")
+          : pickLang(lang, "ساخت مستقیم APK (۱ کلیک)", "بناء APK مباشرةً (نقرة واحدة)", "Build APK Directly (1-Click)");
 
   return (
     <div
@@ -130,15 +134,24 @@ export function CloudApkBuildCard({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h4 className="text-sm font-extrabold text-fg">
-                {pickLang(
-                  lang,
-                  "بیلد ابری APK (بدون نیاز به GitHub شخصی)",
-                  "بناء APK سحابي (دون الحاجة لحساب GitHub شخصي)",
-                  "Cloud APK Builder (No Personal GitHub Needed)",
-                )}
+                {isLocalEngine
+                  ? pickLang(
+                      lang,
+                      "ساخت مستقیم APK روی سرور پلتفرم (بدون نیاز به GitHub)",
+                      "بناء APK مباشرةً على خادم المنصة (دون الحاجة إلى GitHub)",
+                      "Direct In-Server APK Builder (No GitHub Required)",
+                    )
+                  : pickLang(
+                      lang,
+                      "بیلد ابری APK (بدون نیاز به GitHub شخصی)",
+                      "بناء APK سحابي (دون الحاجة لحساب GitHub شخصي)",
+                      "Cloud APK Builder (No Personal GitHub Needed)",
+                    )}
               </h4>
               <span className="badge badge-brand !py-0 !text-[10px]">
-                {pickLang(lang, "زیرساخت مدیریت‌شده", "بنية تحتية مُدارة", "Managed Infrastructure")}
+                {isLocalEngine
+                  ? pickLang(lang, "کامپایلر داخلی سرور", "مُجمِّع داخلي بالخادم", "Native Server Compiler")
+                  : pickLang(lang, "زیرساخت مدیریت‌شده", "بنية تحتية مُدارة", "Managed Infrastructure")}
               </span>
               {managedBuild?.conclusion === "success" && managedBuild.isOutdated && (
                 <span className="badge badge-warning !py-0 !text-[10px]">
@@ -147,18 +160,31 @@ export function CloudApkBuildCard({
               )}
             </div>
             <p className="mt-1 text-xs leading-6 text-fg-2">
-              {pickLang(
-                lang,
-                <>
-                  فایل نصب اندروید (<span className="ltr font-mono">.apk</span>) مستقیماً روی سرورهای ابری پلتفرم ساخته می‌شود و با ۱ کلیک آمادهٔ دانلود روی گوشی شماست.
-                </>,
-                <>
-                  يُبنى ملف تثبيت أندرويد (<span className="ltr font-mono">.apk</span>) مباشرةً على الخوادم السحابية للمنصة ويكون جاهزاً للتنزيل على هاتفك بنقرة واحدة.
-                </>,
-                <>
-                  Your Android installer (<span className="ltr font-mono">.apk</span>) is compiled directly on our managed cloud servers and ready to download in 1 click.
-                </>,
-              )}
+              {isLocalEngine
+                ? pickLang(
+                    lang,
+                    <>
+                      فایل نصب اندروید (<span className="ltr font-mono">.apk</span>) مستقیماً داخل همین سرور با Android SDK کامپایل می‌شود و بدون نیاز به هیچ حساب GitHub آمادهٔ دانلود است.
+                    </>,
+                    <>
+                      يُجمَّع ملف تثبيت أندرويد (<span className="ltr font-mono">.apk</span>) مباشرةً داخل خادم المنصة دون الحاجة لأي حساب GitHub ويكون جاهزاً للتنزيل فوراً.
+                    </>,
+                    <>
+                      Your Android installer (<span className="ltr font-mono">.apk</span>) is compiled natively inside our server with Android SDK—zero GitHub account required.
+                    </>,
+                  )
+                : pickLang(
+                    lang,
+                    <>
+                      فایل نصب اندروید (<span className="ltr font-mono">.apk</span>) مستقیماً روی سرورهای پلتفرم ساخته می‌شود و با ۱ کلیک آمادهٔ دانلود روی گوشی شماست.
+                    </>,
+                    <>
+                      يُبنى ملف تثبيت أندرويد (<span className="ltr font-mono">.apk</span>) مباشرةً على خوادم المنصة ويكون جاهزاً للتنزيل على هاتفك بنقرة واحدة.
+                    </>,
+                    <>
+                      Your Android installer (<span className="ltr font-mono">.apk</span>) is compiled directly on our platform servers and ready to download in 1 click.
+                    </>,
+                  )}
             </p>
           </div>
         </div>
@@ -295,7 +321,9 @@ export function CloudApkBuildCard({
               </span>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-fg">
-                  {pickLang(lang, "بیلد ابری", "البناء السحابي", "Cloud Build")}{" "}
+                  {isLocalEngine
+                    ? pickLang(lang, "ساخت مستقیم سرور", "البناء المباشر على الخادم", "Server Build")
+                    : pickLang(lang, "بیلد ابری", "البناء السحابي", "Cloud Build")}{" "}
                   {managedBuild.runNumber
                     ? `#${formatLocalizedNumber(managedBuild.runNumber, lang)}`
                     : ""}
