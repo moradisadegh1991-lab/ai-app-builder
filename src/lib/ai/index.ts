@@ -9,6 +9,7 @@ import { enforce } from "../rate-limit";
 import { getIntegration } from "../integrations/store";
 import { extractJsonObject } from "./json";
 import { attachGatewayUsageMetrics } from "@/ai/reconcile-avalai";
+import type { ModelTier } from "@/ai/router";
 import { callProvider } from "./providers";
 import { AiProviderError, CompletionTruncatedError } from "./errors";
 import { estimateToman } from "./cost-estimate";
@@ -60,13 +61,100 @@ const gatewayVendors: Record<AiProviderId, string> = {
   gemini: "google",
 };
 
-const gatewayBaseUrl = () => (env.aiGatewayKey() ? env.aiGatewayBaseUrl() : undefined);
-const arvanEnabled = () => process.env.AI_GATEWAY_KIND === "arvan";
+const arvanEnabled = () => (process.env.AI_GATEWAY_KIND ?? "").trim().toLowerCase() === "arvan";
+const litellmEnabled = () => (process.env.AI_GATEWAY_KIND ?? "").trim().toLowerCase() === "litellm";
+
+const gatewayBaseUrl = () => {
+  if (litellmEnabled()) {
+    const litellmKey = env.litellmApiKey() ?? env.aiGatewayKey();
+    const litellmUrl = env.litellmBaseUrl() ?? env.aiGatewayBaseUrl();
+    return litellmKey && litellmUrl ? litellmUrl : undefined;
+  }
+  return env.aiGatewayKey() ? env.aiGatewayBaseUrl() : undefined;
+};
+
+const LITELLM_TIER_SLUGS: readonly ModelTier[] = ["tier-fast", "tier-standard", "tier-premium"];
+
+const LITELLM_TIER_USD_PER_MILLION: Record<ModelTier, { inputUsd: number; outputUsd: number }> = {
+  "tier-fast": { inputUsd: 0.15, outputUsd: 0.6 },
+  "tier-standard": { inputUsd: 0.5, outputUsd: 2.0 },
+  "tier-premium": { inputUsd: 3.0, outputUsd: 15.0 },
+};
+
+export function isLiteLLMTier(model: string): model is ModelTier {
+  return (LITELLM_TIER_SLUGS as readonly string[]).includes(model.trim().toLowerCase());
+}
+
+/**
+ * Maps any requested model ID, role, or quality profile to one of the 3 LiteLLM slugs
+ * (`tier-fast`, `tier-standard`, `tier-premium`) when `AI_GATEWAY_KIND=litellm`.
+ */
+export function mapModelToLiteLLMTier(
+  model: string | undefined,
+  opts?: { economy?: boolean; role?: AgentRole; qualityProfile?: BuildQualityProfileId },
+): ModelTier {
+  const normalized = (model ?? "").trim().toLowerCase();
+  if (isLiteLLMTier(normalized)) {
+    return normalized;
+  }
+  if (opts?.qualityProfile === "flagship") {
+    return "tier-premium";
+  }
+  if (
+    normalized &&
+    /(^|[/_-])(opus|sonnet|claude-3\.7|claude-4|claude-5|gpt-5|o1|o3|3\.1-pro|pro-preview|premium)/.test(normalized)
+  ) {
+    return "tier-premium";
+  }
+  if (
+    opts?.economy ||
+    opts?.qualityProfile === "economy" ||
+    (normalized && /(^|[/_-])(flash|mini|haiku|nano|lite|fast|economy)/.test(normalized))
+  ) {
+    return "tier-fast";
+  }
+  if (opts?.role === "architect" && opts?.qualityProfile === "balanced") {
+    return "tier-standard";
+  }
+  return "tier-standard";
+}
+
+/**
+ * Returns a valid, fresh Toman tariff quote for LiteLLM tier slugs (`tier-fast`, `tier-standard`, `tier-premium`).
+ * Guarantees positive input/output Toman-per-million rates so `estimateToman` always yields > 0.
+ */
+export function litellmTariff(model: string) {
+  const tier = mapModelToLiteLLMTier(model);
+  const raw = process.env.LITELLM_MODEL_PRICING_JSON;
+  if (raw) {
+    const configured = parseConfiguredModelPrice(raw, tier);
+    if (configured) {
+      return { ...configured, source: "environment-estimate" as const };
+    }
+  }
+  const usdToToman = Math.max(50_000, env.usdToToman());
+  const rates = LITELLM_TIER_USD_PER_MILLION[tier];
+  return {
+    inputTomanPerMillion: Math.max(10_000, Math.round(rates.inputUsd * usdToToman)),
+    outputTomanPerMillion: Math.max(40_000, Math.round(rates.outputUsd * usdToToman)),
+    updatedAt: new Date().toISOString(),
+    source: "environment-estimate" as const,
+  };
+}
+
 function validArvanGateway(gateway: string | undefined) {
   try { const u = new URL(gateway ?? ""); return u.protocol === "https:" && !u.username && !u.password && !u.search && !u.hash; } catch { return false; }
 }
 function gatewayPrice(gateway: string | undefined, source: string | null, model: string) {
-  if (!arvanEnabled()) return configuredLiaraPrice(gateway, source, model);
+  if (litellmEnabled()) {
+    return source === "platform" ? Promise.resolve(litellmTariff(model)) : Promise.resolve(null);
+  }
+  if (!arvanEnabled()) {
+    if (source === "platform" && isLiteLLMTier(model)) {
+      return Promise.resolve(litellmTariff(model));
+    }
+    return configuredLiaraPrice(gateway, source, model);
+  }
   if (source !== "platform" || !validArvanGateway(gateway)) return Promise.resolve(null);
   return Promise.resolve(arvanTariff(model));
 }
@@ -84,6 +172,7 @@ function hasCurrentArvanTariff(model: string) {
 
 /** Accepts both full gateway IDs ("google/gemini-3.7-flash") and bare names ("gemini-3.7-flash"). */
 function gatewayModel(provider: AiProviderId, model: string) {
+  if (litellmEnabled()) return mapModelToLiteLLMTier(model);
   return arvanEnabled() || model.includes("/") ? model : `${gatewayVendors[provider]}/${model}`;
 }
 
@@ -110,7 +199,11 @@ async function resolveKey(userId: string, provider: AiProviderId): Promise<Resol
   }
   const gateway = gatewayBaseUrl();
   if (arvanEnabled() && !validArvanGateway(gateway)) throw new HttpError(503, "نشانی امن سرویس هوش مصنوعی پلتفرم تنظیم نشده است.");
-  const platformKey = gateway ? env.aiGatewayKey() : platformKeys[provider]();
+  const platformKey = litellmEnabled()
+    ? (env.litellmApiKey() ?? env.aiGatewayKey())
+    : gateway
+      ? env.aiGatewayKey()
+      : platformKeys[provider]();
   if (!platformKey) {
     throw new HttpError(
       400,
@@ -118,7 +211,15 @@ async function resolveKey(userId: string, provider: AiProviderId): Promise<Resol
     );
   }
   const { plan } = await activePlan(userId);
-  const model = gateway && arvanEnabled() ? arvanDefaultModel : plan.modelTier === "economy" ? economyModels[provider]() : defaultModels[provider]();
+  const model = litellmEnabled()
+    ? plan.modelTier === "economy"
+      ? "tier-fast"
+      : "tier-standard"
+    : gateway && arvanEnabled()
+      ? arvanDefaultModel
+      : plan.modelTier === "economy"
+        ? economyModels[provider]()
+        : defaultModels[provider]();
   return gateway
     ? {
         apiKey: platformKey,
@@ -322,10 +423,12 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
     }
   }
   const useArvan = Boolean(key.usedPlatformKey && key.gatewayBaseUrl && arvanEnabled());
+  const useLiteLLMMode = Boolean(key.usedPlatformKey && litellmEnabled());
   if (options.role) {
     const economy = !isDeveloper && key.usedPlatformKey && callerPlan.modelTier === "economy";
     const model = resolveRoleModelOverride(options.role, {
       arvanEnabled: useArvan,
+      litellmEnabled: useLiteLLMMode,
       economy,
       runRoleModels: runOverrides?.roleModels,
       qualityProfile: options.qualityProfile,
@@ -334,7 +437,21 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
     });
     if (useArvan && !model)
       throw new HttpError(503, "مدل این نقش هنوز روی سرویس هوش مصنوعی تنظیم نشده است.");
-    if (model) key.model = key.gatewayBaseUrl ? gatewayModel(options.provider, model) : model;
+    if (useLiteLLMMode) {
+      key.model = mapModelToLiteLLMTier(model ?? key.model, {
+        economy,
+        role: options.role,
+        qualityProfile: options.qualityProfile,
+      });
+    } else if (model) {
+      key.model = key.gatewayBaseUrl ? gatewayModel(options.provider, model) : model;
+    }
+  } else if (useLiteLLMMode) {
+    const economy = !isDeveloper && key.usedPlatformKey && callerPlan.modelTier === "economy";
+    key.model = mapModelToLiteLLMTier(key.model, {
+      economy,
+      qualityProfile: options.qualityProfile,
+    });
   }
   const hasExplicitRunModel = Boolean(options.role && runOverrides?.roleModels?.[options.role]?.trim());
   if (useArvan && !disableFallback && !hasExplicitRunModel && !isArvanModelHealthy(key.model)) {
@@ -367,7 +484,10 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
     const reserved = tokenReservation(options.system, effectivePrompt, maxOutputTokens, options.images);
     // Refuse platform-funded calls when model pricing or vision billing is unknown (non-developers).
     const quote = key.usedPlatformKey && !options.images?.length
-      ? await gatewayPrice(key.gatewayBaseUrl, "platform", key.model) : null;
+      ? await gatewayPrice(key.gatewayBaseUrl, "platform", key.model)
+      : key.usedPlatformKey && useLiteLLMMode
+        ? litellmTariff(key.model)
+        : null;
     // Public catalogue rates are estimates; apply a 2x margin for tier differences
     // while pricing input and output with their respective rates (input bytes + protocol
     // overhead at input rate, maxOutputTokens at output rate). It is not an invoice guarantee.
@@ -419,7 +539,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
     let result;
     let truncated: CompletionTruncatedError | undefined;
     try {
-      const litellmBaseUrl = env.litellmBaseUrl();
+      const litellmBaseUrl = env.litellmBaseUrl() ?? (useLiteLLMMode ? key.gatewayBaseUrl : undefined);
       const useLiteLLM = Boolean(litellmBaseUrl && key.usedPlatformKey && !useArvan);
       result = await callProvider(options.provider, {
         apiKey: useLiteLLM ? (env.litellmApiKey() ?? key.apiKey) : key.apiKey,
@@ -618,15 +738,19 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
       outputTokens >= 0 &&
       inputTokens + outputTokens > 0
     ) {
+      const usedLiteLLM = Boolean(
+        (env.litellmBaseUrl() ?? (useLiteLLMMode ? key.gatewayBaseUrl : undefined)) && key.usedPlatformKey && !useArvan,
+      );
       // Preserve whether a tariff came from saved rates or provisional environment estimates.
       // Vision and other providers remain unknown instead of reporting a false zero.
-      const tariff = !options.images?.length && (useArvan
+      const tariff = (useLiteLLMMode || !options.images?.length) && (useArvan
         ? arvanResponseMatchesRequestedModel(key.model, result.model)
-        : result.model === key.model)
+        : usedLiteLLM
+          ? Boolean(quote)
+          : result.model === key.model)
         ? quote
         : null;
       const estimatedCostToman = estimateToman(tariff, inputTokens, outputTokens);
-      const usedLiteLLM = Boolean(env.litellmBaseUrl() && key.usedPlatformKey && !useArvan);
       await settleUsage(reservation, {
         projectId: options.projectId,
         provider: useArvan ? "arvan" : options.provider,

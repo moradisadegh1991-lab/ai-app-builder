@@ -99,6 +99,7 @@ export function resolveRoleModelOverride(
   role: AgentRole,
   opts: {
     arvanEnabled: boolean;
+    litellmEnabled?: boolean;
     economy: boolean;
     runRoleModels?: Partial<Record<AgentRole, string>>;
     qualityProfile?: BuildQualityProfileId;
@@ -116,6 +117,14 @@ export function resolveRoleModelOverride(
   const saved = readOverridesFromDisk()[role];
   if (saved) return saved;
   const suffix = opts.economy ? "ECONOMY_MODEL" : "MODEL";
+  if (opts.litellmEnabled) {
+    const configured = process.env[`LITELLM_AGENT_${role.toUpperCase()}_${suffix}`] ??
+      process.env[`AGENT_${role.toUpperCase()}_${suffix}`];
+    if (configured) return configured;
+    if (opts.qualityProfile === "flagship") return "tier-premium";
+    if (opts.economy || opts.qualityProfile === "economy") return "tier-fast";
+    return "tier-standard";
+  }
   if (opts.arvanEnabled) {
     const adaptive = isAdaptiveModelRoutingEnabled();
     // Commercial tier affects only existing admin env overrides. Automatic routing

@@ -1,53 +1,26 @@
-# LiteLLM AI Gateway Configuration (Phase 1)
-# Primary: AvalAI (Iranian-accessible unified gateway with Anthropic & OpenAI endpoints)
-# Fallback: OpenRouter (global sticky routing via x-session-id header)
-# Model slugs are verified against GET https://api.avalai.ir/public/models via `npm run ai:verify-avalai`
-
 model_list:
-  # ---------- Tier 1: Fast (short UI/text/style edits, weight 0.5 credits) ----------
+  # --- Primary: AvalAI ---
   - model_name: tier-fast
     litellm_params:
-      model: openai/os.environ/AVALAI_FAST_MODEL
+      model: openai/deepseek-v4-flash
       api_base: https://api.avalai.ir/v1
       api_key: os.environ/AVALAI_API_KEY
       timeout: 120
     model_info:
       id: avalai-tier-fast
-      order: 1
 
-  - model_name: tier-fast
-    litellm_params:
-      model: openrouter/os.environ/OPENROUTER_FAST_MODEL
-      api_key: os.environ/OPENROUTER_API_KEY
-      timeout: 120
-    model_info:
-      id: openrouter-tier-fast
-      order: 2
-
-  # ---------- Tier 2: Standard (default full-stack generation & debugging, weight 1.0 credit) ----------
   - model_name: tier-standard
     litellm_params:
-      model: openai/os.environ/AVALAI_STANDARD_MODEL
+      model: openai/deepseek-v4-pro
       api_base: https://api.avalai.ir/v1
       api_key: os.environ/AVALAI_API_KEY
       timeout: 240
     model_info:
       id: avalai-tier-standard
-      order: 1
 
-  - model_name: tier-standard
-    litellm_params:
-      model: openrouter/os.environ/OPENROUTER_STANDARD_MODEL
-      api_key: os.environ/OPENROUTER_API_KEY
-      timeout: 240
-    model_info:
-      id: openrouter-tier-standard
-      order: 2
-
-  # ---------- Tier 3: Premium (complex architecture / 2+ consecutive build failures / user forced, weight 2.0-2.5) ----------
   - model_name: tier-premium
     litellm_params:
-      model: anthropic/os.environ/AVALAI_PREMIUM_MODEL
+      model: anthropic/claude-sonnet-5-5
       api_base: https://api.avalai.ir
       api_key: os.environ/AVALAI_API_KEY
       timeout: 300
@@ -56,16 +29,25 @@ model_list:
           role: system
     model_info:
       id: avalai-tier-premium
-      order: 1
 
-  - model_name: tier-premium
+  # --- Fallback: OpenRouter (فقط در صورت خطای AvalAI) ---
+  - model_name: tier-fast-fallback
     litellm_params:
-      model: openrouter/os.environ/OPENROUTER_PREMIUM_MODEL
+      model: openrouter/deepseek/deepseek-v4-flash
+      api_key: os.environ/OPENROUTER_API_KEY
+      timeout: 120
+
+  - model_name: tier-standard-fallback
+    litellm_params:
+      model: openrouter/deepseek/deepseek-v4-pro
+      api_key: os.environ/OPENROUTER_API_KEY
+      timeout: 240
+
+  - model_name: tier-premium-fallback
+    litellm_params:
+      model: openrouter/anthropic/claude-sonnet-5.5
       api_key: os.environ/OPENROUTER_API_KEY
       timeout: 300
-    model_info:
-      id: openrouter-tier-premium
-      order: 2
 
 litellm_settings:
   cache: true
@@ -79,8 +61,9 @@ litellm_settings:
   drop_params: true
   set_verbose: false
   fallbacks:
-    - tier-fast: ["tier-standard"]
-    - tier-standard: ["tier-premium"]
+    - tier-fast: ["tier-fast-fallback", "tier-standard"]
+    - tier-standard: ["tier-standard-fallback", "tier-premium"]
+    - tier-premium: ["tier-premium-fallback"]
 
 router_settings:
   routing_strategy: simple-shuffle
