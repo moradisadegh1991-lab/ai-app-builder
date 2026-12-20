@@ -83,12 +83,13 @@ services:
           memory: 2G
 
   app:
-    image: node:22-alpine
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: idea2app-core:latest
     container_name: ideaapp-core
     profiles: ["full"]
     restart: unless-stopped
-    working_dir: /app
-    command: ["node", ".next/standalone/server.js"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -104,6 +105,7 @@ services:
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       LITELLM_BASE_URL: ${LITELLM_BASE_URL:-http://litellm:4000/v1}
       LITELLM_API_KEY: ${LITELLM_API_KEY:-${LITELLM_MASTER_KEY:-}}
+      NEXT_PUBLIC_SANDPACK_BUNDLER_URL: ${NEXT_PUBLIC_SANDPACK_BUNDLER_URL:-https://bundler.idea2app.ir}
     deploy:
       resources:
         limits:

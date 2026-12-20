@@ -13,6 +13,7 @@ import {
 } from "./managed-hosting-domain";
 import { buildLivePreviewHtml } from "./preview/bundle";
 import { buildAnalyticsTrackerCode } from "./project-analytics";
+import { scanProjectFiles } from "@/security/scanner";
 import type { AppSpec } from "./spec";
 import type { GeneratedFile } from "./templates/types";
 
@@ -55,6 +56,19 @@ export async function buildManagedPublishHtml(input: {
     return {
       ok: false,
       error: "پروژه‌های بومی Expo برای نصب به‌صورت فایل اندروید APK هستند و روی ساب‌دامین وب منتشر نمی‌شوند.",
+    };
+  }
+
+  const securityScan = scanProjectFiles(input.files);
+  if (securityScan.blocked) {
+    const firstIssues = securityScan.findings
+      .filter((f) => f.severity === "block")
+      .slice(0, 3)
+      .map((f) => `${f.file}:${f.line} (${f.message})`)
+      .join(" | ");
+    return {
+      ok: false,
+      error: `انتشار توسط گیت امنیتی مسدود شد: ${firstIssues}`,
     };
   }
 

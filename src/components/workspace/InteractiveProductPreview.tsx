@@ -6,10 +6,11 @@ import { parsePreviewEditTarget, type PreviewEditTarget } from "@/lib/edit-targe
 import { formatLocalizedNumber, pickLang } from "@/lib/i18n";
 import type { ProjectView } from "@/lib/projects";
 import { MAX_VISUAL_ANNOTATIONS, type VisualAnnotation } from "@/lib/visual-annotations";
+import { LivePreview } from "@/components/preview/LivePreview";
 import { Icon } from "../ui/Icon";
 
 type PreviewDevice = "mobile" | "tablet" | "desktop";
-type PreviewMode = "live" | "blueprint";
+type PreviewMode = "live" | "sandpack" | "blueprint";
 
 interface ConsoleEntry {
   id: number;
@@ -256,7 +257,8 @@ export function InteractiveProductPreview({
   const features = project.spec?.features ?? [];
   const dataModel = project.spec?.dataModel ?? [];
   const accentColor = project.spec?.primaryColor ?? undefined;
-  const effectiveMode: PreviewMode = supportsLive && mode === "live" ? "live" : "blueprint";
+  const effectiveMode: PreviewMode =
+    supportsLive && (mode === "live" || mode === "sandpack") ? mode : "blueprint";
 
   return (
     <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-xs">
@@ -307,6 +309,14 @@ export function InteractiveProductPreview({
               >
                 <Icon name="sparkles" size={13} />
                 {pickLang(lang, "اجرای زنده", "تشغيل حي", "Live")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={effectiveMode === "sandpack"}
+                onClick={() => setMode("sandpack")}
+              >
+                <Icon name="code" size={13} />
+                {pickLang(lang, "Sandpack مرورگر", "Sandpack المتصفح", "Browser Sandpack")}
               </button>
               <button
                 type="button"
@@ -561,7 +571,15 @@ export function InteractiveProductPreview({
             </span>
           </div>
 
-          {effectiveMode === "live" ? (
+          {effectiveMode === "sandpack" && project.generation?.files?.length ? (
+            <div className="bg-white">
+              <LivePreview
+                files={project.generation.files}
+                height={FRAME_HEIGHT[device]}
+                className="!rounded-none !border-0"
+              />
+            </div>
+          ) : effectiveMode === "live" ? (
             <div className="relative bg-white" style={{ height: FRAME_HEIGHT[device] }}>
               {liveLoading && (
                 <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-surface/90 p-6 text-center">

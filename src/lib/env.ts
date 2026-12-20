@@ -93,5 +93,17 @@ export const env = {
   // Optional DNS targets shown in the Custom Domain (.ir / .com) setup wizard.
   managedCnameTarget: () => optional("MANAGED_CNAME_TARGET"),
   managedServerIp: () => optional("MANAGED_SERVER_IP"),
+  // Phase 3: Self-hosted Sandpack, Ephemeral Docker Build Worker & S3 Object Storage.
+  sandpackBundlerUrl: () =>
+    (optional("NEXT_PUBLIC_SANDPACK_BUNDLER_URL") ?? "https://bundler.idea2app.ir").replace(/\/+$/, ""),
+  s3Endpoint: () => optional("S3_ENDPOINT")?.replace(/\/+$/, ""),
+  s3Region: () => optional("S3_REGION") ?? "ir-thr-at1",
+  s3Bucket: () => optional("S3_BUCKET"),
+  s3AccessKeyId: () => optional("S3_ACCESS_KEY_ID"),
+  s3SecretAccessKey: () => optional("S3_SECRET_ACCESS_KEY"),
+  s3PublicBaseUrl: () => optional("S3_PUBLIC_BASE_URL")?.replace(/\/+$/, ""),
+  pnpmStoreDir: () => optional("PNPM_STORE_DIR") ?? "/var/lib/pnpm-store",
+  buildWorkerImage: () => optional("BUILD_WORKER_IMAGE") ?? "idea2app-builder:latest",
+  buildTmpRoot: () => optional("BUILD_TMP_ROOT") ?? "/tmp/builds",
   isProduction: () => process.env.NODE_ENV === "production",
 };

@@ -3,6 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   output: "standalone",
+  productionBrowserSourceMaps: false,
   serverExternalPackages: ["esbuild", "tailwindcss", "typescript"],
   // Ensure runtime esbuild/Tailwind v4 preview & 1-click publish bundles have full browser React + Tailwind CSS files in standalone & serverless deployments.
   outputFileTracingIncludes: {
@@ -33,6 +34,7 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     agentUpgrade: "security",
+    serverSourceMaps: false,
   },
   async headers() {
     return [
