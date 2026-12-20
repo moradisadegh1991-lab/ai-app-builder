@@ -18,7 +18,9 @@ export interface CompletionRequest {
   apiKey: string;
   /** Set to route the call through an OpenAI-compatible gateway instead of the provider's own API. */
   gatewayBaseUrl?: string;
-  gatewayKind?: "arvan";
+  gatewayKind?: "arvan" | "litellm";
+  /** Optional project identifier forwarded as `x-session-id: proj_<projectId>` for sticky routing. */
+  projectId?: string;
   model: string;
   system: string;
   prompt: string;
@@ -30,7 +32,10 @@ export interface CompletionResult {
   text: string;
   model: string;
   inputTokens: number;
+  cachedInputTokens?: number;
+  cacheWriteTokens?: number;
   outputTokens: number;
   reasoningTokens?: number;
   requestId?: string;
+  avalaiRequestId?: string;
 }

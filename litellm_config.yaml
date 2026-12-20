@@ -1,0 +1,94 @@
+# LiteLLM AI Gateway Configuration (Phase 1)
+# Primary: AvalAI (Iranian-accessible unified gateway with Anthropic & OpenAI endpoints)
+# Fallback: OpenRouter (global sticky routing via x-session-id header)
+# Model slugs are verified against GET https://api.avalai.ir/public/models via `npm run ai:verify-avalai`
+
+model_list:
+  # ---------- Tier 1: Fast (short UI/text/style edits, weight 0.5 credits) ----------
+  - model_name: tier-fast
+    litellm_params:
+      model: openai/os.environ/AVALAI_FAST_MODEL
+      api_base: https://api.avalai.ir/v1
+      api_key: os.environ/AVALAI_API_KEY
+      timeout: 120
+    model_info:
+      id: avalai-tier-fast
+      order: 1
+
+  - model_name: tier-fast
+    litellm_params:
+      model: openrouter/os.environ/OPENROUTER_FAST_MODEL
+      api_key: os.environ/OPENROUTER_API_KEY
+      timeout: 120
+    model_info:
+      id: openrouter-tier-fast
+      order: 2
+
+  # ---------- Tier 2: Standard (default full-stack generation & debugging, weight 1.0 credit) ----------
+  - model_name: tier-standard
+    litellm_params:
+      model: openai/os.environ/AVALAI_STANDARD_MODEL
+      api_base: https://api.avalai.ir/v1
+      api_key: os.environ/AVALAI_API_KEY
+      timeout: 240
+    model_info:
+      id: avalai-tier-standard
+      order: 1
+
+  - model_name: tier-standard
+    litellm_params:
+      model: openrouter/os.environ/OPENROUTER_STANDARD_MODEL
+      api_key: os.environ/OPENROUTER_API_KEY
+      timeout: 240
+    model_info:
+      id: openrouter-tier-standard
+      order: 2
+
+  # ---------- Tier 3: Premium (complex architecture / 2+ consecutive build failures / user forced, weight 2.0-2.5) ----------
+  - model_name: tier-premium
+    litellm_params:
+      model: anthropic/os.environ/AVALAI_PREMIUM_MODEL
+      api_base: https://api.avalai.ir
+      api_key: os.environ/AVALAI_API_KEY
+      timeout: 300
+      cache_control_injection_points:
+        - location: message
+          role: system
+    model_info:
+      id: avalai-tier-premium
+      order: 1
+
+  - model_name: tier-premium
+    litellm_params:
+      model: openrouter/os.environ/OPENROUTER_PREMIUM_MODEL
+      api_key: os.environ/OPENROUTER_API_KEY
+      timeout: 300
+    model_info:
+      id: openrouter-tier-premium
+      order: 2
+
+litellm_settings:
+  cache: true
+  cache_params:
+    type: redis
+    host: os.environ/REDIS_HOST
+    port: os.environ/REDIS_PORT
+    ttl: 3600
+  num_retries: 2
+  request_timeout: 300
+  drop_params: true
+  set_verbose: false
+  fallbacks:
+    - tier-fast: ["tier-standard"]
+    - tier-standard: ["tier-premium"]
+
+router_settings:
+  routing_strategy: simple-shuffle
+  allowed_fails: 3
+  cooldown_time: 60
+  enable_pre_call_checks: true
+  retry_after: 5
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  forward_client_headers_to_llm_api: true

@@ -18,6 +18,7 @@
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit push",
     "render:sample": "tsx scripts/render-sample-app.ts",
+    "ai:verify-avalai": "node --import tsx scripts/verify-avalai-models.ts",
     "build:selfhost": "next build && node scripts/assemble-standalone.mjs"
   },
   "dependencies": {
@@ -25,6 +26,7 @@
     "@neondatabase/serverless": "^1.2.0",
     "drizzle-orm": "^0.45.4",
     "glisse": "1.0.2",
+    "ioredis": "^6.2.0",
     "jose": "^6.2.13",
     "next": "16.5.0",
     "nodemailer": "^10.2.1",

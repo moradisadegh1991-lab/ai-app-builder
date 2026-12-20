@@ -1,6 +1,7 @@
 import { workOne } from "../src/lib/workflows/worker";
 import { syncArvanCatalog } from "../src/lib/ai/arvan-catalog-sync";
 import { isLocalApkBuilderAvailable, processNextLocalApkBuild } from "../src/lib/local-apk-builder";
+import { reconcilePendingAvalaiCosts } from "../src/ai/reconcile-avalai";
 
 // Start with: node --env-file=.env.local --import tsx scripts/agent-worker.ts
 // A real worker process is required; a web request never launches detached background work.
@@ -16,6 +17,16 @@ async function main() {
       void syncArvanCatalog();
     }, 15 * 60_000);
     catalogTimer.unref();
+
+    // Non-blocking 30s-delayed AvalAI exact cost reconciliation (active only when AVALAI_API_KEY is set).
+    if (process.env.AVALAI_API_KEY?.trim()) {
+      const reconcileTimer = setInterval(() => {
+        void reconcilePendingAvalaiCosts({ signal: shutdown.signal }).catch((err) => {
+          console.error("AvalAI reconcile error", err instanceof Error ? err.message : String(err));
+        });
+      }, 30_000);
+      reconcileTimer.unref();
+    }
   }
   do {
     try {

@@ -46,6 +46,12 @@ export const env = {
   // Optional OpenAI-compatible gateway (e.g. Liara AI) that serves all three providers with one key.
   aiGatewayBaseUrl: () => optional("AI_GATEWAY_BASE_URL")?.replace(/\/+$/, ""),
   aiGatewayKey: () => optional("AI_GATEWAY_API_KEY"),
+  // Phase 1 opt-in internal LiteLLM proxy (http://litellm:4000/v1 or http://127.0.0.1:4000/v1).
+  litellmBaseUrl: () => optional("LITELLM_BASE_URL")?.replace(/\/+$/, ""),
+  litellmApiKey: () => optional("LITELLM_API_KEY") ?? optional("LITELLM_MASTER_KEY"),
+  redisUrl: () => optional("REDIS_URL"),
+  avalaiApiKey: () => optional("AVALAI_API_KEY"),
+  avalaiBaseUrl: () => (optional("AVALAI_BASE_URL") ?? "https://api.avalai.ir").replace(/\/+$/, ""),
   openaiKey: () => optional("OPENAI_API_KEY"),
   anthropicKey: () => optional("ANTHROPIC_API_KEY"),
   geminiKey: () => optional("GEMINI_API_KEY"),

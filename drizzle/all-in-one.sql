@@ -1383,5 +1383,15 @@ INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('7801dd3572bcd0
 INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('30f96ac513a1b7b0e6220fc7bbfa278d1daa0532b88fce5c2dbc30feec818983',1795000000100);
 INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('9efd6779de2c315f9dcf8ffbb4d56946d0a97ff412a6a98ea54bba9e8548a688',1795000000110);
 INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('a84addc1badb90bc5e7505b744c476e6b32a50188c6178f6abe0a1a5d7bd01a7',1795000000120);
+ALTER TABLE usage_records
+  ADD COLUMN IF NOT EXISTS cached_input_tokens integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS cache_write_tokens integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS thinking_tokens integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS reconciled_cost_usd_micros bigint,
+  ADD COLUMN IF NOT EXISTS reconciled_cost_toman bigint,
+  ADD COLUMN IF NOT EXISTS reconciled_at timestamptz;
+CREATE INDEX IF NOT EXISTS usage_records_pending_reconcile_idx
+  ON usage_records (created_at)
+  WHERE gateway = 'litellm' AND provider_request_id IS NOT NULL AND reconciled_at IS NULL;
 END
 $setup$;

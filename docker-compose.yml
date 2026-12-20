@@ -1,0 +1,136 @@
+# Idea2App Self-Hosted Stack (sized for single 8 vCPU / 32 GB RAM VPS)
+# Companion mode alongside live systemd services (ideaapp-live-web & ideaapp-live-worker):
+#   docker compose up -d redis litellm
+# Full containerized stack:
+#   docker compose --profile full up -d
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: ideaapp-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "768mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 1G
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-stable
+    container_name: ideaapp-litellm
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "2"]
+    ports:
+      - "127.0.0.1:4000:4000"
+    volumes:
+      - ./litellm_config.yaml:/app/config.yaml:ro
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-ideaapp-local-change-me}
+      AVALAI_API_KEY: ${AVALAI_API_KEY:-}
+      AVALAI_FAST_MODEL: ${AVALAI_FAST_MODEL:-deepseek-v4-flash}
+      AVALAI_STANDARD_MODEL: ${AVALAI_STANDARD_MODEL:-deepseek-v4-pro}
+      AVALAI_PREMIUM_MODEL: ${AVALAI_PREMIUM_MODEL:-claude-sonnet-5-5}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_FAST_MODEL: ${OPENROUTER_FAST_MODEL:-deepseek/deepseek-v4-flash}
+      OPENROUTER_STANDARD_MODEL: ${OPENROUTER_STANDARD_MODEL:-deepseek/deepseek-v4-pro}
+      OPENROUTER_PREMIUM_MODEL: ${OPENROUTER_PREMIUM_MODEL:-anthropic/claude-sonnet-5.5}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=3)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1536M
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: ideaapp-postgres
+    profiles: ["full"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ideaapp}
+      POSTGRES_USER: ${POSTGRES_USER:-ideaapp}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_in_env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ideaapp}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 2G
+
+  app:
+    image: node:22-alpine
+    container_name: ideaapp-core
+    profiles: ["full"]
+    restart: unless-stopped
+    working_dir: /app
+    command: ["node", ".next/standalone/server.js"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      litellm:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+      DATABASE_URL: ${DATABASE_URL:-postgresql://ideaapp:change_me_in_env@postgres:5432/ideaapp}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      LITELLM_BASE_URL: ${LITELLM_BASE_URL:-http://litellm:4000/v1}
+      LITELLM_API_KEY: ${LITELLM_API_KEY:-${LITELLM_MASTER_KEY:-}}
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 2G
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: ideaapp-caddy
+    profiles: ["full"]
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+volumes:
+  redis_data:
+  postgres_data:
+  caddy_data:
+  caddy_config:

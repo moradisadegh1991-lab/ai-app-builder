@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { extractAvalaiRequestId, parseExactTokenUsage } from "@/ai/router";
 import type { AiProviderId, CompletionRequest, CompletionResult } from "./types";
 import { AiProviderError, CompletionTruncatedError, parseRetryAfterMs } from "./errors";
 
@@ -364,7 +365,7 @@ async function postGateway(
   fallbackModel: string,
   signal?: AbortSignal,
   gatewayKind?: string,
-): Promise<{ data: any; requestId?: string }> {
+): Promise<{ data: any; requestId?: string; avalaiRequestId?: string }> {
   let response: Response;
   try {
     response = await fetch(url, {
@@ -380,11 +381,13 @@ async function postGateway(
   }
   const rawRequestId = response.headers.get("x-request-id");
   const requestId = rawRequestId && /^[A-Za-z0-9._-]{1,128}$/.test(rawRequestId) ? rawRequestId : undefined;
+  const avalaiRequestId = extractAvalaiRequestId(response.headers) ?? undefined;
   const contentType = response.headers.get("content-type") ?? "";
   if (response.ok && contentType.includes("text/event-stream")) {
     return {
       data: await readGatewaySseStream(response, fallbackModel, signal, gatewayKind),
       requestId,
+      avalaiRequestId,
     };
   }
   let text: string;
@@ -429,17 +432,19 @@ async function postGateway(
     throw new Error(`AI provider error ${response.status}: ${text.slice(0, 500)}`);
   }
   if (contentType.includes("text/event-stream") || text.trimStart().startsWith("data:")) {
-    return { data: parseGatewaySse(text, fallbackModel), requestId };
+    return { data: parseGatewaySse(text, fallbackModel), requestId, avalaiRequestId };
   }
-  return { data: JSON.parse(text), requestId };
+  return { data: JSON.parse(text), requestId, avalaiRequestId };
 }
 
-// OpenAI-compatible gateways (Arvan, Liara AI, OpenRouter, ...) expose Claude, Gemini and OpenAI models
+// OpenAI-compatible gateways (LiteLLM, Arvan, Liara AI, OpenRouter, ...) expose Claude, Gemini and OpenAI models
 // behind /chat/completions. Supports optional SSE streaming (AI_GATEWAY_STREAMING=1) to prevent
 // intermediate proxy idle timeouts on large code outputs while remaining 100% JSON compatible.
 async function callGateway(req: CompletionRequest): Promise<CompletionResult> {
   const url = `${req.gatewayBaseUrl}/chat/completions`;
-  const streamingEnabled = ["1", "true"].includes((process.env.AI_GATEWAY_STREAMING ?? "").trim().toLowerCase());
+  const streamingEnabled =
+    req.gatewayKind === "litellm" ||
+    ["1", "true"].includes((process.env.AI_GATEWAY_STREAMING ?? "").trim().toLowerCase());
   const body: Record<string, unknown> = {
     model: req.model,
     messages: [
@@ -449,7 +454,10 @@ async function callGateway(req: CompletionRequest): Promise<CompletionResult> {
     max_tokens: req.maxOutputTokens,
     ...(streamingEnabled ? { stream: true, stream_options: { include_usage: true } } : {}),
   };
-  const headers = { authorization: req.gatewayKind === "arvan" ? `apikey ${req.apiKey.replace(/^apikey\s+/i, "")}` : `Bearer ${req.apiKey}` };
+  const headers: Record<string, string> = {
+    authorization: req.gatewayKind === "arvan" ? `apikey ${req.apiKey.replace(/^apikey\s+/i, "")}` : `Bearer ${req.apiKey}`,
+    ...(req.projectId ? { "x-session-id": `proj_${req.projectId}` } : {}),
+  };
   let response: Awaited<ReturnType<typeof postGateway>>;
   try {
     response = await postGateway(url, headers, { ...body, response_format: { type: "json_object" } }, req.model, req.signal, req.gatewayKind);
@@ -464,18 +472,20 @@ async function callGateway(req: CompletionRequest): Promise<CompletionResult> {
       response = await postGateway(url, headers, nonStreamingBody, req.model, req.signal, req.gatewayKind);
     }
   }
-  const { data, requestId } = response;
+  const { data, requestId, avalaiRequestId } = response;
   const choice = data.choices?.[0];
+  const exactUsage = parseExactTokenUsage(data.usage);
   return completed(
     {
       text: choice?.message?.content ?? "",
       ...(req.gatewayKind === "arvan" && requestId ? { requestId } : {}),
+      ...(avalaiRequestId ? { avalaiRequestId } : {}),
       model: data.model ?? req.model,
-      inputTokens: data.usage?.prompt_tokens ?? 0,
-      outputTokens: data.usage?.completion_tokens ?? 0,
-      ...(typeof data.usage?.completion_tokens_details?.reasoning_tokens === "number"
-        ? { reasoningTokens: data.usage.completion_tokens_details.reasoning_tokens }
-        : {}),
+      inputTokens: exactUsage.inputTokens,
+      ...(exactUsage.cachedInputTokens > 0 ? { cachedInputTokens: exactUsage.cachedInputTokens } : {}),
+      ...(exactUsage.cacheWriteTokens > 0 ? { cacheWriteTokens: exactUsage.cacheWriteTokens } : {}),
+      outputTokens: exactUsage.billableOutputTokens,
+      ...(exactUsage.thinkingTokens > 0 ? { reasoningTokens: exactUsage.thinkingTokens } : {}),
     },
     choice?.finish_reason === "length",
   );

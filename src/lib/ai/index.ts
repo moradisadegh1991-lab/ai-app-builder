@@ -8,6 +8,7 @@ import { HttpError } from "../http";
 import { enforce } from "../rate-limit";
 import { getIntegration } from "../integrations/store";
 import { extractJsonObject } from "./json";
+import { attachGatewayUsageMetrics } from "@/ai/reconcile-avalai";
 import { callProvider } from "./providers";
 import { AiProviderError, CompletionTruncatedError } from "./errors";
 import { estimateToman } from "./cost-estimate";
@@ -418,10 +419,13 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
     let result;
     let truncated: CompletionTruncatedError | undefined;
     try {
+      const litellmBaseUrl = env.litellmBaseUrl();
+      const useLiteLLM = Boolean(litellmBaseUrl && key.usedPlatformKey && !useArvan);
       result = await callProvider(options.provider, {
-        apiKey: key.apiKey,
-        gatewayBaseUrl: key.gatewayBaseUrl,
-        gatewayKind: useArvan ? "arvan" : undefined,
+        apiKey: useLiteLLM ? (env.litellmApiKey() ?? key.apiKey) : key.apiKey,
+        gatewayBaseUrl: useLiteLLM ? litellmBaseUrl : key.gatewayBaseUrl,
+        gatewayKind: useLiteLLM ? "litellm" : useArvan ? "arvan" : undefined,
+        projectId: options.projectId,
         model: key.model,
         system: options.system,
         prompt: effectivePrompt,
@@ -622,6 +626,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
         ? quote
         : null;
       const estimatedCostToman = estimateToman(tariff, inputTokens, outputTokens);
+      const usedLiteLLM = Boolean(env.litellmBaseUrl() && key.usedPlatformKey && !useArvan);
       await settleUsage(reservation, {
         projectId: options.projectId,
         provider: useArvan ? "arvan" : options.provider,
@@ -632,11 +637,25 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
         runId: options.runId,
         role: options.role,
         stepKey: options.workload?.step,
-        requestId: useArvan ? result.requestId : undefined,
-        gateway: key.gatewayBaseUrl ? new URL(key.gatewayBaseUrl).hostname : undefined,
+        requestId: usedLiteLLM ? (result.avalaiRequestId ?? result.requestId) : useArvan ? result.requestId : undefined,
+        gateway: usedLiteLLM ? "litellm" : key.gatewayBaseUrl ? new URL(key.gatewayBaseUrl).hostname : undefined,
         estimatedCostToman,
         tariffSnapshot: tariff && estimatedCostToman !== null ? { ...tariff, source: tariff.source } : null,
       });
+      if (
+        result.cachedInputTokens ||
+        result.cacheWriteTokens ||
+        result.reasoningTokens ||
+        (usedLiteLLM && result.avalaiRequestId)
+      ) {
+        await attachGatewayUsageMetrics(reservation, {
+          cachedInputTokens: result.cachedInputTokens,
+          cacheWriteTokens: result.cacheWriteTokens,
+          thinkingTokens: result.reasoningTokens,
+          providerRequestId: usedLiteLLM ? (result.avalaiRequestId ?? null) : undefined,
+          gateway: usedLiteLLM ? "litellm" : undefined,
+        }).catch(() => undefined);
+      }
     } else if (useArvan && options.runId) {
       await recordFinanceAttempt(reservation, {
         model: key.model, role: options.role, step: options.workload?.step, requestId: result.requestId, httpStatus: 200,
