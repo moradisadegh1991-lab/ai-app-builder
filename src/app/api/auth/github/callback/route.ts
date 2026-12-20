@@ -1,5 +1,7 @@
 import { and, eq, ne } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
+import { attachReferralToUser } from "@/growth/affiliate";
+import { REFERRAL_COOKIE_NAME } from "@/lib/affiliate/referral-cookie";
 import { consumeOAuth, oauthFailureRedirect } from "@/lib/auth/oauth-state";
 import { signInWithIdentity } from "@/lib/auth/social";
 import { db, schema } from "@/lib/db";
@@ -42,6 +44,12 @@ export async function GET(request: NextRequest) {
         avatarUrl: ghUser.avatar_url,
         githubLogin: ghUser.login,
       });
+      const refCode = request.cookies.get(REFERRAL_COOKIE_NAME)?.value;
+      if (refCode) {
+        await attachReferralToUser(user.id, refCode).catch((err) => {
+          console.error("[affiliate] github callback referral attach failed", err);
+        });
+      }
       // The token only proved identity; it is not stored. Repository access is a separate "connect" step.
       await createSession(user.id);
       return NextResponse.redirect(`${app}/dashboard`);

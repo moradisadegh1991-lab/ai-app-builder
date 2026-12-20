@@ -1,4 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  REFERRAL_COOKIE_MAX_AGE_SECONDS,
+  REFERRAL_COOKIE_NAME,
+  sanitizeReferralCode,
+} from "./lib/affiliate/referral-cookie";
 import { extractCustomDomainFromHost } from "./lib/custom-domains-shared";
 import { extractSubdomainFromHost } from "./lib/managed-hosting-domain";
 
@@ -30,7 +35,18 @@ export function proxy(request: NextRequest) {
     return NextResponse.rewrite(url);
   }
 
-  return NextResponse.next();
+  const response = NextResponse.next();
+  const refCode = sanitizeReferralCode(request.nextUrl.searchParams.get("ref"));
+  if (refCode) {
+    response.cookies.set(REFERRAL_COOKIE_NAME, refCode, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: REFERRAL_COOKIE_MAX_AGE_SECONDS,
+    });
+  }
+  return response;
 }
 
 export const config = {

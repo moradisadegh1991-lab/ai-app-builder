@@ -4,6 +4,7 @@ import type { PaymentInvoiceStatus, WorkspaceBillingCode, WorkspacePlanCode } fr
 import { env } from "@/lib/env";
 import { HttpError } from "@/lib/http";
 import { applyCreditGrantInTx, type CreditWalletSnapshot } from "./wallet";
+import { recordAffiliateCommissionInTx } from "@/growth/affiliate";
 
 const ZARINPAL_TIMEOUT_MS = 20_000;
 const FX_ALERT_TIMEOUT_MS = 10_000;
@@ -415,6 +416,13 @@ export async function verifyZarinpalCallback(
       });
       wallet = grant.wallet;
     }
+
+    // Phase 4: Micro-Influencer Affiliate System (20% for 12 months, anti-self-referral, idempotent per invoice).
+    await recordAffiliateCommissionInTx(tx, {
+      workspaceId: invoice.workspace_id,
+      invoiceId: invoice.id,
+      amountToman: catalogItem.amountToman,
+    });
 
     return {
       ok: true,

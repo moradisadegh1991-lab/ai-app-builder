@@ -11,6 +11,7 @@ import {
   unpublishManagedSite,
 } from "@/lib/managed-hosting";
 import { currentGeneration, getOwnedProject, projectView } from "@/lib/projects";
+import { grantRemixPublishReward } from "@/growth/remix";
 import { requireApiUser } from "@/lib/session";
 import { updateProjectShowcaseSettings, type ShowcaseCategory } from "@/lib/showcase";
 
@@ -77,6 +78,9 @@ export async function POST(
     }
 
     const record = await publishProjectToManagedSubdomain(project, generation, subdomain);
+    await grantRemixPublishReward(project.id).catch((err) => {
+      console.error("[remix] failed to grant publish reward", err);
+    });
     const urls = managedPublishUrls(record.subdomain);
     const fresh = await getOwnedProject(user.id, id);
 

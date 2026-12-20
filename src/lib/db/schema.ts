@@ -63,6 +63,9 @@ export const users = pgTable("users", {
   name: text("name"),
   avatarUrl: text("avatar_url"),
   monthlySpendCapToman: bigint("monthly_spend_cap_toman", { mode: "number" }),
+  referralCode: text("referral_code").unique(),
+  referredByCode: text("referred_by_code"),
+  referredAt: timestamp("referred_at", { withTimezone: true }),
   ...timestamps,
 });
 
@@ -136,6 +139,7 @@ export const projects = pgTable(
     filesS3Key: text("files_s3_key"),
     isPublic: boolean("is_public").notNull().default(false),
     remixedFromId: uuid("remixed_from_id").references((): AnyPgColumn => projects.id, { onDelete: "set null" }),
+    remixRewardGrantedAt: timestamp("remix_reward_granted_at", { withTimezone: true }),
     customDomain: text("custom_domain"),
     hostingAddonActive: boolean("hosting_addon_active").notNull().default(false),
     ...timestamps,
@@ -671,6 +675,8 @@ export const workspaces = pgTable(
     name: text("name").notNull(),
     planCode: text("plan_code").$type<WorkspacePlanCode>().notNull().default("free"),
     planExpiresAt: timestamp("plan_expires_at", { withTimezone: true }),
+    referredByCode: text("referred_by_code"),
+    referredAt: timestamp("referred_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [index("workspaces_owner_idx").on(t.ownerUserId)],
@@ -768,8 +774,36 @@ export const paymentInvoices = pgTable(
   (t) => [index("payment_invoices_workspace_created_idx").on(t.workspaceId, t.createdAt)],
 );
 
+export type AffiliateCommissionStatus = "pending" | "approved" | "paid" | "cancelled";
+
+export const affiliateCommissions = pgTable(
+  "affiliate_commissions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    affiliateUserId: uuid("affiliate_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    referredWorkspaceId: uuid("referred_workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    invoiceId: uuid("invoice_id")
+      .notNull()
+      .unique()
+      .references(() => paymentInvoices.id, { onDelete: "cascade" }),
+    commissionToman: bigint("commission_toman", { mode: "number" }).notNull(),
+    status: text("status").$type<AffiliateCommissionStatus>().notNull().default("pending"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("affiliate_commissions_user_created_idx").on(t.affiliateUserId, t.createdAt),
+    index("affiliate_commissions_workspace_idx").on(t.referredWorkspaceId),
+  ],
+);
+
 export type Workspace = typeof workspaces.$inferSelect;
 export type CreditWallet = typeof creditWallets.$inferSelect;
 export type CreditLedgerEntry = typeof creditLedger.$inferSelect;
 export type AiUsageLog = typeof aiUsageLogs.$inferSelect;
 export type PaymentInvoice = typeof paymentInvoices.$inferSelect;
+export type AffiliateCommission = typeof affiliateCommissions.$inferSelect;

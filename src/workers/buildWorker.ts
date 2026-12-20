@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { Queue, Worker, type Job } from "bullmq";
 import { eq } from "drizzle-orm";
+import { grantRemixPublishReward } from "@/growth/remix";
 import { db, schema } from "@/lib/db";
 import { env } from "@/lib/env";
 import { scanProjectFiles, SecurityGateError, type ScannableFiles } from "@/security/scanner";
@@ -352,6 +353,9 @@ export async function processBuildJob(
         .update(schema.projects)
         .set({ filesS3Key: s3Prefix, updatedAt: new Date() })
         .where(eq(schema.projects.id, payload.projectId));
+      await grantRemixPublishReward(payload.projectId).catch((err) => {
+        console.error("[remix] failed to grant publish reward in buildWorker", err);
+      });
     }
 
     const publicBase = env.s3PublicBaseUrl();
