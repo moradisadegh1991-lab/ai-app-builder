@@ -15,7 +15,12 @@ import { AiProviderError, CompletionTruncatedError } from "./errors";
 import { estimateToman } from "./cost-estimate";
 import { isLiaraGateway, liaraCatalogPrice, parseConfiguredModelPrice } from "./liara-pricing";
 import { configuredLiaraPrice } from "./admin-pricing";
-import { resolveRoleModelOverride } from "./agent-models";
+import {
+  LITELLM_MAX_OUTPUT_TOKENS,
+  LITELLM_REASONING_MIN_OUTPUT_TOKENS,
+  recommendedLiteLLMMaxOutputTokens,
+  resolveRoleModelOverride,
+} from "./agent-models";
 import {
   isAdaptiveModelRoutingEnabled,
   isPremiumAdaptiveModelsEnabled,
@@ -140,6 +145,46 @@ export function litellmTariff(model: string) {
     updatedAt: new Date().toISOString(),
     source: "environment-estimate" as const,
   };
+}
+
+/**
+ * Raises `maxOutputTokens` for LiteLLM reasoning tiers (`tier-fast`, `tier-standard`) so DeepSeek
+ * reasoning tokens + full frontend/backend code output complete without `CompletionTruncatedError`.
+ */
+export function resolveLiteLLMMaxOutputTokens(opts: {
+  requestedMaxOutputTokens: number;
+  model: string;
+  role?: AgentRole;
+  purpose?: string;
+  step?: string;
+}): number {
+  const tier = mapModelToLiteLLMTier(opts.model);
+  const requested = Math.max(1, Math.floor(opts.requestedMaxOutputTokens));
+  if (tier === "tier-fast" || tier === "tier-standard") {
+    const floor = recommendedLiteLLMMaxOutputTokens(opts.role, {
+      purpose: opts.purpose,
+      step: opts.step,
+    });
+    return Math.min(LITELLM_MAX_OUTPUT_TOKENS, Math.max(requested, floor));
+  }
+  if (opts.role === "frontend" || opts.role === "backend") {
+    return Math.min(LITELLM_MAX_OUTPUT_TOKENS, Math.max(requested, LITELLM_REASONING_MIN_OUTPUT_TOKENS));
+  }
+  return Math.min(LITELLM_MAX_OUTPUT_TOKENS, requested);
+}
+
+/**
+ * Bounds the pre-call reservation / `estimateToman` output token estimate when LiteLLM reasoning
+ * headroom is added, preventing false insufficient-credit rejections while still settling exact
+ * measured tokens post-call.
+ */
+export function resolveLiteLLMReservationOutputTokens(
+  requestedMaxOutputTokens: number,
+  effectiveMaxOutputTokens: number,
+): number {
+  const requested = Math.max(1, Math.floor(requestedMaxOutputTokens));
+  const effective = Math.max(1, Math.floor(effectiveMaxOutputTokens));
+  return Math.min(effective, Math.max(requested, 8_192), 12_000);
 }
 
 function validArvanGateway(gateway: string | undefined) {
@@ -465,7 +510,15 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
     }
   }
   let effectivePrompt = options.prompt;
-  let maxOutputTokens = options.maxOutputTokens;
+  let maxOutputTokens = useLiteLLMMode
+    ? resolveLiteLLMMaxOutputTokens({
+        requestedMaxOutputTokens: options.maxOutputTokens,
+        model: key.model,
+        role: options.role,
+        purpose: options.purpose,
+        step: options.workload?.step,
+      })
+    : options.maxOutputTokens;
   let truncationRetries = 0;
   let arvanRateLimitRetries = 0;
   let arvan404Fallbacks = 0;
@@ -481,7 +534,10 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
   // Every attempt is separately reserved before calling the provider.
   for (;;) {
     options.signal?.throwIfAborted();
-    const reserved = tokenReservation(options.system, effectivePrompt, maxOutputTokens, options.images);
+    const reservationOutputTokens = useLiteLLMMode
+      ? resolveLiteLLMReservationOutputTokens(options.maxOutputTokens, maxOutputTokens)
+      : maxOutputTokens;
+    const reserved = tokenReservation(options.system, effectivePrompt, reservationOutputTokens, options.images);
     // Refuse platform-funded calls when model pricing or vision billing is unknown (non-developers).
     const quote = key.usedPlatformKey && !options.images?.length
       ? await gatewayPrice(key.gatewayBaseUrl, "platform", key.model)
@@ -501,7 +557,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
       : null;
     // Include a fixed allowance for protocol overhead; unknown image charges are not estimated.
     const inputTokenBound = Buffer.byteLength(options.system + effectivePrompt, "utf8") + (options.images?.length ?? 0) * 4096 + 4096;
-    const maxCost = key.usedPlatformKey ? estimateToman(maxRateQuote, inputTokenBound, maxOutputTokens) : null;
+    const maxCost = key.usedPlatformKey ? estimateToman(maxRateQuote, inputTokenBound, reservationOutputTokens) : null;
     const runHardCap = key.usedPlatformKey ? effectiveRunHardCapToman(runOverrides?.runHardCapToman) : null;
     if (key.usedPlatformKey && (!isDeveloper || runHardCap !== null) && (!maxCost || maxCost < 1))
       throw new HttpError(503, "قیمت معتبر این مدل در دسترس نیست؛ بعداً تلاش کنید یا کلید شخصی وارد کنید.");

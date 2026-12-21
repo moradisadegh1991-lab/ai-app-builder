@@ -1,7 +1,18 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { resolveRoleModelOverride } from "../src/lib/ai/agent-models";
+import {
+  LITELLM_CODEGEN_OUTPUT_TOKENS,
+  LITELLM_REASONING_MIN_OUTPUT_TOKENS,
+  recommendedLiteLLMMaxOutputTokens,
+  resolveRoleModelOverride,
+} from "../src/lib/ai/agent-models";
 import { estimateToman } from "../src/lib/ai/cost-estimate";
-import { isLiteLLMTier, litellmTariff, mapModelToLiteLLMTier } from "../src/lib/ai/index";
+import {
+  isLiteLLMTier,
+  litellmTariff,
+  mapModelToLiteLLMTier,
+  resolveLiteLLMMaxOutputTokens,
+  resolveLiteLLMReservationOutputTokens,
+} from "../src/lib/ai/index";
 
 const originalEnv = { ...process.env };
 
@@ -90,5 +101,57 @@ describe("LiteLLM gateway tier mapping and Toman tariff quotes", () => {
         qualityProfile: "flagship",
       }),
     ).toBe("tier-premium");
+  });
+
+  it("raises maxOutputTokens for LiteLLM DeepSeek tiers (16384 min, 24576 for backend/frontend codegen) while keeping reservation bounded", () => {
+    expect(recommendedLiteLLMMaxOutputTokens("architect", { purpose: "spec" })).toBe(
+      LITELLM_REASONING_MIN_OUTPUT_TOKENS,
+    );
+    expect(recommendedLiteLLMMaxOutputTokens("backend", { purpose: "code" })).toBe(
+      LITELLM_CODEGEN_OUTPUT_TOKENS,
+    );
+    expect(recommendedLiteLLMMaxOutputTokens("frontend", { step: "frontend" })).toBe(
+      LITELLM_CODEGEN_OUTPUT_TOKENS,
+    );
+
+    // Planning/spec on tier-fast or tier-standard gets at least 16384
+    expect(
+      resolveLiteLLMMaxOutputTokens({
+        requestedMaxOutputTokens: 3500,
+        model: "tier-fast",
+        role: "architect",
+        purpose: "spec",
+      }),
+    ).toBe(16_384);
+
+    // Backend & Frontend codegen on tier-standard / tier-fast get 24576
+    expect(
+      resolveLiteLLMMaxOutputTokens({
+        requestedMaxOutputTokens: 12000,
+        model: "tier-standard",
+        role: "backend",
+        purpose: "code",
+        step: "backend-logic",
+      }),
+    ).toBe(24_576);
+
+    expect(
+      resolveLiteLLMMaxOutputTokens({
+        requestedMaxOutputTokens: 16000,
+        model: "tier-fast",
+        role: "frontend",
+        purpose: "code",
+      }),
+    ).toBe(24_576);
+
+    // Reservation output tokens stay bounded (<= 12,000) so estimateToman stays positive & reasonable
+    const reservationOut = resolveLiteLLMReservationOutputTokens(12_000, 24_576);
+    expect(reservationOut).toBe(12_000);
+    const quote = litellmTariff("tier-standard");
+    const boundedCost = estimateToman(quote, 12_000, reservationOut);
+    const rawUnboundedCost = estimateToman(quote, 12_000, 24_576);
+    expect(boundedCost).not.toBeNull();
+    expect(boundedCost!).toBeGreaterThan(0);
+    expect(boundedCost!).toBeLessThan(rawUnboundedCost!);
   });
 });

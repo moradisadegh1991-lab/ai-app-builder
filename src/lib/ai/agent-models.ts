@@ -151,6 +151,30 @@ export function resolveRoleModelOverride(
   return process.env[`AGENT_${role.toUpperCase()}_${suffix}`];
 }
 
+export const LITELLM_REASONING_MIN_OUTPUT_TOKENS = 16_384;
+export const LITELLM_CODEGEN_OUTPUT_TOKENS = 24_576;
+export const LITELLM_MAX_OUTPUT_TOKENS = 32_768;
+
+/**
+ * Returns the recommended minimum `maxOutputTokens` for LiteLLM agent roles so DeepSeek
+ * reasoning models (`tier-fast`, `tier-standard`) have enough budget for both `reasoning_content`
+ * and complete structured JSON/code output without hitting `CompletionTruncatedError`.
+ */
+export function recommendedLiteLLMMaxOutputTokens(
+  role: AgentRole | undefined,
+  opts?: { purpose?: string; step?: string },
+): number {
+  const isCodeGen =
+    role === "frontend" ||
+    role === "backend" ||
+    role === "debugger" ||
+    opts?.purpose === "code" ||
+    opts?.purpose === "fix" ||
+    opts?.purpose === "edit" ||
+    Boolean(opts?.step && /(frontend|backend|code|fix|edit)/i.test(opts.step));
+  return isCodeGen ? LITELLM_CODEGEN_OUTPUT_TOKENS : LITELLM_REASONING_MIN_OUTPUT_TOKENS;
+}
+
 function lookupCatalogEstimate(modelId: string): number | null {
   // Try exact match or hyphen-to-space normalized match against Arvan reference catalog.
   const exact = estimateReferencePrice(modelId, 10_000, 3_000);
