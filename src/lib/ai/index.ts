@@ -7,6 +7,7 @@ import { env } from "../env";
 import { HttpError } from "../http";
 import { enforce } from "../rate-limit";
 import { getIntegration } from "../integrations/store";
+import { getRuntimeAiGatewaySettings } from "../platform/settings-store";
 import { extractJsonObject } from "./json";
 import { attachGatewayUsageMetrics } from "@/ai/reconcile-avalai";
 import type { ModelTier } from "@/ai/router";
@@ -242,13 +243,22 @@ async function resolveKey(userId: string, provider: AiProviderId): Promise<Resol
       model: own.metadata.model || defaultModels[provider](),
     };
   }
-  const gateway = gatewayBaseUrl();
-  if (arvanEnabled() && !validArvanGateway(gateway)) throw new HttpError(503, "نشانی امن سرویس هوش مصنوعی پلتفرم تنظیم نشده است.");
-  const platformKey = litellmEnabled()
-    ? (env.litellmApiKey() ?? env.aiGatewayKey())
+  const runtimeAi = await getRuntimeAiGatewaySettings().catch(() => null);
+  const useRuntimeLiteLLM = runtimeAi ? runtimeAi.gatewayKind === "litellm" : litellmEnabled();
+  const useRuntimeArvan = runtimeAi ? runtimeAi.gatewayKind === "arvan" : arvanEnabled();
+  const gateway = runtimeAi?.gatewayBaseUrl || gatewayBaseUrl();
+  if (useRuntimeArvan && !validArvanGateway(gateway)) throw new HttpError(503, "نشانی امن سرویس هوش مصنوعی پلتفرم تنظیم نشده است.");
+  const runtimeProviderKey =
+    provider === "openai"
+      ? runtimeAi?.openaiApiKey
+      : provider === "anthropic"
+        ? runtimeAi?.anthropicApiKey
+        : runtimeAi?.geminiApiKey;
+  const platformKey = useRuntimeLiteLLM
+    ? (runtimeAi?.gatewayApiKey || env.litellmApiKey() || env.aiGatewayKey())
     : gateway
-      ? env.aiGatewayKey()
-      : platformKeys[provider]();
+      ? (runtimeAi?.gatewayApiKey || env.aiGatewayKey())
+      : (runtimeProviderKey || platformKeys[provider]());
   if (!platformKey) {
     throw new HttpError(
       400,
@@ -256,11 +266,11 @@ async function resolveKey(userId: string, provider: AiProviderId): Promise<Resol
     );
   }
   const { plan } = await activePlan(userId);
-  const model = litellmEnabled()
+  const model = useRuntimeLiteLLM
     ? plan.modelTier === "economy"
-      ? "tier-fast"
-      : "tier-standard"
-    : gateway && arvanEnabled()
+      ? (runtimeAi?.fastModel || "tier-fast")
+      : (runtimeAi?.standardModel || "tier-standard")
+    : gateway && useRuntimeArvan
       ? arvanDefaultModel
       : plan.modelTier === "economy"
         ? economyModels[provider]()

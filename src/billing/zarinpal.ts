@@ -3,6 +3,7 @@ import { executeRows, withTransaction } from "@/lib/db";
 import type { PaymentInvoiceStatus, WorkspaceBillingCode, WorkspacePlanCode } from "@/lib/db/schema";
 import { env } from "@/lib/env";
 import { HttpError } from "@/lib/http";
+import { getRuntimeMultiGatewaySettings } from "@/lib/platform/settings-store";
 import { applyCreditGrantInTx, type CreditWalletSnapshot } from "./wallet";
 import { recordAffiliateCommissionInTx } from "@/growth/affiliate";
 
@@ -132,11 +133,15 @@ async function callZarinpalV4(
   payload: Record<string, unknown>,
   options?: ZarinpalRuntimeOptions,
 ): Promise<ZarinpalApiResponse> {
-  const merchantId = options?.merchantId ?? env.zarinpalMerchantId();
+  const runtime = !options?.merchantId ? await getRuntimeMultiGatewaySettings().catch(() => null) : null;
+  const merchantId =
+    options?.merchantId ??
+    (runtime?.zarinpal.enabled && runtime.zarinpal.merchantId ? runtime.zarinpal.merchantId : undefined) ??
+    env.zarinpalMerchantId();
   if (!merchantId) {
     throw new HttpError(503, "شناسه پذیرنده درگاه زرین‌پال پیکربندی نشده است.");
   }
-  const sandbox = options?.sandbox ?? env.zarinpalSandbox();
+  const sandbox = options?.sandbox ?? runtime?.zarinpal.sandbox ?? env.zarinpalSandbox();
   const fetchFn = options?.fetchImpl ?? fetch;
   const response = await fetchFn(`${zarinpalBaseUrl(sandbox)}/pg/v4/payment/${endpoint}`, {
     method: "POST",

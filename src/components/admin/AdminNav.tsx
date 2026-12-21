@@ -9,6 +9,7 @@ import { pickLang } from "@/lib/i18n";
 const ADMIN_LINKS: { href: string; fa: string; ar: string; en: string; icon: IconName }[] = [
   { href: "/admin", fa: "مرکز فرماندهی", ar: "مركز القيادة", en: "Command Center", icon: "shield" },
   { href: "/admin/finance", fa: "مالی و پرداخت", ar: "المالية والدفع", en: "Finance & Gateways", icon: "credit-card" },
+  { href: "/admin/keys", fa: "کلیدهای درگاه و AI", ar: "مفاتيح الدفع والذكاء", en: "Gateways & AI Keys", icon: "settings" },
   { href: "/admin/models", fa: "مدل‌ها و ایجنت‌ها", ar: "النماذج والوكلاء", en: "Models & Agents", icon: "zap" },
   { href: "/admin/users", fa: "کاربران و اشتراک‌ها", ar: "المستخدمون والاشتراكات", en: "Users & Plans", icon: "user" },
   { href: "/admin/workflows", fa: "صف اجراها", ar: "طابور المهام", en: "Workflow Queue", icon: "layers" },

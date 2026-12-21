@@ -4,6 +4,7 @@ import { executeRows, withTransaction } from "@/lib/db";
 import type { PaymentInvoiceStatus, WorkspaceBillingCode } from "@/lib/db/schema";
 import { env } from "@/lib/env";
 import { HttpError } from "@/lib/http";
+import { getRuntimeMultiGatewaySettings } from "@/lib/platform/settings-store";
 import { applyCreditGrantInTx, type CreditWalletSnapshot } from "./wallet";
 import { checkAndSendFxHedgingAlert, getCatalogItem } from "./zarinpal";
 
@@ -31,9 +32,15 @@ export interface ZibalRuntimeOptions {
   fetchImpl?: typeof fetch;
 }
 
-function resolveZibalMerchant(options?: ZibalRuntimeOptions): string {
-  const sandbox = options?.sandbox ?? env.zibalSandbox();
-  const configured = options?.merchantId ?? env.zibalMerchantId();
+async function resolveZibalMerchantAsync(options?: ZibalRuntimeOptions): Promise<string> {
+  if (options?.merchantId) return options.merchantId;
+  if (options?.sandbox) return "zibal";
+  const runtime = await getRuntimeMultiGatewaySettings().catch(() => null);
+  if (runtime?.zibal.enabled && (runtime.zibal.merchantId || runtime.zibal.sandbox)) {
+    return runtime.zibal.merchantId || "zibal";
+  }
+  const sandbox = env.zibalSandbox();
+  const configured = env.zibalMerchantId();
   const merchant = configured || (sandbox ? "zibal" : undefined);
   if (!merchant) {
     throw new HttpError(503, "شناسه پذیرنده درگاه زیبال پیکربندی نشده است.");
@@ -43,6 +50,14 @@ function resolveZibalMerchant(options?: ZibalRuntimeOptions): string {
 
 export function isZibalConfigured(): boolean {
   return Boolean(env.zibalMerchantId() || env.zibalSandbox());
+}
+
+export async function isZibalConfiguredAsync(): Promise<boolean> {
+  const runtime = await getRuntimeMultiGatewaySettings().catch(() => null);
+  if (runtime) {
+    return Boolean(runtime.zibal.enabled && (runtime.zibal.hasMerchantId || runtime.zibal.sandbox));
+  }
+  return isZibalConfigured();
 }
 
 interface ZibalRequestApiResponse {
@@ -85,7 +100,7 @@ export interface RequestZibalPaymentResult {
 export async function requestZibalPayment(
   input: RequestZibalPaymentInput,
 ): Promise<RequestZibalPaymentResult> {
-  const merchant = resolveZibalMerchant(input.options);
+  const merchant = await resolveZibalMerchantAsync(input.options);
   const item = getCatalogItem(input.planOrPackCode);
   const amountRial = tomanToRial(item.amountToman);
   const callbackUrl = input.callbackUrl ?? `${env.appUrl()}/api/billing/zibal/callback`;
@@ -204,7 +219,7 @@ export async function verifyZibalPayment(
     return { ok: false, status: "failed", alreadyProcessed: false, invoiceId: null, workspaceId: null, refId: null };
   }
 
-  const merchant = resolveZibalMerchant(input.options);
+  const merchant = await resolveZibalMerchantAsync(input.options);
   const fetchFn = input.options?.fetchImpl ?? fetch;
   const authority = zibalAuthorityKey(rawTrackId);
 

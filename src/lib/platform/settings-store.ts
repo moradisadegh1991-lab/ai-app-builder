@@ -257,3 +257,366 @@ export async function getRuntimeUsdToToman(): Promise<number> {
   const paymentSettings = await getRuntimePaymentSettings();
   return paymentSettings.crypto.usdToToman;
 }
+
+// ---------- Multi-Gateway & AI Provider Runtime Secrets (AES-256-GCM Encrypted) ----------
+
+const MULTI_GATEWAY_KEY = "multi_gateway_secrets";
+const AI_GATEWAY_KEYS = "ai_gateway_keys";
+const CACHE_TTL_MS = 15_000;
+
+export type RuntimeSecretSource = "db" | "env" | "none";
+
+export interface RuntimeMultiGatewaySettings {
+  zibal: {
+    enabled: boolean;
+    sandbox: boolean;
+    merchantId: string;
+    hasMerchantId: boolean;
+    merchantIdMasked: string;
+    source: RuntimeSecretSource;
+  };
+  zarinpal: {
+    enabled: boolean;
+    sandbox: boolean;
+    merchantId: string;
+    hasMerchantId: boolean;
+    merchantIdMasked: string;
+    source: RuntimeSecretSource;
+  };
+  oxapay: {
+    enabled: boolean;
+    usdToToman: number;
+    merchantApiKey: string;
+    hasMerchantApiKey: boolean;
+    merchantApiKeyMasked: string;
+    source: RuntimeSecretSource;
+  };
+}
+
+export type RuntimeAiGatewayKind = "litellm" | "arvan" | "direct";
+
+export interface RuntimeAiGatewaySettings {
+  gatewayKind: RuntimeAiGatewayKind;
+  gatewayBaseUrl: string;
+  gatewayApiKey: string;
+  hasGatewayApiKey: boolean;
+  gatewayApiKeyMasked: string;
+  fastModel: string;
+  standardModel: string;
+  premiumModel: string;
+  avalaiApiKey: string;
+  hasAvalaiApiKey: boolean;
+  avalaiApiKeyMasked: string;
+  openrouterApiKey: string;
+  hasOpenrouterApiKey: boolean;
+  openrouterApiKeyMasked: string;
+  openaiApiKey: string;
+  hasOpenaiApiKey: boolean;
+  openaiApiKeyMasked: string;
+  anthropicApiKey: string;
+  hasAnthropicApiKey: boolean;
+  anthropicApiKeyMasked: string;
+  geminiApiKey: string;
+  hasGeminiApiKey: boolean;
+  geminiApiKeyMasked: string;
+}
+
+let cachedMultiGateway: { expiresAt: number; value: RuntimeMultiGatewaySettings } | null = null;
+let cachedAiGateway: { expiresAt: number; value: RuntimeAiGatewaySettings } | null = null;
+
+export function clearRuntimeKeyCaches() {
+  cachedMultiGateway = null;
+  cachedAiGateway = null;
+}
+
+function decryptSecretMap(envelope: string | null | undefined): Record<string, string> {
+  if (!envelope) return {};
+  try {
+    const parsed = JSON.parse(decryptSecret(envelope)) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === "string" && v.trim()) out[k] = v.trim();
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function encryptSecretMap(map: Record<string, string>): string | null {
+  const clean: Record<string, string> = {};
+  for (const [k, v] of Object.entries(map)) {
+    if (v && v.trim()) clean[k] = v.trim();
+  }
+  return Object.keys(clean).length > 0 ? encryptSecret(JSON.stringify(clean)) : null;
+}
+
+function resolveSecret(dbVal: string | undefined, envVal: string | undefined): {
+  value: string;
+  hasValue: boolean;
+  masked: string;
+  source: RuntimeSecretSource;
+} {
+  const fromDb = (dbVal ?? "").trim();
+  if (fromDb) {
+    return { value: fromDb, hasValue: true, masked: maskSecret(fromDb), source: "db" };
+  }
+  const fromEnv = (envVal ?? "").trim();
+  if (fromEnv) {
+    return { value: fromEnv, hasValue: true, masked: maskSecret(fromEnv), source: "env" };
+  }
+  return { value: "", hasValue: false, masked: "", source: "none" };
+}
+
+export async function getRuntimeMultiGatewaySettings(bypassCache = false): Promise<RuntimeMultiGatewaySettings> {
+  if (!bypassCache && cachedMultiGateway && cachedMultiGateway.expiresAt > Date.now()) {
+    return cachedMultiGateway.value;
+  }
+  const [row, legacyPayment] = await Promise.all([
+    readSettingRow(MULTI_GATEWAY_KEY),
+    getRuntimePaymentSettings(),
+  ]);
+  const val = (row?.value ?? {}) as {
+    zibal?: { enabled?: boolean; sandbox?: boolean };
+    zarinpal?: { enabled?: boolean; sandbox?: boolean };
+    oxapay?: { enabled?: boolean; usdToToman?: number };
+  };
+  const secrets = decryptSecretMap(row?.encryptedSecret);
+
+  const zibalSandbox = val.zibal?.sandbox ?? env.zibalSandbox();
+  const zibalSecret = resolveSecret(
+    secrets.zibalMerchantId,
+    env.zibalMerchantId() ?? (zibalSandbox ? "zibal" : undefined),
+  );
+  const zibalEnabled = val.zibal?.enabled ?? zibalSecret.hasValue;
+
+  const zarinpalSandbox = val.zarinpal?.sandbox ?? legacyPayment.bankGateway.sandbox ?? env.zarinpalSandbox();
+  const zarinpalSecret = resolveSecret(
+    secrets.zarinpalMerchantId || legacyPayment.zarinpalMerchantId,
+    env.zarinpalMerchantId(),
+  );
+  const zarinpalEnabled = val.zarinpal?.enabled ?? (legacyPayment.bankGateway.enabled && zarinpalSecret.hasValue);
+
+  const oxapaySecret = resolveSecret(secrets.oxapayMerchantApiKey, env.oxapayMerchantApiKey());
+  const oxapayEnabled = val.oxapay?.enabled ?? oxapaySecret.hasValue;
+  const usdToToman =
+    Number.isFinite(Number(val.oxapay?.usdToToman)) && Number(val.oxapay?.usdToToman) >= 10_000
+      ? Math.round(Number(val.oxapay?.usdToToman))
+      : legacyPayment.crypto.usdToToman;
+
+  const result: RuntimeMultiGatewaySettings = {
+    zibal: {
+      enabled: Boolean(zibalEnabled),
+      sandbox: Boolean(zibalSandbox),
+      merchantId: zibalSecret.value,
+      hasMerchantId: zibalSecret.hasValue,
+      merchantIdMasked: zibalSecret.masked,
+      source: zibalSecret.source,
+    },
+    zarinpal: {
+      enabled: Boolean(zarinpalEnabled),
+      sandbox: Boolean(zarinpalSandbox),
+      merchantId: zarinpalSecret.value,
+      hasMerchantId: zarinpalSecret.hasValue,
+      merchantIdMasked: zarinpalSecret.masked,
+      source: zarinpalSecret.source,
+    },
+    oxapay: {
+      enabled: Boolean(oxapayEnabled),
+      usdToToman,
+      merchantApiKey: oxapaySecret.value,
+      hasMerchantApiKey: oxapaySecret.hasValue,
+      merchantApiKeyMasked: oxapaySecret.masked,
+      source: oxapaySecret.source,
+    },
+  };
+  cachedMultiGateway = { expiresAt: Date.now() + CACHE_TTL_MS, value: result };
+  return result;
+}
+
+export async function saveRuntimeMultiGatewaySettings(
+  actorId: string,
+  input: {
+    zibal: { enabled: boolean; sandbox: boolean; merchantId?: string; clearMerchantId?: boolean };
+    zarinpal: { enabled: boolean; sandbox: boolean; merchantId?: string; clearMerchantId?: boolean };
+    oxapay: { enabled: boolean; usdToToman: number; merchantApiKey?: string; clearMerchantApiKey?: boolean };
+  },
+): Promise<RuntimeMultiGatewaySettings> {
+  const existing = await readSettingRow(MULTI_GATEWAY_KEY);
+  const secrets = decryptSecretMap(existing?.encryptedSecret);
+
+  if (input.zibal.clearMerchantId) delete secrets.zibalMerchantId;
+  else if (input.zibal.merchantId?.trim()) secrets.zibalMerchantId = input.zibal.merchantId.trim();
+
+  if (input.zarinpal.clearMerchantId) delete secrets.zarinpalMerchantId;
+  else if (input.zarinpal.merchantId?.trim()) secrets.zarinpalMerchantId = input.zarinpal.merchantId.trim();
+
+  if (input.oxapay.clearMerchantApiKey) delete secrets.oxapayMerchantApiKey;
+  else if (input.oxapay.merchantApiKey?.trim()) secrets.oxapayMerchantApiKey = input.oxapay.merchantApiKey.trim();
+
+  const value = {
+    zibal: { enabled: Boolean(input.zibal.enabled), sandbox: Boolean(input.zibal.sandbox) },
+    zarinpal: { enabled: Boolean(input.zarinpal.enabled), sandbox: Boolean(input.zarinpal.sandbox) },
+    oxapay: {
+      enabled: Boolean(input.oxapay.enabled),
+      usdToToman: Math.max(10_000, Math.round(Number(input.oxapay.usdToToman) || safeUsdToTomanFallback())),
+    },
+  };
+
+  await db()
+    .insert(schema.platformSettings)
+    .values({
+      key: MULTI_GATEWAY_KEY,
+      value,
+      encryptedSecret: encryptSecretMap(secrets),
+      updatedBy: actorId,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: schema.platformSettings.key,
+      set: {
+        value,
+        encryptedSecret: encryptSecretMap(secrets),
+        updatedBy: actorId,
+        updatedAt: new Date(),
+      },
+    });
+
+  clearRuntimeKeyCaches();
+  return getRuntimeMultiGatewaySettings(true);
+}
+
+function defaultAiGatewayKind(): RuntimeAiGatewayKind {
+  const raw = (process.env.AI_GATEWAY_KIND ?? "").trim().toLowerCase();
+  if (raw === "arvan") return "arvan";
+  if (raw === "litellm") return "litellm";
+  return env.litellmBaseUrl() ? "litellm" : "direct";
+}
+
+export async function getRuntimeAiGatewaySettings(bypassCache = false): Promise<RuntimeAiGatewaySettings> {
+  if (!bypassCache && cachedAiGateway && cachedAiGateway.expiresAt > Date.now()) {
+    return cachedAiGateway.value;
+  }
+  const row = await readSettingRow(AI_GATEWAY_KEYS);
+  const val = (row?.value ?? {}) as {
+    gatewayKind?: RuntimeAiGatewayKind;
+    gatewayBaseUrl?: string;
+    fastModel?: string;
+    standardModel?: string;
+    premiumModel?: string;
+  };
+  const secrets = decryptSecretMap(row?.encryptedSecret);
+
+  const gatewayKind: RuntimeAiGatewayKind =
+    val.gatewayKind === "litellm" || val.gatewayKind === "arvan" || val.gatewayKind === "direct"
+      ? val.gatewayKind
+      : defaultAiGatewayKind();
+
+  const gatewayBaseUrl =
+    (val.gatewayBaseUrl ?? "").trim() ||
+    (gatewayKind === "litellm" ? (env.litellmBaseUrl() ?? env.aiGatewayBaseUrl() ?? "") : (env.aiGatewayBaseUrl() ?? ""));
+
+  const gatewayKey = resolveSecret(secrets.gatewayApiKey, env.litellmApiKey() ?? env.aiGatewayKey());
+  const avalaiKey = resolveSecret(secrets.avalaiApiKey, env.avalaiApiKey());
+  const openrouterKey = resolveSecret(secrets.openrouterApiKey, process.env.OPENROUTER_API_KEY);
+  const openaiKey = resolveSecret(secrets.openaiApiKey, env.openaiKey());
+  const anthropicKey = resolveSecret(secrets.anthropicApiKey, env.anthropicKey());
+  const geminiKey = resolveSecret(secrets.geminiApiKey, env.geminiKey());
+
+  const result: RuntimeAiGatewaySettings = {
+    gatewayKind,
+    gatewayBaseUrl,
+    gatewayApiKey: gatewayKey.value,
+    hasGatewayApiKey: gatewayKey.hasValue,
+    gatewayApiKeyMasked: gatewayKey.masked,
+    fastModel: (val.fastModel ?? "").trim() || "tier-fast",
+    standardModel: (val.standardModel ?? "").trim() || "tier-standard",
+    premiumModel: (val.premiumModel ?? "").trim() || "tier-premium",
+    avalaiApiKey: avalaiKey.value,
+    hasAvalaiApiKey: avalaiKey.hasValue,
+    avalaiApiKeyMasked: avalaiKey.masked,
+    openrouterApiKey: openrouterKey.value,
+    hasOpenrouterApiKey: openrouterKey.hasValue,
+    openrouterApiKeyMasked: openrouterKey.masked,
+    openaiApiKey: openaiKey.value,
+    hasOpenaiApiKey: openaiKey.hasValue,
+    openaiApiKeyMasked: openaiKey.masked,
+    anthropicApiKey: anthropicKey.value,
+    hasAnthropicApiKey: anthropicKey.hasValue,
+    anthropicApiKeyMasked: anthropicKey.masked,
+    geminiApiKey: geminiKey.value,
+    hasGeminiApiKey: geminiKey.hasValue,
+    geminiApiKeyMasked: geminiKey.masked,
+  };
+  cachedAiGateway = { expiresAt: Date.now() + CACHE_TTL_MS, value: result };
+  return result;
+}
+
+export async function saveRuntimeAiGatewaySettings(
+  actorId: string,
+  input: {
+    gatewayKind: RuntimeAiGatewayKind;
+    gatewayBaseUrl: string;
+    gatewayApiKey?: string;
+    clearGatewayApiKey?: boolean;
+    fastModel: string;
+    standardModel: string;
+    premiumModel: string;
+    avalaiApiKey?: string;
+    clearAvalaiApiKey?: boolean;
+    openrouterApiKey?: string;
+    clearOpenrouterApiKey?: boolean;
+    openaiApiKey?: string;
+    clearOpenaiApiKey?: boolean;
+    anthropicApiKey?: string;
+    clearAnthropicApiKey?: boolean;
+    geminiApiKey?: string;
+    clearGeminiApiKey?: boolean;
+  },
+): Promise<RuntimeAiGatewaySettings> {
+  const existing = await readSettingRow(AI_GATEWAY_KEYS);
+  const secrets = decryptSecretMap(existing?.encryptedSecret);
+
+  const applyKey = (field: string, val?: string, clear?: boolean) => {
+    if (clear) delete secrets[field];
+    else if (val?.trim()) secrets[field] = val.trim();
+  };
+
+  applyKey("gatewayApiKey", input.gatewayApiKey, input.clearGatewayApiKey);
+  applyKey("avalaiApiKey", input.avalaiApiKey, input.clearAvalaiApiKey);
+  applyKey("openrouterApiKey", input.openrouterApiKey, input.clearOpenrouterApiKey);
+  applyKey("openaiApiKey", input.openaiApiKey, input.clearOpenaiApiKey);
+  applyKey("anthropicApiKey", input.anthropicApiKey, input.clearAnthropicApiKey);
+  applyKey("geminiApiKey", input.geminiApiKey, input.clearGeminiApiKey);
+
+  const value = {
+    gatewayKind: input.gatewayKind,
+    gatewayBaseUrl: input.gatewayBaseUrl.trim().replace(/\/+$/, ""),
+    fastModel: input.fastModel.trim() || "tier-fast",
+    standardModel: input.standardModel.trim() || "tier-standard",
+    premiumModel: input.premiumModel.trim() || "tier-premium",
+  };
+
+  await db()
+    .insert(schema.platformSettings)
+    .values({
+      key: AI_GATEWAY_KEYS,
+      value,
+      encryptedSecret: encryptSecretMap(secrets),
+      updatedBy: actorId,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: schema.platformSettings.key,
+      set: {
+        value,
+        encryptedSecret: encryptSecretMap(secrets),
+        updatedBy: actorId,
+        updatedAt: new Date(),
+      },
+    });
+
+  clearRuntimeKeyCaches();
+  return getRuntimeAiGatewaySettings(true);
+}

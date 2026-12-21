@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { CheckoutButtons } from "@/components/CheckoutButtons";
 import { ProjectPriceCalculator } from "@/components/billing/ProjectPriceCalculator";
-import { isOxaPayConfigured } from "@/billing/oxapay";
-import { isZibalConfigured } from "@/billing/zibal";
+import { isOxaPayConfiguredAsync } from "@/billing/oxapay";
+import { isZibalConfiguredAsync } from "@/billing/zibal";
 import { TopUpAndCryptoPanel } from "@/components/billing/TopUpAndCryptoPanel";
 import { Header } from "@/components/Header";
 import { PricingAdvisor } from "@/components/PricingAdvisor";
@@ -921,8 +921,8 @@ export default async function PricingPage({
           currency={displayCurrency}
           usdToTomanRate={rate ?? undefined}
           zarinpalAvailable={methods.includes("zarinpal")}
-          zibalAvailable={isZibalConfigured()}
-          oxapayAvailable={isOxaPayConfigured()}
+          zibalAvailable={await isZibalConfiguredAsync()}
+          oxapayAvailable={await isOxaPayConfiguredAsync()}
           cryptoNetworks={cryptoNetworks}
         />
 

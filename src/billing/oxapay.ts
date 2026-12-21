@@ -5,6 +5,7 @@ import { executeRows, withTransaction } from "@/lib/db";
 import type { PaymentInvoiceStatus, WorkspaceBillingCode } from "@/lib/db/schema";
 import { env } from "@/lib/env";
 import { HttpError } from "@/lib/http";
+import { getRuntimeMultiGatewaySettings } from "@/lib/platform/settings-store";
 import { applyCreditGrantInTx, type CreditWalletSnapshot } from "./wallet";
 import { getCatalogItem } from "./zarinpal";
 
@@ -18,6 +19,14 @@ export function oxapayAuthorityKey(trackId: string | number): string {
 
 export function isOxaPayConfigured(): boolean {
   return Boolean(env.oxapayMerchantApiKey());
+}
+
+export async function isOxaPayConfiguredAsync(): Promise<boolean> {
+  const runtime = await getRuntimeMultiGatewaySettings().catch(() => null);
+  if (runtime) {
+    return Boolean(runtime.oxapay.enabled && runtime.oxapay.hasMerchantApiKey);
+  }
+  return isOxaPayConfigured();
 }
 
 /**
@@ -70,12 +79,25 @@ export interface OxaPayRuntimeOptions {
   fetchImpl?: typeof fetch;
 }
 
-function resolveOxaPayMerchantKey(options?: OxaPayRuntimeOptions): string {
-  const key = options?.merchantApiKey ?? env.oxapayMerchantApiKey();
+async function resolveOxaPayMerchantKeyAsync(options?: OxaPayRuntimeOptions): Promise<{
+  merchantApiKey: string;
+  usdToTomanRate?: number;
+}> {
+  if (options?.merchantApiKey) {
+    return { merchantApiKey: options.merchantApiKey, usdToTomanRate: options.usdToTomanRate };
+  }
+  const runtime = await getRuntimeMultiGatewaySettings().catch(() => null);
+  if (runtime?.oxapay.enabled && runtime.oxapay.merchantApiKey) {
+    return {
+      merchantApiKey: runtime.oxapay.merchantApiKey,
+      usdToTomanRate: options?.usdToTomanRate ?? runtime.oxapay.usdToToman,
+    };
+  }
+  const key = env.oxapayMerchantApiKey();
   if (!key) {
     throw new HttpError(503, "کلید API درگاه بین‌المللی OxaPay پیکربندی نشده است.");
   }
-  return key;
+  return { merchantApiKey: key, usdToTomanRate: options?.usdToTomanRate };
 }
 
 interface OxaPayRequestApiResponse {
@@ -111,9 +133,10 @@ export interface RequestOxaPayPaymentResult {
 export async function requestOxaPayPayment(
   input: RequestOxaPayPaymentInput,
 ): Promise<RequestOxaPayPaymentResult> {
-  const merchantApiKey = resolveOxaPayMerchantKey(input.options);
+  const resolved = await resolveOxaPayMerchantKeyAsync(input.options);
+  const merchantApiKey = resolved.merchantApiKey;
   const item = getCatalogItem(input.planOrPackCode);
-  const amountUsdt = tomanToUsdt(item.amountToman, input.options?.usdToTomanRate);
+  const amountUsdt = tomanToUsdt(item.amountToman, resolved.usdToTomanRate);
   const appUrl = env.appUrl();
   const callbackUrl = input.callbackUrl ?? `${appUrl}/api/billing/oxapay/webhook`;
   const returnUrl = input.returnUrl ?? `${appUrl}/pricing?payment=paid&gateway=oxapay`;
@@ -239,7 +262,7 @@ export async function handleOxaPayWebhook(input: {
   hmacHeader: string | null | undefined;
   options?: OxaPayRuntimeOptions;
 }): Promise<HandleOxaPayWebhookResult> {
-  const merchantApiKey = resolveOxaPayMerchantKey(input.options);
+  const { merchantApiKey } = await resolveOxaPayMerchantKeyAsync(input.options);
   if (!verifyOxaPayHmacSignature(input.rawBody, input.hmacHeader, merchantApiKey)) {
     throw new HttpError(401, "امضای HMAC وبهوک OxaPay نامعتبر است.");
   }

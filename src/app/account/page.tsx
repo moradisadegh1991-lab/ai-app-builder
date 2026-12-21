@@ -13,8 +13,8 @@ import { BILLING_REGION_COOKIE, paymentMethodsFor, resolveBillingRegion } from "
 import { BILLING_CURRENCY_COOKIE, resolveDisplayCurrency } from "@/lib/billing/currency";
 import { listWalletLedger, walletBalanceToman } from "@/lib/billing/wallet";
 import { loadUserUsageDashboard } from "@/lib/billing/usage-dashboard";
-import { isOxaPayConfigured } from "@/billing/oxapay";
-import { isZibalConfigured } from "@/billing/zibal";
+import { isOxaPayConfiguredAsync } from "@/billing/oxapay";
+import { isZibalConfiguredAsync } from "@/billing/zibal";
 import { env } from "@/lib/env";
 import { getServerLanguage } from "@/lib/i18n-server";
 import { usageSummary } from "@/lib/billing/subscription";
@@ -28,11 +28,13 @@ export default async function AccountPage() {
   const user = await requirePageUser();
   const role = resolveUserRole(user.email, user.id);
   const cfg = getPlatformConfig();
-  const [cookieStore, lang, cryptoState, activeGateways] = await Promise.all([
+  const [cookieStore, lang, cryptoState, activeGateways, zibalAvailable, oxapayAvailable] = await Promise.all([
     cookies(),
     getServerLanguage(),
     resolvedRuntimeCryptoState().catch(() => null),
     availableGatewaysRuntime().catch(() => availableGateways()),
+    isZibalConfiguredAsync(),
+    isOxaPayConfiguredAsync(),
   ]);
   const region = resolveBillingRegion(cookieStore.get(BILLING_REGION_COOKIE)?.value, lang);
   const displayCurrency = resolveDisplayCurrency(cookieStore.get(BILLING_CURRENCY_COOKIE)?.value, lang);
@@ -137,8 +139,8 @@ export default async function AccountPage() {
             region,
             currency: displayCurrency,
             zarinpalAvailable: methods.includes("zarinpal"),
-            zibalAvailable: isZibalConfigured(),
-            oxapayAvailable: isOxaPayConfigured(),
+            zibalAvailable,
+            oxapayAvailable,
             cryptoNetworks,
           }}
           wallet={{ balanceToman: walletToman, entries: walletEntries }}
