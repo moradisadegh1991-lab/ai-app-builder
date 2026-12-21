@@ -1,9 +1,9 @@
 import { resolveDesignTokens } from "../design-presets";
-import { BUILD_SCRIPT_PATH } from "./common";
+import { ANDROID_BUILD_SCRIPT_PATH, BUILD_SCRIPT_PATH } from "./common";
 import { escapeHtml, type TemplateContext } from "./vite";
 import type { GeneratedFile } from "./types";
 
-const BUILD_SCRIPT = `#!/usr/bin/env bash
+export const EXPO_BUILD_SCRIPT = `#!/usr/bin/env bash
 # Builds a release APK (signed with the debug keystore) into dist-apk/app.apk.
 set -euo pipefail
 
@@ -138,7 +138,8 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 };
 `,
     },
-    { path: BUILD_SCRIPT_PATH, content: BUILD_SCRIPT, executable: true },
+    { path: BUILD_SCRIPT_PATH, content: EXPO_BUILD_SCRIPT, executable: true },
+    { path: ANDROID_BUILD_SCRIPT_PATH, content: EXPO_BUILD_SCRIPT, executable: true },
   ];
 
   if (needsBackend) {

@@ -1,4 +1,4 @@
-import { BUILD_SCRIPT_PATH } from "./common";
+import { ANDROID_BUILD_SCRIPT_PATH, BUILD_SCRIPT_PATH } from "./common";
 import type { GeneratedFile } from "./types";
 import { viteAppFiles, type TemplateContext } from "./vite";
 
@@ -14,8 +14,8 @@ export function capacitorPermissions(dependencies: Record<string, string>): stri
   return [...new Set(Object.keys(dependencies).flatMap((name) => PERMISSIONS_BY_PLUGIN[name] ?? []))];
 }
 
-const BUILD_SCRIPT = `#!/usr/bin/env bash
-# Builds a debug-signed APK into dist-apk/app.apk. Used by GitHub Actions.
+export const CAPACITOR_BUILD_SCRIPT = `#!/usr/bin/env bash
+# Builds a debug-signed APK into dist-apk/app.apk. Used by local APK builder & GitHub Actions.
 set -euo pipefail
 
 export GRADLE_OPTS="\${GRADLE_OPTS:-} -Xmx3072m -Dorg.gradle.daemon=false -Dfile.encoding=UTF-8"
@@ -45,7 +45,7 @@ cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/app.apk
 ls -lh dist-apk/app.apk
 `;
 
-const ADD_PERMISSIONS_SCRIPT = `// Inserts <uses-permission> entries listed in android-permissions.txt into the
+export const CAPACITOR_ADD_PERMISSIONS_SCRIPT = `// Inserts <uses-permission> entries listed in android-permissions.txt into the
 // generated AndroidManifest.xml (the android/ folder is created during CI).
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -79,8 +79,9 @@ export function capacitorFiles(ctx: TemplateContext): GeneratedFile[] {
       content:
         JSON.stringify({ appId: ctx.packageId, appName: ctx.spec.appName, webDir: "dist" }, null, 2) + "\n",
     },
-    { path: BUILD_SCRIPT_PATH, content: BUILD_SCRIPT, executable: true },
-    { path: "scripts/add-android-permissions.mjs", content: ADD_PERMISSIONS_SCRIPT },
+    { path: BUILD_SCRIPT_PATH, content: CAPACITOR_BUILD_SCRIPT, executable: true },
+    { path: ANDROID_BUILD_SCRIPT_PATH, content: CAPACITOR_BUILD_SCRIPT, executable: true },
+    { path: "scripts/add-android-permissions.mjs", content: CAPACITOR_ADD_PERMISSIONS_SCRIPT },
   ];
   if (ctx.androidPermissions.length > 0) {
     files.push({ path: "android-permissions.txt", content: ctx.androidPermissions.join("\n") + "\n" });

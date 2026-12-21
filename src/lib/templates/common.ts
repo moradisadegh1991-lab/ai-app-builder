@@ -19,6 +19,7 @@ export function androidPackageId(slug: string): string {
 }
 
 export const BUILD_SCRIPT_PATH = "scripts/ci-build.sh";
+export const ANDROID_BUILD_SCRIPT_PATH = "scripts/build-android.sh";
 export const MANIFEST_PATH = "idea2app.json";
 
 export function workflowFile(template: AppTemplate): string {

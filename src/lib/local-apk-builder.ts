@@ -5,8 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { eq, sql } from "drizzle-orm";
 import { db, schema } from "./db";
+import type { AppTemplate } from "./db/schema";
 import { resolveProjectBackendUrl } from "./managed-hosting";
 import { slugify } from "./templates";
+import { CAPACITOR_ADD_PERMISSIONS_SCRIPT, CAPACITOR_BUILD_SCRIPT } from "./templates/capacitor";
+import { ANDROID_BUILD_SCRIPT_PATH, BUILD_SCRIPT_PATH } from "./templates/common";
+import { EXPO_BUILD_SCRIPT } from "./templates/expo";
 import { queryRows } from "./workflows/sql";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -65,6 +69,90 @@ function safeRelativePath(rawPath: string): string {
     throw new Error(`Unsafe file path in generated snapshot: ${rawPath}`);
   }
   return parts.join("/");
+}
+
+export interface PrepareLocalApkWorkspaceResult {
+  ok: boolean;
+  error?: string;
+  scriptSource: "snapshot" | "ci-build-alias" | "platform-injected" | "missing";
+}
+
+/**
+ * Validates required project build files and ensures `scripts/build-android.sh` is present
+ * and executable (`0o755`) in the temporary local APK build workspace.
+ * Supports legacy snapshots that only have `scripts/ci-build.sh` or lack the script entirely.
+ */
+export async function prepareLocalApkWorkspace(
+  workDir: string,
+  template: AppTemplate,
+): Promise<PrepareLocalApkWorkspaceResult> {
+  if (!existsSync(path.join(workDir, "package.json"))) {
+    return {
+      ok: false,
+      error: "فایل ضروری package.json در فایل‌های این اسنپ‌شات وجود ندارد.",
+      scriptSource: "missing",
+    };
+  }
+
+  if (template === "capacitor") {
+    const hasCapConfig =
+      existsSync(path.join(workDir, "capacitor.config.json")) ||
+      existsSync(path.join(workDir, "capacitor.config.ts")) ||
+      existsSync(path.join(workDir, "capacitor.config.js"));
+    if (!hasCapConfig) {
+      return {
+        ok: false,
+        error: "فایل پیکربندی Capacitor (capacitor.config.json) در فایل‌های پروژه وجود ندارد.",
+        scriptSource: "missing",
+      };
+    }
+  } else if (template === "expo") {
+    const hasExpoConfig =
+      existsSync(path.join(workDir, "app.json")) ||
+      existsSync(path.join(workDir, "app.config.js")) ||
+      existsSync(path.join(workDir, "app.config.ts"));
+    if (!hasExpoConfig) {
+      return {
+        ok: false,
+        error: "فایل پیکربندی Expo (app.json) در فایل‌های پروژه وجود ندارد.",
+        scriptSource: "missing",
+      };
+    }
+  }
+
+  const androidScriptPath = path.join(workDir, ANDROID_BUILD_SCRIPT_PATH);
+  const ciScriptPath = path.join(workDir, BUILD_SCRIPT_PATH);
+  let scriptSource: PrepareLocalApkWorkspaceResult["scriptSource"] = "snapshot";
+
+  await mkdir(path.dirname(androidScriptPath), { recursive: true });
+
+  if (existsSync(androidScriptPath)) {
+    await chmod(androidScriptPath, 0o755);
+  } else if (existsSync(ciScriptPath)) {
+    await copyFile(ciScriptPath, androidScriptPath);
+    await chmod(androidScriptPath, 0o755);
+    scriptSource = "ci-build-alias";
+  } else {
+    const canonicalScript = template === "expo" ? EXPO_BUILD_SCRIPT : CAPACITOR_BUILD_SCRIPT;
+    await writeFile(androidScriptPath, canonicalScript, "utf8");
+    await chmod(androidScriptPath, 0o755);
+    scriptSource = "platform-injected";
+  }
+
+  // Ensure helper script exists if android-permissions.txt is present on Capacitor projects.
+  if (
+    template === "capacitor" &&
+    existsSync(path.join(workDir, "android-permissions.txt")) &&
+    !existsSync(path.join(workDir, "scripts", "add-android-permissions.mjs"))
+  ) {
+    await writeFile(
+      path.join(workDir, "scripts", "add-android-permissions.mjs"),
+      CAPACITOR_ADD_PERMISSIONS_SCRIPT,
+      "utf8",
+    );
+  }
+
+  return { ok: true, scriptSource };
 }
 
 function runBuildCommand(
@@ -201,8 +289,9 @@ export async function processNextLocalApkBuild(signal?: AbortSignal): Promise<bo
       }
     }
 
-    if (!existsSync(path.join(workDir, "scripts", "build-android.sh"))) {
-      await failJob("اسکریپت ساخت اندروید (scripts/build-android.sh) در فایل‌های پروژه وجود ندارد.");
+    const prepared = await prepareLocalApkWorkspace(workDir, project.template);
+    if (!prepared.ok) {
+      await failJob(prepared.error ?? "فایل‌های ضروری ساخت اندروید در پروژه کامل نیستند.");
       return true;
     }
 
