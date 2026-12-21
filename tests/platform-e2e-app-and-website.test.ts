@@ -473,7 +473,7 @@ app.get("/products", async (c) => {
             },
             {
               path: "db/schema.sql",
-              content: `CREATE TABLE IF NOT EXISTS products (id text primary key, title text not null, price integer not null);\n`,
+              content: `CREATE TABLE IF NOT EXISTS products (id text primary key, title text not null, price integer not null);\nALTER TABLE products ENABLE ROW LEVEL SECURITY;\n`,
             },
           ],
           libraries: [],

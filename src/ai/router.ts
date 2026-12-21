@@ -275,7 +275,7 @@ export interface ExactTokenUsage {
  */
 export function parseExactTokenUsage(rawUsage: unknown): ExactTokenUsage {
   const u = (rawUsage && typeof rawUsage === "object" ? rawUsage : {}) as Record<string, any>;
-  const inputTokens = Number(u.input_tokens ?? u.prompt_tokens ?? 0) || 0;
+  const inputTokens = Math.max(Number(u.input_tokens ?? 0) || 0, Number(u.prompt_tokens ?? 0) || 0);
   const cachedInputTokens =
     Number(
       u.prompt_tokens_details?.cached_tokens ??
@@ -290,7 +290,7 @@ export function parseExactTokenUsage(rawUsage: unknown): ExactTokenUsage {
         u.prompt_tokens_details?.cache_write_tokens ??
         0,
     ) || 0;
-  const outputTokens = Number(u.output_tokens ?? u.completion_tokens ?? 0) || 0;
+  const outputTokens = Math.max(Number(u.output_tokens ?? 0) || 0, Number(u.completion_tokens ?? 0) || 0);
   const thinkingTokens =
     Number(
       u.completion_tokens_details?.reasoning_tokens ??

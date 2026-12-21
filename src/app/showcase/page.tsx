@@ -8,6 +8,7 @@ import { formatLocalizedNumber, pickLang } from "@/lib/i18n";
 import { getServerLanguage } from "@/lib/i18n-server";
 import { getCurrentUser } from "@/lib/session";
 import { listPublicShowcaseItems } from "@/lib/showcase";
+import { listPersianStarterTemplates } from "@/templates";
 
 export const dynamic = "force-dynamic";
 
@@ -111,6 +112,53 @@ export default async function ShowcasePage() {
                 </span>
               )}
             </div>
+          </div>
+        </section>
+
+        {/* 5 Persian-First RTL Vertical Starter Templates (Phase 4 Viral Remix) */}
+        <section dir="rtl" className="rounded-3xl border border-primary-line/70 bg-surface p-6 shadow-card sm:p-8">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="text-start">
+              <span className="eyebrow">قالب‌های تخصصی فارسی راست‌به‌چپ</span>
+              <h2 className="mt-1 text-xl font-black text-fg sm:text-2xl">
+                ۵ قالب آماده برای شروع سریع و ریمیکس رایگان
+              </h2>
+              <p className="mt-1 text-xs leading-6 text-muted">
+                پیش‌نمایش زنده را ببینید و با یک کلیک نسخه اختصاصی خود را بدون مصرف اعتبار هوش مصنوعی بسازید.
+              </p>
+            </div>
+            <Link href="/affiliate" className="btn-secondary btn-sm">
+              برنامه همکاری در فروش (۲۰٪)
+            </Link>
+          </div>
+          <div className="mt-5 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {listPersianStarterTemplates().map((tpl) => (
+              <article
+                key={tpl.slug}
+                className="flex flex-col justify-between rounded-2xl border border-line bg-surface-2 p-5 text-start transition hover:border-primary-line"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="badge badge-brand text-[11px]">{tpl.categoryFa}</span>
+                    <span
+                      className="size-2.5 rounded-full"
+                      style={{ backgroundColor: tpl.accentColor }}
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <h3 className="mt-3 text-base font-extrabold text-fg">{tpl.titleFa}</h3>
+                  <p className="mt-1.5 text-xs leading-6 text-fg-2">{tpl.taglineFa}</p>
+                </div>
+                <div className="mt-4 flex items-center justify-between gap-2 border-t border-line pt-3">
+                  <Link
+                    href={`/remix/${tpl.slug}`}
+                    className="btn-primary btn-sm w-full justify-center"
+                  >
+                    پیش‌نمایش زنده و ساخت کپی رایگان
+                  </Link>
+                </div>
+              </article>
+            ))}
           </div>
         </section>
 
