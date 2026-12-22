@@ -1,5 +1,5 @@
 import { resolveDesignTokens } from "../design-presets";
-import { ANDROID_BUILD_SCRIPT_PATH, BUILD_SCRIPT_PATH } from "./common";
+import { ANDROID_BUILD_SCRIPT_PATH } from "./common";
 import { escapeHtml, type TemplateContext } from "./vite";
 import type { GeneratedFile } from "./types";
 
@@ -9,8 +9,8 @@ set -euo pipefail
 
 export GRADLE_OPTS="\${GRADLE_OPTS:-} -Xmx3072m -Dorg.gradle.daemon=false -Dfile.encoding=UTF-8"
 
-npm install --no-audit --no-fund --prefer-offline --fetch-retries=3 --fetch-retry-mintimeout=5000 \\
-  || npm install --no-audit --no-fund --legacy-peer-deps --fetch-retries=3 --fetch-retry-mintimeout=5000
+npm install --include=dev --no-audit --no-fund --prefer-offline --fetch-retries=3 --fetch-retry-mintimeout=5000 \\
+  || npm install --include=dev --no-audit --no-fund --legacy-peer-deps --fetch-retries=3 --fetch-retry-mintimeout=5000
 if [ -f scripts/generate-expo-assets.mjs ]; then
   node scripts/generate-expo-assets.mjs
 fi
@@ -138,7 +138,6 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 };
 `,
     },
-    { path: BUILD_SCRIPT_PATH, content: EXPO_BUILD_SCRIPT, executable: true },
     { path: ANDROID_BUILD_SCRIPT_PATH, content: EXPO_BUILD_SCRIPT, executable: true },
   ];
 

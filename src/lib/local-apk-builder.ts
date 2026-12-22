@@ -71,6 +71,65 @@ function safeRelativePath(rawPath: string): string {
   return parts.join("/");
 }
 
+export type BuildErrorCategory = "infra_error" | "code_error";
+
+const INFRA_ERROR_PATTERNS: readonly RegExp[] = [
+  /Could not create parent directory for lock file/i,
+  /The SDK directory is not writable/i,
+  /Failed to install the following SDK components/i,
+  /ENOENT.*mkdir/i,
+  /sh:\s*\d+:\s*vite:\s*not found/i,
+  /scripts\/build-android\.sh/i,
+  /CompletionTruncatedError/i,
+  /\[timeout\]|بیلد APK بیش از ۱۲ دقیقه/i,
+  /ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|ECONNRESET|socket hang up/i,
+  /ENOSPC|ENOMEM|Java heap space|OutOfMemoryError/i,
+  /AI provider error (?:429|502|503|504)/i,
+  /پروژهٔ مرتبط با این بیلد یافت نشد|فایل‌های پروژه در نسخهٔ انتخابی یافت نشدند/i,
+];
+
+/**
+ * Classifies build/execution errors into `infra_error` (server/SDK/cache/script/network/model ceiling)
+ * vs `code_error` (generated app TypeScript/Vite/Gradle source errors).
+ * `infra_error` MUST NOT trigger AI auto-fix and MUST NOT consume user quota.
+ */
+export function classifyBuildError(log: string | null | undefined): BuildErrorCategory {
+  const text = (log ?? "").trim();
+  if (!text) return "infra_error";
+  for (const pattern of INFRA_ERROR_PATTERNS) {
+    if (pattern.test(text)) return "infra_error";
+  }
+  return "code_error";
+}
+
+/**
+ * Builds the isolated child process environment for local APK compilation.
+ * Explicitly injects `npm_config_include=dev` and `npm_config_cache` while preserving `NODE_ENV=production`.
+ */
+export function buildLocalApkChildEnv(opts: {
+  baseEnv?: NodeJS.ProcessEnv;
+  sdkRoot: string;
+  javaHome: string;
+  gradleHome: string;
+  backendUrl?: string;
+}): NodeJS.ProcessEnv {
+  const base = opts.baseEnv ?? process.env;
+  const npmCache = base.npm_config_cache?.trim() || path.join(os.tmpdir(), "ideaapp-npm-cache");
+  return {
+    ...base,
+    NODE_ENV: base.NODE_ENV || "production",
+    npm_config_include: "dev",
+    npm_config_cache: npmCache,
+    ANDROID_HOME: opts.sdkRoot,
+    ANDROID_SDK_ROOT: opts.sdkRoot,
+    JAVA_HOME: opts.javaHome,
+    GRADLE_USER_HOME: opts.gradleHome,
+    GRADLE_OPTS: "-Xmx2048m -Dorg.gradle.daemon=false -Dfile.encoding=UTF-8",
+    PATH: `${path.join(opts.javaHome, "bin")}:${path.join(opts.sdkRoot, "cmdline-tools", "latest", "bin")}:${path.join(opts.sdkRoot, "platform-tools")}:${base.PATH ?? "/usr/local/bin:/usr/bin:/bin"}`,
+    ...(opts.backendUrl ? { API_URL: opts.backendUrl, VITE_API_URL: opts.backendUrl } : {}),
+  };
+}
+
 export interface PrepareLocalApkWorkspaceResult {
   ok: boolean;
   error?: string;
@@ -235,13 +294,15 @@ export async function processNextLocalApkBuild(signal?: AbortSignal): Promise<bo
   if (!job) return false;
 
   const workDir = path.join(os.tmpdir(), `ideaapp-apk-${job.id}`);
-  const failJob = async (message: string) => {
+  const failJob = async (message: string, category?: BuildErrorCategory) => {
+    const errorCategory = category ?? classifyBuildError(message);
     await db()
       .update(schema.buildJobs)
       .set({
         status: "completed",
         conclusion: "failure",
         failureLog: message.slice(-8_000),
+        errorCategory,
         updatedAt: new Date(),
       })
       .where(eq(schema.buildJobs.id, job.id));
@@ -311,22 +372,19 @@ export async function processNextLocalApkBuild(signal?: AbortSignal): Promise<bo
     const javaHome = resolveJavaHome() ?? DEFAULT_JAVA_HOME;
     const gradleHome = process.env.GRADLE_USER_HOME?.trim() || DEFAULT_GRADLE_CACHE;
 
-    const childEnv: NodeJS.ProcessEnv = {
-      ...process.env,
-      ANDROID_HOME: sdkRoot,
-      ANDROID_SDK_ROOT: sdkRoot,
-      JAVA_HOME: javaHome,
-      GRADLE_USER_HOME: gradleHome,
-      GRADLE_OPTS: "-Xmx2048m -Dorg.gradle.daemon=false -Dfile.encoding=UTF-8",
-      PATH: `${path.join(javaHome, "bin")}:${path.join(sdkRoot, "cmdline-tools", "latest", "bin")}:${path.join(sdkRoot, "platform-tools")}:${process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin"}`,
-      ...(backendUrl ? { API_URL: backendUrl, VITE_API_URL: backendUrl } : {}),
-    };
+    const childEnv = buildLocalApkChildEnv({
+      sdkRoot,
+      javaHome,
+      gradleHome,
+      backendUrl,
+    });
 
     const { code, output } = await runBuildCommand(workDir, childEnv, signal);
     const builtApk = path.join(workDir, "dist-apk", "app.apk");
 
     if (code !== 0 || !existsSync(builtApk)) {
-      await failJob(output || `ساخت APK با کد خطای ${code} متوقف شد.`);
+      const msg = output || `ساخت APK با کد خطای ${code} متوقف شد.`;
+      await failJob(msg, classifyBuildError(msg));
       return true;
     }
 

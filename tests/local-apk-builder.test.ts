@@ -32,20 +32,22 @@ const sampleCtx: TemplateContext = {
 };
 
 describe("Local APK Builder & Android Scaffold Scripts", () => {
-  it("emits executable scripts/build-android.sh alongside scripts/ci-build.sh in both Capacitor and Expo scaffolds", () => {
+  it("emits ONLY executable scripts/build-android.sh (with --include=dev) in new Capacitor and Expo scaffolds", () => {
     const cap = capacitorFiles(sampleCtx);
     const capAndroid = cap.find((f) => f.path === ANDROID_BUILD_SCRIPT_PATH);
     const capCi = cap.find((f) => f.path === BUILD_SCRIPT_PATH);
     expect(capAndroid?.executable).toBe(true);
     expect(capAndroid?.content).toContain("dist-apk/app.apk");
-    expect(capCi?.content).toBe(capAndroid?.content);
+    expect(capAndroid?.content).toContain("--include=dev");
+    expect(capCi).toBeUndefined();
 
     const exp = expoFiles(sampleCtx, false);
     const expAndroid = exp.find((f) => f.path === ANDROID_BUILD_SCRIPT_PATH);
     const expCi = exp.find((f) => f.path === BUILD_SCRIPT_PATH);
     expect(expAndroid?.executable).toBe(true);
     expect(expAndroid?.content).toContain("dist-apk/app.apk");
-    expect(expCi?.content).toBe(expAndroid?.content);
+    expect(expAndroid?.content).toContain("--include=dev");
+    expect(expCi).toBeUndefined();
 
     // AI files cannot overwrite scripts/build-android.sh
     const locked = new Set(cap.map((f) => f.path));

@@ -195,7 +195,7 @@ describe("OxaPay Gateway (USDT): HMAC-SHA512 Verification, Paid-only Credit & Id
       options: { merchantApiKey: merchantKey, usdToTomanRate: 90_000, fetchImpl: mockFetch },
     });
     expect(req.amountToman).toBe(3_990_000);
-    expect(req.amountUsdt).toBe(44.33);
+    expect(req.amountUsdt).toBe(45.66); // 3,990,000 / 90,000 * 1.03 (3% FX safety margin)
     expect(req.paymentUrl).toBe("https://pay.oxapay.com/12345/OXA9001");
 
     // 1. Invalid HMAC MUST throw 401

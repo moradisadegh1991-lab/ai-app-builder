@@ -1,6 +1,11 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { recordAffiliateCommissionInTx } from "@/growth/affiliate";
+import {
+  computeLockedUsdtForInvoice,
+  DEFAULT_MARKET_USD_TO_TOMAN,
+  resolveAuthoritativeFxRate,
+} from "@/lib/billing/exchange-rate";
 import { executeRows, withTransaction } from "@/lib/db";
 import type { PaymentInvoiceStatus, WorkspaceBillingCode } from "@/lib/db/schema";
 import { env } from "@/lib/env";
@@ -11,7 +16,7 @@ import { getCatalogItem } from "./zarinpal";
 
 const OXAPAY_TIMEOUT_MS = 20_000;
 export const OXAPAY_API_BASE_URL = "https://api.oxapay.com";
-export const DEFAULT_OXAPAY_USD_TO_TOMAN = 85_000;
+export const DEFAULT_OXAPAY_USD_TO_TOMAN = DEFAULT_MARKET_USD_TO_TOMAN;
 
 export function oxapayAuthorityKey(trackId: string | number): string {
   return `oxapay:${String(trackId).trim()}`;
@@ -122,12 +127,15 @@ export interface RequestOxaPayPaymentResult {
   planOrPackCode: WorkspaceBillingCode;
   amountToman: number;
   amountUsdt: number;
+  lockedFxRateToman: number;
+  fxMarginPercent: number;
   trackId: string;
   paymentUrl: string;
 }
 
 /**
- * Creates a pending `payment_invoices` row from the authoritative server-side catalog
+ * Creates a pending `payment_invoices` row from the authoritative server-side catalog,
+ * locks the FX rate + margin + USDT amount on the invoice row,
  * and requests a USDT invoice from OxaPay (`POST https://api.oxapay.com/merchants/request`).
  */
 export async function requestOxaPayPayment(
@@ -136,7 +144,10 @@ export async function requestOxaPayPayment(
   const resolved = await resolveOxaPayMerchantKeyAsync(input.options);
   const merchantApiKey = resolved.merchantApiKey;
   const item = getCatalogItem(input.planOrPackCode);
-  const amountUsdt = tomanToUsdt(item.amountToman, resolved.usdToTomanRate);
+  const fx = await resolveAuthoritativeFxRate({
+    overrideBaseRate: resolved.usdToTomanRate,
+  });
+  const amountUsdt = computeLockedUsdtForInvoice(item.amountToman, fx);
   const appUrl = env.appUrl();
   const callbackUrl = input.callbackUrl ?? `${appUrl}/api/billing/oxapay/webhook`;
   const returnUrl = input.returnUrl ?? `${appUrl}/pricing?payment=paid&gateway=oxapay`;
@@ -153,8 +164,19 @@ export async function requestOxaPayPayment(
     const [invoice] = await executeRows<{ id: string }>(
       tx,
       sql`
-        INSERT INTO payment_invoices (workspace_id, plan_or_pack_code, amount_toman, status)
-        VALUES (${input.workspaceId}::uuid, ${item.code}, ${item.amountToman}::bigint, 'pending')
+        INSERT INTO payment_invoices (
+          workspace_id, plan_or_pack_code, amount_toman,
+          fx_rate_toman_per_usd, fx_margin_percent, amount_usdt, status
+        )
+        VALUES (
+          ${input.workspaceId}::uuid,
+          ${item.code},
+          ${item.amountToman}::bigint,
+          ${fx.baseRateToman}::integer,
+          ${fx.marginPercent.toFixed(2)}::numeric,
+          ${amountUsdt.toFixed(4)}::numeric,
+          'pending'
+        )
         RETURNING id
       `,
     );
@@ -215,6 +237,8 @@ export async function requestOxaPayPayment(
     planOrPackCode: item.code,
     amountToman: item.amountToman,
     amountUsdt,
+    lockedFxRateToman: fx.baseRateToman,
+    fxMarginPercent: fx.marginPercent,
     trackId,
     paymentUrl: payLink,
   };

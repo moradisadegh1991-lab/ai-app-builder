@@ -66,6 +66,9 @@ export const users = pgTable("users", {
   referralCode: text("referral_code").unique(),
   referredByCode: text("referred_by_code"),
   referredAt: timestamp("referred_at", { withTimezone: true }),
+  freeProductsConsumed: integer("free_products_consumed").notNull().default(0),
+  trialStartedAt: timestamp("trial_started_at", { withTimezone: true }),
+  trialExpiresAt: timestamp("trial_expires_at", { withTimezone: true }),
   ...timestamps,
 });
 
@@ -197,6 +200,7 @@ export const buildJobs = pgTable(
     apkName: text("apk_name"),
     apkSizeBytes: integer("apk_size_bytes"),
     failureLog: text("failure_log"),
+    errorCategory: text("error_category").$type<"infra_error" | "code_error">(),
     ...timestamps,
   },
   (t) => [index("build_jobs_project_idx").on(t.projectId)],
@@ -764,6 +768,9 @@ export const paymentInvoices = pgTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     planOrPackCode: text("plan_or_pack_code").$type<WorkspaceBillingCode>().notNull(),
     amountToman: bigint("amount_toman", { mode: "number" }).notNull(),
+    fxRateTomanPerUsd: integer("fx_rate_toman_per_usd"),
+    fxMarginPercent: numeric("fx_margin_percent", { precision: 5, scale: 2 }).notNull().default("0"),
+    amountUsdt: numeric("amount_usdt", { precision: 14, scale: 4 }),
     authority: text("authority").unique(),
     refId: text("ref_id"),
     status: text("status").$type<PaymentInvoiceStatus>().notNull().default("pending"),

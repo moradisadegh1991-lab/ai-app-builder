@@ -1,4 +1,4 @@
-import { ANDROID_BUILD_SCRIPT_PATH, BUILD_SCRIPT_PATH } from "./common";
+import { ANDROID_BUILD_SCRIPT_PATH } from "./common";
 import type { GeneratedFile } from "./types";
 import { viteAppFiles, type TemplateContext } from "./vite";
 
@@ -20,8 +20,8 @@ set -euo pipefail
 
 export GRADLE_OPTS="\${GRADLE_OPTS:-} -Xmx3072m -Dorg.gradle.daemon=false -Dfile.encoding=UTF-8"
 
-npm install --no-audit --no-fund --prefer-offline --fetch-retries=3 --fetch-retry-mintimeout=5000 \\
-  || npm install --no-audit --no-fund --legacy-peer-deps --fetch-retries=3 --fetch-retry-mintimeout=5000
+npm install --include=dev --no-audit --no-fund --prefer-offline --fetch-retries=3 --fetch-retry-mintimeout=5000 \\
+  || npm install --include=dev --no-audit --no-fund --legacy-peer-deps --fetch-retries=3 --fetch-retry-mintimeout=5000
 npm run build
 
 if [ ! -d android ]; then
@@ -79,7 +79,6 @@ export function capacitorFiles(ctx: TemplateContext): GeneratedFile[] {
       content:
         JSON.stringify({ appId: ctx.packageId, appName: ctx.spec.appName, webDir: "dist" }, null, 2) + "\n",
     },
-    { path: BUILD_SCRIPT_PATH, content: CAPACITOR_BUILD_SCRIPT, executable: true },
     { path: ANDROID_BUILD_SCRIPT_PATH, content: CAPACITOR_BUILD_SCRIPT, executable: true },
     { path: "scripts/add-android-permissions.mjs", content: CAPACITOR_ADD_PERMISSIONS_SCRIPT },
   ];

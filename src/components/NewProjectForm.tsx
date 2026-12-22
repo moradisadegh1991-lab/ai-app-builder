@@ -379,6 +379,7 @@ export function NewProjectForm() {
   const { lang } = useLanguage();
 
   const [mode, setMode] = useState<FormMode>("simple");
+  const [studioCategory, setStudioCategory] = useState<"business" | "game">("business");
   const [productType, setProductType] = useState<ProductTypeChoice>("website");
   const [kind, setKind] = useState<Kind | null>("website");
   const [needsCloud, setNeedsCloud] = useState<boolean | null>(true);
@@ -1243,6 +1244,71 @@ export function NewProjectForm() {
               "إنشاء مشروع جديد مع فريق الذكاء الاصطناعي",
               "Create a New Project with AI",
             )}
+          </h2>
+        </div>
+      </div>
+
+      {/* Product Category Selector: Business Apps vs Dedicated Game Studio (Phaser 3) */}
+      <div dir="rtl" className="grid gap-3 sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={() => setStudioCategory("business")}
+          className={`flex flex-col items-start rounded-2xl border p-4 text-start transition ${
+            studioCategory === "business"
+              ? "border-primary bg-primary-soft/40 shadow-xs"
+              : "border-line bg-surface-2 hover:border-primary-line"
+          }`}
+        >
+          <div className="flex w-full items-center justify-between gap-2">
+            <span className="text-sm font-extrabold text-fg">اپ و سایت کسب‌وکار</span>
+            <span className="badge badge-success text-[10px]">فعال</span>
+          </div>
+          <p className="mt-1 text-xs leading-6 text-muted">
+            فروشگاه، نوبت‌دهی، منوی دیجیتال، CRM، سایت شرکتی و اپلیکیشن اندروید (APK) اختصاصی.
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStudioCategory("game")}
+          className={`flex flex-col items-start rounded-2xl border p-4 text-start transition ${
+            studioCategory === "game"
+              ? "border-amber-400/60 bg-amber-500/10 shadow-xs"
+              : "border-line bg-surface-2 hover:border-amber-400/40"
+          }`}
+        >
+          <div className="flex w-full items-center justify-between gap-2">
+            <span className="text-sm font-extrabold text-fg">استودیو بازی‌سازی</span>
+            <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
+              به‌زودی / بتا
+            </span>
+          </div>
+          <p className="mt-1 text-xs leading-6 text-muted">
+            موتور اختصاصی بازی‌سازی دوبعدی مبتنی بر Phaser 3 (جدا از موتور ساخت اپ و سایت کسب‌وکار).
+          </p>
+        </button>
+      </div>
+
+      {studioCategory === "game" ? (
+        <div dir="rtl" className="rounded-3xl border border-amber-400/30 bg-amber-500/10 p-6 text-start">
+          <h3 className="text-base font-extrabold text-fg">استودیو بازی‌سازی اختصاصی (مبتنی بر Phaser 3) به‌زودی فعال می‌شود</h3>
+          <p className="mt-2 text-xs leading-7 text-fg-2">
+            برای تضمین نرخ فریم روان، فیزیک دقیق و تجربه کاربری استاندارد بازی‌های موبایل و وب، موتور بازی‌سازی Idea2App به‌صورت مجزا بر پایه <strong>Phaser 3</strong> طراحی شده و به‌زودی در نسخه بتا در دسترس قرار می‌گیرد. برای ساخت اپلیکیشن‌ها و وب‌سایت‌های کسب‌وکار، لطفاً از دسته «اپ و سایت کسب‌وکار» استفاده کنید.
+          </p>
+          <button
+            type="button"
+            onClick={() => setStudioCategory("business")}
+            className="btn-primary btn-sm mt-4"
+          >
+            بازگشت به ساخت اپ و سایت کسب‌وکار
+          </button>
+        </div>
+      ) : null}
+
+      <div className={studioCategory === "game" ? "hidden" : "flex flex-col gap-6"}>
+      <div className="hidden">
+        <div>
+          <h2 className="hidden">
           </h2>
           <p className="mt-0.5 text-sm text-muted">
             {mode === "simple"
@@ -2240,6 +2306,7 @@ export function NewProjectForm() {
             {pickLang(lang, "ادامه", "متابعة", "Continue")}
           </Button>
         )}
+      </div>
       </div>
     </form>
   );

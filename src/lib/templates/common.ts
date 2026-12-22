@@ -157,7 +157,7 @@ jobs:
             \${{ runner.os }}-android-${template}-
 
       - name: Build APK (${template})
-        run: bash ${BUILD_SCRIPT_PATH}
+        run: bash ${ANDROID_BUILD_SCRIPT_PATH}
 
       # The APK is also published as a GitHub Release below, so a full artifact quota must not fail the build.
       - name: Upload APK artifact

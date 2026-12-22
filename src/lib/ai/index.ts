@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { DEFAULT_MARKET_USD_TO_TOMAN } from "../billing/exchange-rate";
 import { enforceFreeTierRateLimit } from "../billing/free-tier";
 import { enforceUserAndProjectSpendCaps } from "../billing/spend-cap";
 import { activePlan, usageSummary } from "../billing/subscription";
@@ -138,7 +139,7 @@ export function litellmTariff(model: string) {
       return { ...configured, source: "environment-estimate" as const };
     }
   }
-  const usdToToman = Math.max(50_000, env.usdToToman());
+  const usdToToman = env.usdToToman() >= 10_000 ? env.usdToToman() : DEFAULT_MARKET_USD_TO_TOMAN;
   const rates = LITELLM_TIER_USD_PER_MILLION[tier];
   return {
     inputTomanPerMillion: Math.max(10_000, Math.round(rates.inputUsd * usdToToman)),
@@ -819,7 +820,7 @@ export async function generateStructured<T>(options: StructuredCallOptions<T>): 
       const estimatedCostToman = estimateToman(tariff, inputTokens, outputTokens);
       await settleUsage(reservation, {
         projectId: options.projectId,
-        provider: useArvan ? "arvan" : options.provider,
+        provider: usedLiteLLM ? "litellm/avalai" : useArvan ? "arvan" : options.provider,
         model: result.model,
         purpose: options.purpose,
         inputTokens,

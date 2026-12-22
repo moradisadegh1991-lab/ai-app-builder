@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "../db";
 import { env } from "../env";
+import { DEFAULT_MARKET_USD_TO_TOMAN } from "../billing/exchange-rate";
 import { decryptSecret, encryptSecret, maskSecret } from "../crypto";
 import { getPlatformConfig } from "./config";
 import type { PaymentGatewayConfig } from "./shared";
@@ -50,7 +51,7 @@ const HOSTING_KEY = "hosting_plans";
 
 function safeUsdToTomanFallback(): number {
   const fromEnv = env.usdToToman();
-  return fromEnv > 0 ? fromEnv : 65_000;
+  return fromEnv >= 10_000 ? fromEnv : DEFAULT_MARKET_USD_TO_TOMAN;
 }
 
 function defaultStoredPaymentSettings(): StoredPaymentSettings {

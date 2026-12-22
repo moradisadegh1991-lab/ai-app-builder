@@ -484,19 +484,24 @@ export function AccountDashboard({
             </div>
           )}
 
-          <TopUpAndCryptoPanel
-            payments={paymentGateways}
-            extraTokenPricing={extraTokenPricing}
-            plans={plans}
-            signedIn
-            region={billing?.region}
-            currency={displayCurrency}
-            usdToTomanRate={usdToTomanRate ?? undefined}
-            zarinpalAvailable={billing?.zarinpalAvailable}
-            zibalAvailable={billing?.zibalAvailable}
-            oxapayAvailable={billing?.oxapayAvailable}
-            cryptoNetworks={billing?.cryptoNetworks}
-          />
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary-line bg-surface p-5 shadow-xs">
+            <div className="text-start">
+              <h3 className="text-sm font-extrabold text-fg">
+                {pickLang(lang, "شارژ کیف پول و انتخاب درگاه پرداخت", "شحن المحفظة واختيار بوابة الدفع", "Top Up Wallet & Plans")}
+              </h3>
+              <p className="mt-1 text-xs text-muted">
+                {pickLang(
+                  lang,
+                  "برای شارژ کیف پول یا خرید اشتراک از طریق زیبال، زرین‌پال یا تتر (OxaPay) به صفحه طرح‌ها و پرداخت بروید.",
+                  "لشحن المحفظة أو الاشتراك انتقل إلى صفحة الباقات والدفع.",
+                  "Visit the Pricing & Checkout page to top up or upgrade via Zibal, Zarinpal, or OxaPay USDT.",
+                )}
+              </p>
+            </div>
+            <Link href="/pricing#topup" className="btn-primary btn-sm shrink-0">
+              {pickLang(lang, "رفتن به صفحه طرح‌ها و شارژ", "الذهاب إلى الباقات والشحن", "Go to Pricing & Top Up")}
+            </Link>
+          </div>
 
           {usageDashboard && (
             <UserUsageDashboard

@@ -3,6 +3,7 @@ import { db, schema } from "../db";
 import { env } from "../env";
 import { runAgents, type AgentContext, type AgentResult } from "../agents/orchestrator";
 import { verifyInSandbox } from "../agents/sandbox";
+import { classifyBuildError } from "../local-apk-builder";
 import {
   currentGeneration,
   fixRoundsSinceGreen,
@@ -139,6 +140,11 @@ export async function workOne(
             ? (agent.lastLog ?? "VPS deployment failed")
             : undefined;
       if (!failureLog) throw new Error("خطای فعالی برای اصلاح وجود ندارد.");
+      if (build?.errorCategory === "infra_error" || classifyBuildError(failureLog) === "infra_error") {
+        throw new Error(
+          "این خطا مربوط به زیرساخت سرور بوده و اصلاح خودکار کد برای آن اجرا نمی‌شود؛ هیچ سهمیه‌ای از حساب شما کسر نشده است.",
+        );
+      }
     }
     let result: AgentResult;
     if (committed?.status === "succeeded") {

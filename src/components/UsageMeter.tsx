@@ -109,6 +109,27 @@ export function UsageMeter({ usage }: { usage: UsageSummary }) {
         ? "يشمل الاستهلاك الرموز المحجوزة للطلبات الجارية. مفاتيح API الشخصية لا تخضع لسقف الباقة."
         : "مصرف شامل بودجهٔ رزروشده برای درخواست‌های در حال اجراست. کلید شخصی سقف طرح ندارد؛ بودجهٔ هر اجرای تیم همچنان اعمال می‌شود.";
 
+  const isFreePlan = usage.plan.id === "free" && !isUnlimited;
+
+  if (isFreePlan) {
+    return (
+      <section dir="rtl" className="card flex flex-col gap-3 text-start text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span className="eyebrow">دوره آزمایشی رایگان</span>
+            <h2 className="mt-1 font-bold text-fg">طرح رایگان: ۱ محصول یا مهلت ۷ روزه</h2>
+            <p className="mt-1 text-xs leading-6 text-muted">
+              در طرح رایگان می‌توانید ۱ محصول کامل بسازید یا تا پایان مهلت ۷ روزه از استودیو استفاده کنید. حذف پروژه سهمیه رایگان را بازنشانی نمی‌کند و خطاهای زیرساختی از سهمیه شما کسر نمی‌شوند.
+            </p>
+          </div>
+          <Link href="/pricing" className="btn-primary btn-sm shrink-0">
+            ارتقای طرح و شارژ کیف پول
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="card flex flex-col gap-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">

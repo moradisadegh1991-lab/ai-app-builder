@@ -79,6 +79,33 @@ interface ZarinpalOrder {
   description: string;
 }
 
+function formatZarinpalErrorFa(result: { data?: { code?: number; message?: string }; errors?: unknown }): string {
+  const errObj =
+    result.errors && typeof result.errors === "object" && !Array.isArray(result.errors)
+      ? (result.errors as { code?: number })
+      : null;
+  const code = errObj?.code ?? result.data?.code;
+  switch (code) {
+    case -9:
+      return "اطلاعات ارسالی به درگاه پرداخت ناقص یا نامعتبر است. لطفاً دوباره تلاش کنید.";
+    case -10:
+      return "شناسه پذیرنده یا آی‌پی سرور در درگاه بانکی تایید نشده است.";
+    case -11:
+      return "شناسه پذیرنده درگاه بانکی فعال نیست. لطفاً از بخش مدیریت کلیدها بررسی کنید.";
+    case -12:
+      return "تعداد تلاش‌های پرداخت بیش از حد مجاز بوده است. لطفاً چند دقیقه دیگر تلاش کنید.";
+    case -14:
+      return "نشانی بازگشت (Callback URL) با دامنه ثبت‌شده در درگاه بانکی مطابقت ندارد. لطفاً دامنه پذیرنده را در پنل درگاه همگام کنید.";
+    case -15:
+      return "درگاه پرداخت موقتاً غیرفعال است. لطفاً از درگاه جایگزین (زیبال یا رمزارز) استفاده کنید.";
+    case -50:
+    case -51:
+      return "تراکنش بانکی تایید نشد یا مبلغ پرداختی با فاکتور مطابقت نداشت.";
+    default:
+      return "درگاه پرداخت بانکی موقتاً قادر به ایجاد تراکنش نیست. لطفاً کمی بعد دوباره تلاش کنید یا از درگاه جایگزین استفاده نمایید.";
+  }
+}
+
 async function startZarinpal(user: schema.User, order: ZarinpalOrder, runtime?: RuntimePaymentSettings): Promise<string> {
   const settings = runtime ?? (await getRuntimePaymentSettings());
   const amount = order.amountToman;
@@ -112,10 +139,7 @@ async function startZarinpal(user: schema.User, order: ZarinpalOrder, runtime?: 
   const authority = result.data?.code === 100 ? result.data.authority : undefined;
   if (!authority) {
     await db().update(schema.payments).set({ status: "failed" }).where(eq(schema.payments.id, payment!.id));
-    throw new HttpError(
-      502,
-      `درگاه پرداخت درخواست را نپذیرفت: ${JSON.stringify(result.errors ?? result.data ?? {})}`,
-    );
+    throw new HttpError(502, formatZarinpalErrorFa(result));
   }
   await db().update(schema.payments).set({ reference: authority }).where(eq(schema.payments.id, payment!.id));
   return `${zarinpalBase(settings.bankGateway.sandbox)}/pg/StartPay/${authority}`;

@@ -77,11 +77,9 @@ export function TopUpAndCryptoPanel({
   const topupToman = Math.round(units * extraTokenPricing.tomanPer100k);
   const topupUsd = Number((units * extraTokenPricing.usdPer100k).toFixed(2));
   const usdRateApprox =
-    usdToTomanRate && usdToTomanRate >= 1_000
+    usdToTomanRate && usdToTomanRate >= 10_000
       ? usdToTomanRate
-      : extraTokenPricing.usdPer100k > 0
-        ? Math.max(10_000, Math.round(extraTokenPricing.tomanPer100k / extraTokenPricing.usdPer100k))
-        : 65_000;
+      : 290_000;
   const walletUsd = Number(Math.max(1, walletToman / usdRateApprox).toFixed(2));
   const selectedPlanCfg = plans[plan] ?? DEFAULT_DYNAMIC_PLANS[plan];
 

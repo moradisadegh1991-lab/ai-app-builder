@@ -603,10 +603,6 @@ export function CodeSection({
                 <Icon name="shield" size={13} className="text-success" />
                 {pickLang(lang, "بررسی خودکار TypeScript و ایمپورت‌ها", "فحص تلقائي لـ TypeScript والاستيرادات", "Auto TypeScript & import verification")}
               </span>
-              <span className="inline-flex items-center gap-1">
-                <Icon name="check-circle" size={13} className="text-primary" />
-                {pickLang(lang, "ذخیره خودکار پیشرفت (Checkpoint)", "حفظ تلقائي للتقدّم (Checkpoint)", "Auto-saved progress (Checkpoints)")}
-              </span>
             </div>
 
             <button
