@@ -5,6 +5,8 @@ export const STARTER_KIT_IDS = [
   "corporate-landing",
   "sales-crm",
   "field-inspector",
+  "phaser-runner",
+  "phaser-puzzle",
 ] as const;
 
 export type StarterKitId = (typeof STARTER_KIT_IDS)[number];

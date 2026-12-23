@@ -24,6 +24,8 @@ function showcaseCategoryLabel(id: ShowcaseCategory, lang: AppLanguage): string 
       return pickLang(lang, "شرکتی و CRM", "شركات و CRM", "Business & CRM");
     case "mobile":
       return pickLang(lang, "اپ اندروید (APK)", "تطبيق أندرويد (APK)", "Android App (APK)");
+    case "game":
+      return pickLang(lang, "بازی (Phaser 3)", "لعبة (Phaser 3)", "Game (Phaser 3)");
     case "content":
       return pickLang(lang, "آموزش و محتوا", "التعليم والمحتوى", "Education & Content");
   }

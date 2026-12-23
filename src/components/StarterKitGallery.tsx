@@ -161,6 +161,54 @@ const STARTER_KIT_I18N: Record<StarterKitId, { ar: LocalizedKitText; en: Localiz
       idea: "An offline-first Android field inspection app with prioritized checklists, urgent and pending filters, technical notes, daily progress tracker, and shift summary reports.",
     },
   },
+  "phaser-runner": {
+    ar: {
+      title: "عدّاء الصحراء (Phaser 3)",
+      subtitle: "لعبة أكشن ثنائية الأبعاد بمحرك Phaser 3 مع فيزياء القفز والعملات وتصدير APK",
+      badge: "Phaser 3 تجريبي",
+      highlights: [
+        "محرك Phaser 3 مخصص بمعدل 60 إطاراً في الثانية",
+        "تحكم باللمس ولوحة المفاتيح مع حفظ أعلى نتيجة",
+        "معاينة فورية على الويب وتصدير مباشر إلى APK",
+      ],
+      idea: "لعبة أكشن ثنائية الأبعاد بمحرك Phaser 3 تتضمن القفز فوق العقبات وجمع العملات وزيادة السرعة التدريجية وحفظ أفضل نتيجة.",
+    },
+    en: {
+      title: "Desert Runner (Phaser 3)",
+      subtitle: "2D endless runner game powered by Phaser 3 with jump physics, coins, touch controls & APK export",
+      badge: "Phaser 3 Beta",
+      highlights: [
+        "Dedicated Phaser 3 60fps 2D game loop",
+        "Mobile touch + keyboard controls with saved high score",
+        "Instant live web preview & Android APK export",
+      ],
+      idea: "A 2D endless runner game built with Phaser 3 featuring jump physics, collectible coins, dynamic obstacles, progressive speed, and local high-score persistence.",
+    },
+  },
+  "phaser-puzzle": {
+    ar: {
+      title: "برج الجواهر (Phaser 3)",
+      subtitle: "لعبة ألغاز Match-3 ثنائية الأبعاد بشبكة 6×6 ونظام نقاط وحركات وتحكم باللمس",
+      badge: "Phaser 3 تجريبي",
+      highlights: [
+        "محرك ألعاب Phaser 3 بمنطق Match-3",
+        "عداد الحركات والنقاط وحفظ أفضل نتيجة",
+        "يعمل على الويب وتطبيق أندرويد APK",
+      ],
+      idea: "لعبة ألغاز Match-3 بمحرك Phaser 3 مع شبكة 6×6 من الجواهر الملونة والتبديل باللمس وعداد الحركات وحفظ أعلى نتيجة.",
+    },
+    en: {
+      title: "Gem Match Tower (Phaser 3)",
+      subtitle: "2D Match-3 puzzle game with 6x6 grid, move counter, score tracking & touch controls",
+      badge: "Phaser 3 Beta",
+      highlights: [
+        "Phaser 3 game engine with horizontal & vertical Match-3 logic",
+        "Move counter, live score & saved high score",
+        "Runs on Web & exports to Android APK",
+      ],
+      idea: "A 2D Match-3 puzzle game built with Phaser 3 featuring a 6x6 colorful gem grid, touch swapping, move counter, and saved high score.",
+    },
+  },
 };
 
 function localizeKit(kit: StarterKitMeta, lang: AppLanguage): StarterKitMeta {

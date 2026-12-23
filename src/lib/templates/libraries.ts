@@ -15,6 +15,7 @@ export const ALLOWED_LIBRARIES: Record<AppTemplate, Record<string, string>> = {
     recharts: "^3.10.0",
     "date-fns": "^4.4.0",
     zustand: "^5.0.16",
+    phaser: "^3.88.2",
     "@capacitor/preferences": "^8.0.1",
     "@capacitor/haptics": "^8.0.2",
     "@capacitor/camera": "^8.2.6",
@@ -28,6 +29,7 @@ export const ALLOWED_LIBRARIES: Record<AppTemplate, Record<string, string>> = {
     recharts: "^3.10.0",
     "date-fns": "^4.4.0",
     zustand: "^5.0.16",
+    phaser: "^3.88.2",
   },
   expo: {
     ...VALIDATION_LIBRARIES,
@@ -45,6 +47,7 @@ export const LIBRARY_DESCRIPTIONS: Record<AppTemplate, string> = {
     "recharts (charts)",
     "date-fns (dates)",
     "zustand (state)",
+    "phaser (2D HTML5 game engine — Phaser 3 for Game Studio projects)",
     "@capacitor/preferences (native key-value storage)",
     "@capacitor/haptics, @capacitor/camera, @capacitor/local-notifications, @capacitor/share (device features)",
   ].join("\n- "),
@@ -54,11 +57,13 @@ export const LIBRARY_DESCRIPTIONS: Record<AppTemplate, string> = {
     "recharts (charts)",
     "date-fns (dates)",
     "zustand (state)",
+    "phaser (2D HTML5 game engine — Phaser 3 for Game Studio projects)",
   ].join("\n- "),
   expo: [
     "@react-native-async-storage/async-storage (persistent storage)",
     "react-native-safe-area-context (safe areas)",
     "date-fns (dates)",
     "zustand (state)",
+    "phaser (2D HTML5 game engine — Phaser 3 for Game Studio projects)",
   ].join("\n- "),
 };

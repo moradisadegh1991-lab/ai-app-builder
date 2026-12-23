@@ -5,7 +5,7 @@ import type { AppSpec } from "../spec";
 import type { GeneratedFile } from "../templates/types";
 import type { StarterKitId } from "./ids";
 
-export type StarterKitCategory = "commerce" | "booking" | "business" | "mobile";
+export type StarterKitCategory = "commerce" | "booking" | "business" | "mobile" | "game";
 
 /** Lightweight metadata safe for client bundles (gallery UI). */
 export interface StarterKitMeta {

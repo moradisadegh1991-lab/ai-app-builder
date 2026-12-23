@@ -19,6 +19,7 @@ const CATEGORY_LABELS: Record<ShowcaseCategoryFilter, Record<AppLanguage, string
   booking: { fa: "نوبت‌دهی و خدمات", ar: "الحجوزات والخدمات", en: "Booking & Services" },
   business: { fa: "شرکتی و CRM", ar: "الشركات وCRM", en: "Business & CRM" },
   mobile: { fa: "اپ اندروید (APK)", ar: "تطبيقات أندرويد (APK)", en: "Android Apps (APK)" },
+  game: { fa: "بازی (Phaser 3)", ar: "ألعاب (Phaser 3)", en: "Games (Phaser 3)" },
   content: { fa: "آموزش و محتوا", ar: "التعليم والمحتوى", en: "Courses & Content" },
 };
 

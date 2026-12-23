@@ -198,6 +198,83 @@ declare module "react-router-dom";
 declare module "zustand";
 declare module "recharts";
 declare module "date-fns";
+declare module "phaser" {
+  namespace Phaser {
+    const AUTO: number;
+    const CANVAS: number;
+    const WEBGL: number;
+    namespace Scale {
+      const FIT: number;
+      const NONE: number;
+      const CENTER_BOTH: number;
+    }
+    namespace GameObjects {
+      interface Rectangle {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        visible: boolean;
+        setFillStyle(color?: number, alpha?: number): this;
+        setPosition(x: number, y?: number): this;
+        destroy(): void;
+      }
+      interface Arc {
+        x: number;
+        y: number;
+        radius: number;
+        visible: boolean;
+        setFillStyle(color?: number, alpha?: number): this;
+        setPosition(x: number, y?: number): this;
+        destroy(): void;
+      }
+      interface Text {
+        x: number;
+        y: number;
+        text: string;
+        visible: boolean;
+        setOrigin(x?: number, y?: number): this;
+        setText(value: string): this;
+        setColor(color: string): this;
+        destroy(): void;
+      }
+    }
+    class Scene {
+      constructor(config?: string | { key?: string });
+      scale: { width: number; height: number };
+      add: {
+        rectangle(x: number, y: number, w?: number, h?: number, fillColor?: number, alpha?: number): GameObjects.Rectangle;
+        circle(x: number, y: number, radius?: number, fillColor?: number, alpha?: number): GameObjects.Arc;
+        text(x: number, y: number, text: string | string[], style?: Record<string, unknown>): GameObjects.Text;
+        [key: string]: any;
+      };
+      input: {
+        on(event: string, fn: (...args: any[]) => void): void;
+        keyboard?: { on(event: string, fn: (...args: any[]) => void): void; [key: string]: any };
+        [key: string]: any;
+      };
+      time: {
+        addEvent(config: { delay?: number; loop?: boolean; callback: () => void }): { remove(): void };
+        [key: string]: any;
+      };
+      physics: any;
+      tweens: any;
+      cameras: any;
+      scene: any;
+    }
+    class Game {
+      constructor(config?: Record<string, unknown>);
+      destroy(removeCanvas?: boolean, noReturn?: boolean): void;
+    }
+  }
+  export default Phaser;
+  export const AUTO: number;
+  export const CANVAS: number;
+  export const WEBGL: number;
+  export const Scale: typeof Phaser.Scale;
+  export const Scene: typeof Phaser.Scene;
+  export const Game: typeof Phaser.Game;
+}
 declare module "zod";
 declare module "@hono/zod-validator";
 declare module "@capacitor/core";

@@ -9,6 +9,7 @@ export const SHOWCASE_CATEGORIES = [
   { id: "booking", label: "نوبت‌دهی و خدمات" },
   { id: "business", label: "شرکتی و CRM" },
   { id: "mobile", label: "اپ اندروید (APK)" },
+  { id: "game", label: "بازی (Phaser 3)" },
   { id: "content", label: "آموزش و محتوا" },
 ] as const;
 
@@ -20,6 +21,7 @@ export const VALID_SHOWCASE_CATEGORIES = new Set<ShowcaseCategory>([
   "booking",
   "business",
   "mobile",
+  "game",
   "content",
 ]);
 

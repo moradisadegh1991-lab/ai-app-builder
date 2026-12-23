@@ -9,6 +9,8 @@ import { CAFE_MENU_KIT } from "./kits/cafe-menu";
 import { CLINIC_BOOKING_KIT } from "./kits/clinic-booking";
 import { CORPORATE_LANDING_KIT } from "./kits/corporate-landing";
 import { FIELD_INSPECTOR_KIT } from "./kits/field-inspector";
+import { PHASER_PUZZLE_KIT } from "./kits/phaser-puzzle";
+import { PHASER_RUNNER_KIT } from "./kits/phaser-runner";
 import { SALES_CRM_KIT } from "./kits/sales-crm";
 import { TOMAN_SHOP_KIT } from "./kits/toman-shop";
 import type { StarterKitDefinition } from "./types";
@@ -24,6 +26,8 @@ export const STARTER_KITS: readonly StarterKitDefinition[] = [
   CORPORATE_LANDING_KIT,
   SALES_CRM_KIT,
   FIELD_INSPECTOR_KIT,
+  PHASER_RUNNER_KIT,
+  PHASER_PUZZLE_KIT,
 ];
 
 const KIT_MAP = new Map<StarterKitId, StarterKitDefinition>(STARTER_KITS.map((kit) => [kit.id, kit]));

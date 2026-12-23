@@ -397,6 +397,160 @@ export const Preferences = {
   "@capacitor/camera": `export const Camera = { getPhoto: async () => ({ dataUrl: "" }) }; export const CameraResultType = { DataUrl: "dataUrl", Uri: "uri", Base64: "base64" }; export const CameraSource = { Prompt: "PROMPT", Camera: "CAMERA", Photos: "PHOTOS" }; export const CameraDirection = { Rear: "REAR", Front: "FRONT" };`,
   "@capacitor/local-notifications": `export const LocalNotifications = { schedule: async () => ({ notifications: [] }), requestPermissions: async () => ({ display: "granted" }) };`,
   "@fontsource-variable/vazirmatn": `export {};`,
+  phaser: `
+function toHexColor(c) {
+  if (typeof c === "number") return "#" + c.toString(16).padStart(6, "0");
+  return String(c || "#ffffff");
+}
+export const AUTO = 0;
+export const CANVAS = 1;
+export const WEBGL = 2;
+export const Scale = { FIT: 3, NONE: 0, CENTER_BOTH: 1 };
+export class Scene {
+  constructor(config) {
+    this.key = typeof config === "string" ? config : (config && config.key) || "MainScene";
+    this._objects = [];
+    this._timers = [];
+    this._pointerHandlers = [];
+    this._keyHandlers = [];
+    this.scale = { width: 480, height: 320 };
+    this.add = {
+      rectangle: (x, y, w, h, fillColor, alpha = 1) => {
+        const obj = { kind: "rect", x, y, width: w, height: h, fillColor, alpha, visible: true, setFillStyle(c, a) { this.fillColor = c; if (a !== undefined) this.alpha = a; return this; }, setPosition(nx, ny) { this.x = nx; this.y = ny; return this; }, destroy() { this._destroyed = true; } };
+        this._objects.push(obj);
+        return obj;
+      },
+      circle: (x, y, radius, fillColor, alpha = 1) => {
+        const obj = { kind: "circle", x, y, radius, fillColor, alpha, visible: true, setFillStyle(c, a) { this.fillColor = c; if (a !== undefined) this.alpha = a; return this; }, setPosition(nx, ny) { this.x = nx; this.y = ny; return this; }, destroy() { this._destroyed = true; } };
+        this._objects.push(obj);
+        return obj;
+      },
+      text: (x, y, text, style = {}) => {
+        const obj = { kind: "text", x, y, text: String(text), style, originX: 0, originY: 0, visible: true, setOrigin(ox = 0.5, oy = ox) { this.originX = ox; this.originY = oy; return this; }, setText(t) { this.text = String(t); return this; }, setColor(c) { this.style = { ...this.style, color: c }; return this; }, destroy() { this._destroyed = true; } };
+        this._objects.push(obj);
+        return obj;
+      },
+    };
+    this.input = {
+      on: (ev, cb) => { if (ev === "pointerdown") this._pointerHandlers.push(cb); },
+      keyboard: { on: (ev, cb) => { this._keyHandlers.push({ ev, cb }); } },
+    };
+    this.time = {
+      addEvent: (cfg) => {
+        const entry = { delay: cfg.delay || 1000, elapsed: 0, loop: Boolean(cfg.loop), cb: cfg.callback, removed: false, remove() { this.removed = true; } };
+        this._timers.push(entry);
+        return entry;
+      },
+    };
+  }
+}
+export class Game {
+  constructor(config = {}) {
+    this.config = config;
+    const parent = typeof config.parent === "string" ? document.getElementById(config.parent) : config.parent;
+    const width = config.width || 480;
+    const height = config.height || 320;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    canvas.style.width = "100%";
+    canvas.style.height = "auto";
+    canvas.style.display = "block";
+    canvas.style.borderRadius = "12px";
+    canvas.style.touchAction = "manipulation";
+    if (parent) { parent.innerHTML = ""; parent.appendChild(canvas); }
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d");
+    this.bg = config.backgroundColor || "#0f172a";
+    const sceneDef = Array.isArray(config.scene) ? config.scene[0] : config.scene;
+    let sceneInstance;
+    if (typeof sceneDef === "function") {
+      sceneInstance = new sceneDef();
+    } else {
+      sceneInstance = new Scene("Main");
+      if (sceneDef && typeof sceneDef === "object") {
+        sceneInstance.preload = sceneDef.preload;
+        sceneInstance.create = sceneDef.create;
+        sceneInstance.update = sceneDef.update;
+      }
+    }
+    sceneInstance.scale = { width, height };
+    this.sceneInstance = sceneInstance;
+    this._onPointer = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * width;
+      const y = ((e.clientY - rect.top) / Math.max(1, rect.height)) * height;
+      for (const cb of sceneInstance._pointerHandlers) cb({ x, y });
+    };
+    this._onKeyDown = (e) => {
+      for (const h of sceneInstance._keyHandlers) {
+        if (h.ev === "keydown" || h.ev === "keydown-" + e.code.toUpperCase() || (h.ev === "keydown-SPACE" && e.code === "Space")) {
+          h.cb(e);
+        }
+      }
+    };
+    canvas.addEventListener("pointerdown", this._onPointer);
+    window.addEventListener("keydown", this._onKeyDown);
+    if (typeof sceneInstance.preload === "function") sceneInstance.preload();
+    if (typeof sceneInstance.create === "function") sceneInstance.create();
+    this._destroyed = false;
+    let last = performance.now();
+    const tick = (now) => {
+      if (this._destroyed) return;
+      const dt = Math.min(50, Math.max(0, now - last));
+      last = now;
+      for (const t of sceneInstance._timers) {
+        if (t.removed) continue;
+        t.elapsed += dt;
+        if (t.elapsed >= t.delay) {
+          t.elapsed = 0;
+          if (!t.loop) t.removed = true;
+          if (typeof t.cb === "function") t.cb();
+        }
+      }
+      if (typeof sceneInstance.update === "function") sceneInstance.update(now, dt);
+      const ctx = this.ctx;
+      if (ctx) {
+        ctx.fillStyle = this.bg;
+        ctx.fillRect(0, 0, width, height);
+        sceneInstance._objects = sceneInstance._objects.filter((o) => !o._destroyed);
+        for (const o of sceneInstance._objects) {
+          if (!o.visible) continue;
+          ctx.save();
+          ctx.globalAlpha = o.alpha ?? 1;
+          if (o.kind === "rect") {
+            ctx.fillStyle = toHexColor(o.fillColor);
+            ctx.fillRect(o.x - o.width / 2, o.y - o.height / 2, o.width, o.height);
+          } else if (o.kind === "circle") {
+            ctx.fillStyle = toHexColor(o.fillColor);
+            ctx.beginPath();
+            ctx.arc(o.x, o.y, o.radius, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (o.kind === "text") {
+            ctx.fillStyle = o.style?.color || "#f8fafc";
+            ctx.font = (o.style?.fontStyle || "700") + " " + (o.style?.fontSize || "16px") + " " + (o.style?.fontFamily || "Vazirmatn, sans-serif");
+            ctx.textAlign = o.originX === 0.5 ? "center" : o.originX === 1 ? "right" : "left";
+            ctx.textBaseline = o.originY === 0.5 ? "middle" : "top";
+            ctx.fillText(o.text, o.x, o.y);
+          }
+          ctx.restore();
+        }
+      }
+      this._raf = requestAnimationFrame(tick);
+    };
+    this._raf = requestAnimationFrame(tick);
+  }
+  destroy() {
+    this._destroyed = true;
+    if (this._raf) cancelAnimationFrame(this._raf);
+    this.canvas.removeEventListener("pointerdown", this._onPointer);
+    window.removeEventListener("keydown", this._onKeyDown);
+    if (this.canvas.parentNode) this.canvas.parentNode.removeChild(this.canvas);
+  }
+}
+const Phaser = { AUTO, CANVAS, WEBGL, Scale, Scene, Game };
+export default Phaser;
+`,
 };
 
 function escapeHtml(value: string): string {

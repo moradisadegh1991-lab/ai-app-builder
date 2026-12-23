@@ -924,6 +924,35 @@ export function NewProjectForm() {
     }
   }
 
+  async function launchPhaserGameKit(
+    kitId: "phaser-runner" | "phaser-puzzle",
+    defaultIdea: string,
+    defaultName: string,
+  ) {
+    setBusy(true);
+    setError(null);
+    try {
+      const { id, remixed } = await api<{ id: string; remixed?: boolean }>("/api/projects", {
+        method: "POST",
+        body: JSON.stringify({
+          idea: defaultIdea,
+          attachments: [],
+          name: defaultName,
+          kind: "app",
+          template: "capacitor",
+          needsCloud: false,
+          hosting: "none",
+          aiProvider,
+          starterKitId: kitId,
+        }),
+      });
+      router.push(remixed ? `/projects/${id}#code` : `/projects/${id}`);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
   function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
     if (!isLastStep) {
       event.preventDefault();
@@ -1280,7 +1309,7 @@ export function NewProjectForm() {
           <div className="flex w-full items-center justify-between gap-2">
             <span className="text-sm font-extrabold text-fg">استودیو بازی‌سازی</span>
             <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
-              به‌زودی / بتا
+              بتا فعال · Phaser 3
             </span>
           </div>
           <p className="mt-1 text-xs leading-6 text-muted">
@@ -1290,18 +1319,82 @@ export function NewProjectForm() {
       </div>
 
       {studioCategory === "game" ? (
-        <div dir="rtl" className="rounded-3xl border border-amber-400/30 bg-amber-500/10 p-6 text-start">
-          <h3 className="text-base font-extrabold text-fg">استودیو بازی‌سازی اختصاصی (مبتنی بر Phaser 3) به‌زودی فعال می‌شود</h3>
-          <p className="mt-2 text-xs leading-7 text-fg-2">
-            برای تضمین نرخ فریم روان، فیزیک دقیق و تجربه کاربری استاندارد بازی‌های موبایل و وب، موتور بازی‌سازی Idea2App به‌صورت مجزا بر پایه <strong>Phaser 3</strong> طراحی شده و به‌زودی در نسخه بتا در دسترس قرار می‌گیرد. برای ساخت اپلیکیشن‌ها و وب‌سایت‌های کسب‌وکار، لطفاً از دسته «اپ و سایت کسب‌وکار» استفاده کنید.
-          </p>
-          <button
-            type="button"
-            onClick={() => setStudioCategory("business")}
-            className="btn-primary btn-sm mt-4"
-          >
-            بازگشت به ساخت اپ و سایت کسب‌وکار
-          </button>
+        <div dir="rtl" className="space-y-4 rounded-3xl border border-amber-400/30 bg-amber-500/10 p-6 text-start">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-extrabold text-fg">استودیو بازی‌سازی اختصاصی (مبتنی بر Phaser 3 — بتا)</h3>
+              <p className="mt-1 text-xs leading-6 text-fg-2">
+                قالب بازی را انتخاب کنید تا بلافاصله با موتور <strong>Phaser 3</strong> ساخته شود؛ سپس می‌توانید با هوش مصنوعی مراحل، گرافیک و قوانین آن را شخصی‌سازی کرده و خروجی وب یا اندروید (APK) بگیرید.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStudioCategory("business")}
+              className="btn-secondary btn-sm shrink-0"
+            >
+              بازگشت به اپ و سایت کسب‌وکار
+            </button>
+          </div>
+
+          {error ? (
+            <div role="alert" className="rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+              {error}
+            </div>
+          ) : null}
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="flex flex-col justify-between gap-3 rounded-2xl border border-line bg-surface p-4">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-black text-fg">دونده کویر (Desert Runner)</span>
+                  <span className="badge badge-warning text-[10px]">اکشن / رکوردی</span>
+                </div>
+                <p className="mt-1.5 text-xs leading-6 text-muted">
+                  بازی دوبعدی ۶۰ فریم با فیزیک پرش، جمع‌آوری سکه، موانع پویا، کنترل لمسی موبایل + صفحه‌کلید و ذخیره بهترین رکورد.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void launchPhaserGameKit(
+                    "phaser-runner",
+                    "یک بازی دوبعدی اکشن و رکوردی به نام «دونده کویر» با موتور Phaser 3 شامل فیزیک پرش، جمع‌آوری سکه، موانع پویا، افزایش تدریجی سرعت، کنترل لمسی موبایل و صفحه‌کلید و ذخیره بهترین رکورد.",
+                    "دونده کویر",
+                  )
+                }
+                className="btn-primary btn-sm w-full"
+              >
+                {busy ? "در حال ساخت بازی..." : "ساخت فوری و پیش‌نمایش زنده (Phaser 3)"}
+              </button>
+            </div>
+
+            <div className="flex flex-col justify-between gap-3 rounded-2xl border border-line bg-surface p-4">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-black text-fg">برج جواهرات (Gem Match)</span>
+                  <span className="badge badge-info text-[10px]">پازل Match-3</span>
+                </div>
+                <p className="mt-1.5 text-xs leading-6 text-muted">
+                  بازی پازل دوبعدی با شبکه ۶×۶ جواهرات رنگی، جابه‌جایی لمسی، تشخیص ردیف ۳تایی، شمارش حرکت و ذخیره رکورد.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void launchPhaserGameKit(
+                    "phaser-puzzle",
+                    "یک بازی پازل Match-3 به نام «برج جواهرات» با موتور Phaser 3 شامل شبکه ۶×۶ جواهرات رنگی، جابه‌جایی لمسی، تشخیص ردیف‌های سه‌تایی افقی و عمودی، شمارش حرکات باقی‌مانده و ذخیره رکورد.",
+                    "برج جواهرات",
+                  )
+                }
+                className="btn-primary btn-sm w-full"
+              >
+                {busy ? "در حال ساخت بازی..." : "ساخت فوری و پیش‌نمایش زنده (Phaser 3)"}
+              </button>
+            </div>
+          </div>
         </div>
       ) : null}
 
