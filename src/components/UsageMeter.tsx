@@ -112,6 +112,13 @@ export function UsageMeter({ usage }: { usage: UsageSummary }) {
   const isFreePlan = usage.plan.id === "free" && !isUnlimited;
 
   if (isFreePlan) {
+    const trial = usage.freeTrial;
+    const consumed = trial?.consumedProducts ?? 0;
+    const maxProducts = trial?.maxProducts ?? 1;
+    const daysRemaining = trial?.daysRemaining ?? 7;
+    const isExpired = trial?.isExpired ?? false;
+    const isExhausted = trial?.isExhausted ?? false;
+
     return (
       <section dir="rtl" className="card flex flex-col gap-3 text-start text-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -125,6 +132,16 @@ export function UsageMeter({ usage }: { usage: UsageSummary }) {
           <Link href="/pricing" className="btn-primary btn-sm shrink-0">
             ارتقای طرح و شارژ کیف پول
           </Link>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs">
+          <span className={`badge ${isExhausted ? "badge-warning" : "badge-success"}`}>
+            محصول رایگان: {formatLocalizedNumber(consumed, "fa")} از {formatLocalizedNumber(maxProducts, "fa")}
+          </span>
+          <span className={`badge ${isExpired ? "badge-danger" : ""}`}>
+            {isExpired
+              ? "مهلت ۷ روزه به پایان رسیده"
+              : `${formatLocalizedNumber(daysRemaining, "fa")} روز باقی‌مانده از دوره ۷ روزه`}
+          </span>
         </div>
       </section>
     );

@@ -7,6 +7,7 @@ import { getUserQuotaOverride, resolveUserRole } from "../platform/config";
 import { isDeveloperEmail } from "../platform/developer";
 import { queryRows } from "../workflows/sql";
 import { convertLegacyBonus, creditBalance } from "./token-credits";
+import { getFreeTrialStatus, type FreeTrialStatus } from "./free-trial";
 
 export interface ActivePlan {
   plan: Plan;
@@ -106,6 +107,8 @@ export interface UsageSummary {
   creditTokens: number;
   window: { used: number; limit: number; resetsAt: string | null };
   week: { used: number; limit: number; resetsAt: string | null };
+  /** 1-product / 7-day free trial status (persists across project deletions). */
+  freeTrial?: FreeTrialStatus;
 }
 
 /**
@@ -135,12 +138,13 @@ export async function usageSummary(userId: string): Promise<UsageSummary> {
   const weekMs = 7 * 24 * 60 * 60_000;
   const windowStart = new Date(Date.now() - windowMs);
   const weekStart = new Date(Date.now() - weekMs);
-  const [windowUsed, weekUsed, windowFirst, weekFirst, credit] = await Promise.all([
+  const [windowUsed, weekUsed, windowFirst, weekFirst, credit, freeTrial] = await Promise.all([
     tokensSince(userId, windowStart),
     tokensSince(userId, weekStart),
     oldestSince(userId, windowStart),
     oldestSince(userId, weekStart),
     isDeveloper ? Promise.resolve(0) : creditBalance(userId),
+    plan.id === "free" && !isDeveloper ? getFreeTrialStatus(userId).catch(() => undefined) : Promise.resolve(undefined),
   ]);
   return {
     plan,
@@ -156,5 +160,6 @@ export async function usageSummary(userId: string): Promise<UsageSummary> {
       limit: effectiveWeekLimit,
       resetsAt: weekFirst ? new Date(weekFirst.getTime() + weekMs).toISOString() : null,
     },
+    freeTrial,
   };
 }

@@ -507,11 +507,6 @@ export function AgentTeamPanel({
                   ) : (
                     <span />
                   )}
-                  {task.model && (
-                    <span className="truncate font-mono text-faint" dir="ltr">
-                      {task.model}
-                    </span>
-                  )}
                 </div>
               </div>
             </li>
@@ -683,34 +678,8 @@ export function AgentTeamPanel({
         </details>
       )}
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-[11px] leading-6 text-muted" aria-live="polite">
-        <span>
-          {cost.pricedCalls
-            ? pickLang(
-                lang,
-                `هزینهٔ تخمینی مصرف هوش مصنوعی: ${formatLocalizedToman(cost.estimatedToman, lang)}`,
-                `التكلفة التقديرية لاستخدام الذكاء الاصطناعي: ${formatLocalizedToman(cost.estimatedToman, lang)}`,
-                `Estimated AI usage cost: ${formatLocalizedToman(cost.estimatedToman, lang)}`,
-              )
-            : pickLang(lang, "هزینهٔ تخمینی ثبت‌شده ندارد", "لا توجد تكلفة تقديرية مسجّلة", "No estimated cost recorded")}
-          {cost.unpricedCalls > 0 &&
-            pickLang(
-              lang,
-              ` · ${formatLocalizedNumber(cost.unpricedCalls, lang)} درخواست بدون نرخ تأییدشده`,
-              ` · ${formatLocalizedNumber(cost.unpricedCalls, lang)} طلب بدون تسعيرة معتمدة`,
-              ` · ${formatLocalizedNumber(cost.unpricedCalls, lang)} unpriced calls`,
-            )}
-          {cost.heldCalls > 0 &&
-            pickLang(
-              lang,
-              ` · ${formatLocalizedNumber(cost.heldCalls, lang)} درخواست در حال تسویه`,
-              ` · ${formatLocalizedNumber(cost.heldCalls, lang)} طلب قيد التسوية`,
-              ` · ${formatLocalizedNumber(cost.heldCalls, lang)} pending settlement`,
-            )}
-          {pickLang(lang, " (برآورد غیرنهایی)", " (تقدير غير نهائي)", " (non-final estimate)")}
-        </span>
-
-        {active && (
+      {active && (
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3 text-[11px] leading-6 text-muted" aria-live="polite">
           <Button
             type="button"
             destructive
@@ -743,8 +712,8 @@ export function AgentTeamPanel({
               ? pickLang(lang, "در حال توقف…", "جارٍ الإيقاف…", "Stopping…")
               : pickLang(lang, "توقف اجرای تیم", "إيقاف عمل الفريق", "Stop team run")}
           </Button>
-        )}
-      </div>
+        </div>
+      )}
 
       {cancelError && (
         <p role="alert" className="mt-2 text-xs leading-6 text-danger-fg">

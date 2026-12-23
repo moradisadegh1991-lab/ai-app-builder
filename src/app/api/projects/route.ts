@@ -5,6 +5,7 @@ import { AI_PROVIDERS } from "@/lib/ai";
 import { db, schema } from "@/lib/db";
 import { attachmentsSchema } from "@/lib/attachments";
 import { activePlan } from "@/lib/billing/subscription";
+import { consumeFreeTrialProductAtomic } from "@/lib/billing/free-trial";
 import { HttpError, handleRoute, readJson } from "@/lib/http";
 import { enforce } from "@/lib/rate-limit";
 import { requireApiUser } from "@/lib/session";
@@ -69,7 +70,11 @@ export async function POST(request: Request) {
     if (!isDeveloper) {
       await enforce("project-create", user.id, 20, 3600, "ساخت پروژه");
     }
-    if (plan.maxProjects !== null) {
+    if (!isDeveloper && plan.id === "free") {
+      // Atomic 1-product / 7-day free trial enforcement (SELECT ... FOR UPDATE).
+      // Persists on users table so deleting projects never resets the free quota.
+      await consumeFreeTrialProductAtomic(user.id);
+    } else if (plan.maxProjects !== null) {
       const [row] = await db()
         .select({ value: count() })
         .from(schema.projects)

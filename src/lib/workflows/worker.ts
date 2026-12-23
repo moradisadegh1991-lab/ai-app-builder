@@ -4,6 +4,7 @@ import { env } from "../env";
 import { runAgents, type AgentContext, type AgentResult } from "../agents/orchestrator";
 import { verifyInSandbox } from "../agents/sandbox";
 import { classifyBuildError } from "../local-apk-builder";
+import { refundFreeTrialOnInfraError } from "../billing/free-trial";
 import {
   currentGeneration,
   fixRoundsSinceGreen,
@@ -82,6 +83,9 @@ async function fail(run: ClaimedRun, error: unknown) {
     update agent_tasks set status='failed',error=coalesce(error,${message}),updated_at=now()
     where run_id=${run.id} and status='running' and exists(select 1 from failed)
   ) update projects set last_error=${message},updated_at=now() where id in(select project_id from failed)`);
+  if (classifyBuildError(message) === "infra_error") {
+    await refundFreeTrialOnInfraError(run.user_id, message).catch(() => {});
+  }
 }
 
 async function requeueRecoverable(run: ClaimedRun, error: unknown) {

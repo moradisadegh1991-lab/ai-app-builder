@@ -755,9 +755,9 @@ function localizePrimaryState(
               ? pickLang(lang, base.statusText, "قيد التنفيذ", "In progress")
               : pickLang(
                   lang,
-                  base.statusText,
-                  `المرحلة ${formatLocalizedNumber(Math.min(base.completedSteps + 1, base.totalSteps), lang)} من ${formatLocalizedNumber(base.totalSteps, lang)}`,
-                  `Step ${formatLocalizedNumber(Math.min(base.completedSteps + 1, base.totalSteps), lang)} of ${formatLocalizedNumber(base.totalSteps, lang)}`,
+                  `${formatLocalizedNumber(base.completedSteps, lang)} از ${formatLocalizedNumber(base.totalSteps, lang)} مرحله تکمیل‌شده`,
+                  `${formatLocalizedNumber(base.completedSteps, lang)} من ${formatLocalizedNumber(base.totalSteps, lang)} مراحل مكتملة`,
+                  `${formatLocalizedNumber(base.completedSteps, lang)} of ${formatLocalizedNumber(base.totalSteps, lang)} steps completed`,
                 ),
     errorSummary,
     errorSolution,

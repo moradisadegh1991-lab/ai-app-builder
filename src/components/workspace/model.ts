@@ -581,7 +581,7 @@ export function workspacePrimaryState(
             ? "در انتظار تأیید بازبینی"
             : next.running
               ? "در حال اجرا"
-              : `مرحله ${Math.min(completedSteps + 1, totalSteps).toLocaleString("fa-IR")} از ${totalSteps.toLocaleString("fa-IR")}`,
+              : `${completedSteps.toLocaleString("fa-IR")} از ${totalSteps.toLocaleString("fa-IR")} مرحله تکمیل‌شده`,
     errorSummary,
     errorSolution,
     failedStageLabel: null,
