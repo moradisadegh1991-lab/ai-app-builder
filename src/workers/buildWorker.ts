@@ -8,6 +8,7 @@ import { eq } from "drizzle-orm";
 import { grantRemixPublishReward } from "@/growth/remix";
 import { db, schema } from "@/lib/db";
 import { env } from "@/lib/env";
+import { getRuntimeStoragePreviewSettings } from "@/lib/platform/settings-store";
 import { scanProjectFiles, SecurityGateError, type ScannableFiles } from "@/security/scanner";
 
 const execFileAsync = promisify(execFile);
@@ -237,34 +238,43 @@ async function collectFilesRecursively(dir: string, baseDir = dir): Promise<stri
   return results;
 }
 
-function createS3UploaderFromEnv(): NonNullable<BuildWorkerDeps["uploadDistObject"]> {
-  const endpoint = env.s3Endpoint();
-  const bucket = env.s3Bucket();
-  const accessKeyId = env.s3AccessKeyId();
-  const secretAccessKey = env.s3SecretAccessKey();
+async function createS3UploaderRuntime(): Promise<{
+  upload: NonNullable<BuildWorkerDeps["uploadDistObject"]>;
+  publicBaseUrl: string | undefined;
+}> {
+  const runtime = await getRuntimeStoragePreviewSettings().catch(() => null);
+  const endpoint = runtime?.s3Endpoint || env.s3Endpoint();
+  const region = runtime?.s3Region || env.s3Region();
+  const bucket = runtime?.s3Bucket || env.s3Bucket();
+  const accessKeyId = runtime?.s3AccessKeyId || env.s3AccessKeyId();
+  const secretAccessKey = runtime?.s3SecretAccessKey || env.s3SecretAccessKey();
+  const publicBaseUrl = runtime?.s3PublicBaseUrl || env.s3PublicBaseUrl();
 
   if (!bucket || !accessKeyId || !secretAccessKey) {
     throw new Error(
-      "S3 object storage is not configured. Set S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY (and S3_ENDPOINT if using S3-compatible storage).",
+      "S3 object storage is not configured. Configure S3 in /admin/keys or set S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY (and S3_ENDPOINT if using S3-compatible storage).",
     );
   }
 
   const client = new S3Client({
-    region: env.s3Region(),
+    region,
     ...(endpoint ? { endpoint, forcePathStyle: true } : {}),
     credentials: { accessKeyId, secretAccessKey },
   });
 
-  return async ({ key, body, contentType, cacheControl }) => {
-    await client.send(
-      new PutObjectCommand({
-        Bucket: bucket,
-        Key: key,
-        Body: body,
-        ContentType: contentType,
-        CacheControl: cacheControl,
-      }),
-    );
+  return {
+    publicBaseUrl,
+    upload: async ({ key, body, contentType, cacheControl }) => {
+      await client.send(
+        new PutObjectCommand({
+          Bucket: bucket,
+          Key: key,
+          Body: body,
+          ContentType: contentType,
+          CacheControl: cacheControl,
+        }),
+      );
+    },
   };
 }
 
@@ -329,7 +339,8 @@ export async function processBuildJob(
       throw new Error("Build finished but produced no files in dist/");
     }
 
-    const uploader = deps.uploadDistObject ?? createS3UploaderFromEnv();
+    const runtimeUploader = deps.uploadDistObject ? null : await createS3UploaderRuntime();
+    const uploader = deps.uploadDistObject ?? runtimeUploader!.upload;
     const s3Prefix = `sites/${safeProjectId}/`;
     const uploadedFiles: string[] = [];
 
@@ -358,7 +369,7 @@ export async function processBuildJob(
       });
     }
 
-    const publicBase = env.s3PublicBaseUrl();
+    const publicBase = runtimeUploader?.publicBaseUrl || env.s3PublicBaseUrl();
     return {
       projectId: payload.projectId,
       jobId: payload.jobId,

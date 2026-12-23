@@ -6,6 +6,7 @@ import { isPricingAdmin } from "@/lib/ai/admin-pricing";
 import {
   getRuntimeAiGatewaySettings,
   getRuntimeMultiGatewaySettings,
+  getRuntimeStoragePreviewSettings,
 } from "@/lib/platform/settings-store";
 import { requirePageUser } from "@/lib/session";
 
@@ -17,9 +18,10 @@ export default async function AdminKeysPage() {
     redirect("/dashboard");
   }
 
-  const [gw, ai] = await Promise.all([
+  const [gw, ai, storage] = await Promise.all([
     getRuntimeMultiGatewaySettings(true),
     getRuntimeAiGatewaySettings(true),
+    getRuntimeStoragePreviewSettings(true),
   ]);
 
   return (
@@ -79,6 +81,18 @@ export default async function AdminKeysPage() {
               anthropicApiKeyMasked: ai.anthropicApiKeyMasked,
               hasGeminiApiKey: ai.hasGeminiApiKey,
               geminiApiKeyMasked: ai.geminiApiKeyMasked,
+            },
+            storage: {
+              s3Endpoint: storage.s3Endpoint,
+              s3Region: storage.s3Region,
+              s3Bucket: storage.s3Bucket,
+              s3PublicBaseUrl: storage.s3PublicBaseUrl,
+              hasS3AccessKeyId: storage.hasS3AccessKeyId,
+              s3AccessKeyIdMasked: storage.s3AccessKeyIdMasked,
+              hasS3SecretAccessKey: storage.hasS3SecretAccessKey,
+              s3SecretAccessKeyMasked: storage.s3SecretAccessKeyMasked,
+              s3Source: storage.s3Source,
+              sandpackBundlerUrl: storage.sandpackBundlerUrl,
             },
           }}
         />

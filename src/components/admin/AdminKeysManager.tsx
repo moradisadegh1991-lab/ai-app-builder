@@ -45,6 +45,18 @@ export interface AdminKeysPayload {
     hasGeminiApiKey: boolean;
     geminiApiKeyMasked: string;
   };
+  storage: {
+    s3Endpoint: string;
+    s3Region: string;
+    s3Bucket: string;
+    s3PublicBaseUrl: string;
+    hasS3AccessKeyId: boolean;
+    s3AccessKeyIdMasked: string;
+    hasS3SecretAccessKey: boolean;
+    s3SecretAccessKeyMasked: string;
+    s3Source: "db" | "env" | "none";
+    sandpackBundlerUrl: string;
+  };
 }
 
 function sourceBadge(source: "db" | "env" | "none") {
@@ -55,7 +67,7 @@ function sourceBadge(source: "db" | "env" | "none") {
 
 export function AdminKeysManager({ initial }: { initial: AdminKeysPayload }) {
   const [data, setData] = useState<AdminKeysPayload>(initial);
-  const [saving, setSaving] = useState<"gateways" | "ai" | null>(null);
+  const [saving, setSaving] = useState<"gateways" | "ai" | "storage" | "test-s3" | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Payment gateway form inputs
@@ -83,6 +95,68 @@ export function AdminKeysManager({ initial }: { initial: AdminKeysPayload }) {
   const [openaiApiKey, setOpenaiApiKey] = useState("");
   const [anthropicApiKey, setAnthropicApiKey] = useState("");
   const [geminiApiKey, setGeminiApiKey] = useState("");
+
+  // S3 object storage & live preview bundler settings
+  const [s3Endpoint, setS3Endpoint] = useState(initial.storage.s3Endpoint);
+  const [s3Region, setS3Region] = useState(initial.storage.s3Region);
+  const [s3Bucket, setS3Bucket] = useState(initial.storage.s3Bucket);
+  const [s3PublicBaseUrl, setS3PublicBaseUrl] = useState(initial.storage.s3PublicBaseUrl);
+  const [s3AccessKeyId, setS3AccessKeyId] = useState("");
+  const [s3SecretAccessKey, setS3SecretAccessKey] = useState("");
+  const [sandpackBundlerUrl, setSandpackBundlerUrl] = useState(initial.storage.sandpackBundlerUrl);
+
+  async function saveStorageSettings(extra?: { clearAccess?: boolean; clearSecret?: boolean }) {
+    setSaving("storage");
+    setNotice(null);
+    try {
+      const res = await fetch("/api/admin/keys", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          storage: {
+            s3Endpoint: s3Endpoint.trim(),
+            s3Region: s3Region.trim() || "ir-thr-at1",
+            s3Bucket: s3Bucket.trim(),
+            s3PublicBaseUrl: s3PublicBaseUrl.trim(),
+            s3AccessKeyId: s3AccessKeyId.trim() || undefined,
+            clearS3AccessKeyId: extra?.clearAccess,
+            s3SecretAccessKey: s3SecretAccessKey.trim() || undefined,
+            clearS3SecretAccessKey: extra?.clearSecret,
+            sandpackBundlerUrl: sandpackBundlerUrl.trim(),
+          },
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "ذخیره تنظیمات S3 ناموفق بود.");
+      setData(json);
+      setS3AccessKeyId("");
+      setS3SecretAccessKey("");
+      setNotice({ ok: true, text: "تنظیمات فضای ذخیره‌سازی S3 و سرور پیش‌نمایش زنده با رمزنگاری ذخیره شد." });
+    } catch (err) {
+      setNotice({ ok: false, text: err instanceof Error ? err.message : "خطا در ذخیره تنظیمات S3" });
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function testS3Connection() {
+    setSaving("test-s3");
+    setNotice(null);
+    try {
+      const res = await fetch("/api/admin/keys", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "test-s3" }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "تست اتصال S3 ناموفق بود.");
+      setNotice({ ok: true, text: json.message || "اتصال به فضای ذخیره‌سازی S3 با موفقیت تأیید شد." });
+    } catch (err) {
+      setNotice({ ok: false, text: err instanceof Error ? err.message : "خطا در تست اتصال S3" });
+    } finally {
+      setSaving(null);
+    }
+  }
 
   async function saveGateways(extra?: {
     clearZibal?: boolean;
@@ -120,7 +194,7 @@ export function AdminKeysManager({ initial }: { initial: AdminKeysPayload }) {
       });
       const json = (await res.json()) as AdminKeysPayload & { error?: string };
       if (!res.ok) throw new Error(json.error ?? "ذخیره تنظیمات درگاه‌ها ناموفق بود.");
-      setData({ gateways: json.gateways, ai: json.ai });
+      setData({ gateways: json.gateways, ai: json.ai, storage: json.storage });
       setZibalMerchantId("");
       setZarinpalMerchantId("");
       setOxapayKey("");
@@ -163,7 +237,7 @@ export function AdminKeysManager({ initial }: { initial: AdminKeysPayload }) {
       });
       const json = (await res.json()) as AdminKeysPayload & { error?: string };
       if (!res.ok) throw new Error(json.error ?? "ذخیره کلیدهای هوش مصنوعی ناموفق بود.");
-      setData({ gateways: json.gateways, ai: json.ai });
+      setData({ gateways: json.gateways, ai: json.ai, storage: json.storage });
       setGatewayApiKey("");
       setAvalaiApiKey("");
       setOpenrouterApiKey("");
@@ -452,6 +526,146 @@ export function AdminKeysManager({ initial }: { initial: AdminKeysPayload }) {
               />
             </div>
           ))}
+        </div>
+      </section>
+
+      {/* SECTION 3: S3 Static Hosting & Live Preview Bundler */}
+      <section className="rounded-3xl border border-line bg-surface p-6 shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span className="eyebrow">انتشار استاتیک پروژه‌ها (S3 / CDN) و پیش‌نمایش زنده</span>
+            <h2 className="mt-1 text-lg font-black text-fg">فضای ذخیره‌سازی S3 و ساب‌دامین پیش‌نمایش</h2>
+            <p className="mt-1 text-xs text-muted">
+              خروجی استاتیک پروژه‌ها (dist/) بدون مصرف پهنای باند سرور اصلی روی باکت S3 بارگذاری می‌شود. وضعیت فعلی کلیدها:{" "}
+              <span className="font-semibold text-fg">{sourceBadge(data.storage.s3Source)}</span>
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={saving !== null}
+              onClick={() => testS3Connection()}
+              className="btn-secondary btn-sm"
+            >
+              {saving === "test-s3" ? "در حال تست اتصال..." : "تست اتصال زنده S3"}
+            </button>
+            <button
+              type="button"
+              disabled={saving !== null}
+              onClick={() => saveStorageSettings()}
+              className="btn-primary btn-sm"
+            >
+              {saving === "storage" ? "در حال ذخیره..." : "ذخیره تنظیمات S3 و پیش‌نمایش"}
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-5 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs font-bold text-fg">نشانی S3 Endpoint</label>
+            <input
+              type="url"
+              dir="ltr"
+              value={s3Endpoint}
+              onChange={(e) => setS3Endpoint(e.target.value)}
+              placeholder="https://<account>.r2.cloudflarestorage.com"
+              className="input w-full text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold text-fg">ناحیه (Region)</label>
+            <input
+              type="text"
+              dir="ltr"
+              value={s3Region}
+              onChange={(e) => setS3Region(e.target.value)}
+              placeholder="auto یا ir-thr-at1"
+              className="input w-full text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold text-fg">نام باکت (Bucket)</label>
+            <input
+              type="text"
+              dir="ltr"
+              value={s3Bucket}
+              onChange={(e) => setS3Bucket(e.target.value)}
+              placeholder="ideaapp-sites"
+              className="input w-full text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold text-fg">نشانی عمومی CDN / باکت</label>
+            <input
+              type="url"
+              dir="ltr"
+              value={s3PublicBaseUrl}
+              onChange={(e) => setS3PublicBaseUrl(e.target.value)}
+              placeholder="https://sites.anzanagenticai.ir"
+              className="input w-full text-xs"
+            />
+          </div>
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="text-xs font-bold text-fg">S3 Access Key ID</label>
+              {data.storage.hasS3AccessKeyId ? (
+                <button
+                  type="button"
+                  onClick={() => saveStorageSettings({ clearAccess: true })}
+                  className="text-[10px] font-semibold text-rose-400 hover:underline"
+                >
+                  حذف
+                </button>
+              ) : null}
+            </div>
+            <input
+              type="password"
+              dir="ltr"
+              value={s3AccessKeyId}
+              onChange={(e) => setS3AccessKeyId(e.target.value)}
+              placeholder={data.storage.hasS3AccessKeyId ? `تنظیم‌شده (${data.storage.s3AccessKeyIdMasked})` : "Access Key ID"}
+              className="input w-full text-xs"
+            />
+          </div>
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="text-xs font-bold text-fg">S3 Secret Access Key</label>
+              {data.storage.hasS3SecretAccessKey ? (
+                <button
+                  type="button"
+                  onClick={() => saveStorageSettings({ clearSecret: true })}
+                  className="text-[10px] font-semibold text-rose-400 hover:underline"
+                >
+                  حذف
+                </button>
+              ) : null}
+            </div>
+            <input
+              type="password"
+              dir="ltr"
+              value={s3SecretAccessKey}
+              onChange={(e) => setS3SecretAccessKey(e.target.value)}
+              placeholder={data.storage.hasS3SecretAccessKey ? `تنظیم‌شده (${data.storage.s3SecretAccessKeyMasked})` : "Secret Access Key"}
+              className="input w-full text-xs"
+            />
+          </div>
+        </div>
+
+        <div className="mt-4 border-t border-line pt-4">
+          <label className="mb-1 block text-xs font-bold text-fg">
+            نشانی سرور پیش‌نمایش زنده (Self-Hosted Sandpack Bundler)
+          </label>
+          <input
+            type="url"
+            dir="ltr"
+            value={sandpackBundlerUrl}
+            onChange={(e) => setSandpackBundlerUrl(e.target.value)}
+            placeholder="https://bundler.anzanagenticai.ir"
+            className="input w-full max-w-xl text-xs"
+          />
+          <p className="mt-1.5 text-[11px] text-muted">
+            مسیریابی Caddy روی سرور برای <span dir="ltr" className="font-mono">bundler.anzanagenticai.ir</span> آماده است؛ پس از ثبت رکورد DNS نوع A به آی‌پی سرور، گواهی HTTPS به‌صورت خودکار صادر می‌شود.
+          </p>
         </div>
       </section>
     </div>

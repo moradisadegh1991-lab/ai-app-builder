@@ -7,8 +7,10 @@ import {
   clearRuntimeKeyCaches,
   getRuntimeAiGatewaySettings,
   getRuntimeMultiGatewaySettings,
+  getRuntimeStoragePreviewSettings,
   saveRuntimeAiGatewaySettings,
   saveRuntimeMultiGatewaySettings,
+  saveRuntimeStoragePreviewSettings,
 } from "../src/lib/platform/settings-store";
 
 const h = vi.hoisted(() => ({ database: null as unknown }));
@@ -100,5 +102,43 @@ describe("Encrypted Runtime Gateway & AI Keys Store", () => {
     const reloaded = await getRuntimeAiGatewaySettings(true);
     expect(reloaded.standardModel).toBe("tier-standard");
     expect(reloaded.avalaiApiKey).toBe("aa-avalai-secret-key");
+  });
+
+  it("encrypts, masks, retrieves, and clears S3 object storage & Sandpack bundler settings", async () => {
+    const saved = await saveRuntimeStoragePreviewSettings(adminId, {
+      s3Endpoint: "https://account123.r2.cloudflarestorage.com/",
+      s3Region: "auto",
+      s3Bucket: "ideaapp-sites",
+      s3PublicBaseUrl: "https://sites.anzanagenticai.ir/",
+      s3AccessKeyId: "AKIA-TEST-ACCESS-KEY-1234",
+      s3SecretAccessKey: "SECRET-TEST-KEY-9876543210",
+      sandpackBundlerUrl: "https://bundler.anzanagenticai.ir/",
+    });
+
+    expect(saved.s3Endpoint).toBe("https://account123.r2.cloudflarestorage.com");
+    expect(saved.s3Region).toBe("auto");
+    expect(saved.s3Bucket).toBe("ideaapp-sites");
+    expect(saved.s3PublicBaseUrl).toBe("https://sites.anzanagenticai.ir");
+    expect(saved.sandpackBundlerUrl).toBe("https://bundler.anzanagenticai.ir");
+    expect(saved.s3Source).toBe("db");
+    expect(saved.s3AccessKeyId).toBe("AKIA-TEST-ACCESS-KEY-1234");
+    expect(saved.s3AccessKeyIdMasked).not.toBe("AKIA-TEST-ACCESS-KEY-1234");
+    expect(saved.s3SecretAccessKey).toBe("SECRET-TEST-KEY-9876543210");
+    expect(saved.s3SecretAccessKeyMasked).not.toBe("SECRET-TEST-KEY-9876543210");
+
+    const cleared = await saveRuntimeStoragePreviewSettings(adminId, {
+      s3Endpoint: "https://account123.r2.cloudflarestorage.com",
+      s3Region: "auto",
+      s3Bucket: "ideaapp-sites",
+      s3PublicBaseUrl: "https://sites.anzanagenticai.ir",
+      clearS3SecretAccessKey: true,
+      sandpackBundlerUrl: "https://bundler.anzanagenticai.ir",
+    });
+    expect(cleared.hasS3AccessKeyId).toBe(true);
+    expect(cleared.hasS3SecretAccessKey).toBe(false);
+
+    const reloaded = await getRuntimeStoragePreviewSettings(true);
+    expect(reloaded.s3Bucket).toBe("ideaapp-sites");
+    expect(reloaded.hasS3SecretAccessKey).toBe(false);
   });
 });

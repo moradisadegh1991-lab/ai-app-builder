@@ -263,6 +263,7 @@ export async function getRuntimeUsdToToman(): Promise<number> {
 
 const MULTI_GATEWAY_KEY = "multi_gateway_secrets";
 const AI_GATEWAY_KEYS = "ai_gateway_keys";
+const STORAGE_PREVIEW_KEYS = "storage_preview_settings";
 const CACHE_TTL_MS = 15_000;
 
 export type RuntimeSecretSource = "db" | "env" | "none";
@@ -322,12 +323,29 @@ export interface RuntimeAiGatewaySettings {
   geminiApiKeyMasked: string;
 }
 
+export interface RuntimeStoragePreviewSettings {
+  s3Endpoint: string;
+  s3Region: string;
+  s3Bucket: string;
+  s3PublicBaseUrl: string;
+  s3AccessKeyId: string;
+  hasS3AccessKeyId: boolean;
+  s3AccessKeyIdMasked: string;
+  s3SecretAccessKey: string;
+  hasS3SecretAccessKey: boolean;
+  s3SecretAccessKeyMasked: string;
+  s3Source: RuntimeSecretSource;
+  sandpackBundlerUrl: string;
+}
+
 let cachedMultiGateway: { expiresAt: number; value: RuntimeMultiGatewaySettings } | null = null;
 let cachedAiGateway: { expiresAt: number; value: RuntimeAiGatewaySettings } | null = null;
+let cachedStoragePreview: { expiresAt: number; value: RuntimeStoragePreviewSettings } | null = null;
 
 export function clearRuntimeKeyCaches() {
   cachedMultiGateway = null;
   cachedAiGateway = null;
+  cachedStoragePreview = null;
 }
 
 function decryptSecretMap(envelope: string | null | undefined): Record<string, string> {
@@ -620,4 +638,126 @@ export async function saveRuntimeAiGatewaySettings(
 
   clearRuntimeKeyCaches();
   return getRuntimeAiGatewaySettings(true);
+}
+
+export async function getRuntimeStoragePreviewSettings(
+  bypassCache = false,
+): Promise<RuntimeStoragePreviewSettings> {
+  if (!bypassCache && cachedStoragePreview && cachedStoragePreview.expiresAt > Date.now()) {
+    return cachedStoragePreview.value;
+  }
+
+  const row = await readSettingRow(STORAGE_PREVIEW_KEYS).catch(() => null);
+  const raw = (row?.value ?? {}) as Record<string, unknown>;
+  const secrets = decryptSecretMap(row?.encryptedSecret);
+
+  const s3Access = resolveSecret(secrets.s3AccessKeyId, env.s3AccessKeyId());
+  const s3Secret = resolveSecret(secrets.s3SecretAccessKey, env.s3SecretAccessKey());
+
+  const s3Endpoint = (
+    typeof raw.s3Endpoint === "string" && raw.s3Endpoint.trim()
+      ? raw.s3Endpoint.trim()
+      : (env.s3Endpoint() ?? "")
+  ).replace(/\/+$/, "");
+
+  const s3Region =
+    typeof raw.s3Region === "string" && raw.s3Region.trim()
+      ? raw.s3Region.trim()
+      : env.s3Region();
+
+  const s3Bucket =
+    typeof raw.s3Bucket === "string" && raw.s3Bucket.trim()
+      ? raw.s3Bucket.trim()
+      : (env.s3Bucket() ?? "");
+
+  const s3PublicBaseUrl = (
+    typeof raw.s3PublicBaseUrl === "string" && raw.s3PublicBaseUrl.trim()
+      ? raw.s3PublicBaseUrl.trim()
+      : (env.s3PublicBaseUrl() ?? "")
+  ).replace(/\/+$/, "");
+
+  const sandpackBundlerUrl = (
+    typeof raw.sandpackBundlerUrl === "string" && raw.sandpackBundlerUrl.trim()
+      ? raw.sandpackBundlerUrl.trim()
+      : env.sandpackBundlerUrl()
+  ).replace(/\/+$/, "");
+
+  const s3Source: RuntimeSecretSource =
+    s3Access.source === "db" || s3Secret.source === "db"
+      ? "db"
+      : s3Access.source === "env" || s3Secret.source === "env"
+        ? "env"
+        : "none";
+
+  const result: RuntimeStoragePreviewSettings = {
+    s3Endpoint,
+    s3Region,
+    s3Bucket,
+    s3PublicBaseUrl,
+    s3AccessKeyId: s3Access.value,
+    hasS3AccessKeyId: s3Access.hasValue,
+    s3AccessKeyIdMasked: s3Access.masked,
+    s3SecretAccessKey: s3Secret.value,
+    hasS3SecretAccessKey: s3Secret.hasValue,
+    s3SecretAccessKeyMasked: s3Secret.masked,
+    s3Source,
+    sandpackBundlerUrl,
+  };
+
+  cachedStoragePreview = { expiresAt: Date.now() + CACHE_TTL_MS, value: result };
+  return result;
+}
+
+export async function saveRuntimeStoragePreviewSettings(
+  actorId: string,
+  input: {
+    s3Endpoint: string;
+    s3Region: string;
+    s3Bucket: string;
+    s3PublicBaseUrl: string;
+    s3AccessKeyId?: string;
+    clearS3AccessKeyId?: boolean;
+    s3SecretAccessKey?: string;
+    clearS3SecretAccessKey?: boolean;
+    sandpackBundlerUrl: string;
+  },
+): Promise<RuntimeStoragePreviewSettings> {
+  const existing = await readSettingRow(STORAGE_PREVIEW_KEYS);
+  const secrets = decryptSecretMap(existing?.encryptedSecret);
+
+  if (input.clearS3AccessKeyId) delete secrets.s3AccessKeyId;
+  else if (input.s3AccessKeyId?.trim()) secrets.s3AccessKeyId = input.s3AccessKeyId.trim();
+
+  if (input.clearS3SecretAccessKey) delete secrets.s3SecretAccessKey;
+  else if (input.s3SecretAccessKey?.trim()) secrets.s3SecretAccessKey = input.s3SecretAccessKey.trim();
+
+  const value = {
+    s3Endpoint: input.s3Endpoint.trim().replace(/\/+$/, ""),
+    s3Region: input.s3Region.trim() || "ir-thr-at1",
+    s3Bucket: input.s3Bucket.trim(),
+    s3PublicBaseUrl: input.s3PublicBaseUrl.trim().replace(/\/+$/, ""),
+    sandpackBundlerUrl: input.sandpackBundlerUrl.trim().replace(/\/+$/, ""),
+  };
+
+  await db()
+    .insert(schema.platformSettings)
+    .values({
+      key: STORAGE_PREVIEW_KEYS,
+      value,
+      encryptedSecret: encryptSecretMap(secrets),
+      updatedBy: actorId,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: schema.platformSettings.key,
+      set: {
+        value,
+        encryptedSecret: encryptSecretMap(secrets),
+        updatedBy: actorId,
+        updatedAt: new Date(),
+      },
+    });
+
+  clearRuntimeKeyCaches();
+  return getRuntimeStoragePreviewSettings(true);
 }
