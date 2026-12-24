@@ -211,4 +211,48 @@ export default function App() {
     expect(html).toContain('"Coffee"');
     expect(html).toContain('"NonStandardCustomIcon"');
   });
+
+  it("bundles Phaser 3 games using this.add.graphics(), fillRect, strokeCircle and game.scene.scenes[0]", async () => {
+    const result = await buildLivePreviewHtml({
+      files: [
+        {
+          path: "src/App.tsx",
+          content: `import { useEffect, useRef } from "react";
+import Phaser from "phaser";
+export default function App() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!ref.current) return;
+    const g = new Phaser.Game({
+      type: Phaser.AUTO,
+      width: 600,
+      height: 400,
+      parent: ref.current,
+      scene: {
+        create() {
+          const graphics = this.add.graphics();
+          graphics.lineStyle(3, 0x2a3447).fillStyle(0x171f2e).fillRect(10, 10, 100, 100).strokeRect(10, 10, 100, 100);
+          graphics.fillCircle(50, 50, 20).strokeCircle(50, 50, 20);
+          this.add.text(50, 50, "ش", { fontSize: "14px", color: "#fff" }).setOrigin(0.5);
+        },
+      },
+    });
+    g.scene.scenes[0]?.scene.restart();
+    return () => g.destroy(true);
+  }, []);
+  return <div ref={ref} />;
+}`,
+        },
+      ],
+      spec,
+      template: "web",
+      slug: "phaser-graphics-check",
+    });
+
+    expect(result.ok).toBe(true);
+    const html = result.html!;
+    expect(html).toContain("lineStyle");
+    expect(html).toContain("fillRoundedRect");
+    expect(html).toContain("strokeCircle");
+  });
 });

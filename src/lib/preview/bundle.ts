@@ -399,13 +399,82 @@ export const Preferences = {
   "@fontsource-variable/vazirmatn": `export {};`,
   phaser: `
 function toHexColor(c) {
-  if (typeof c === "number") return "#" + c.toString(16).padStart(6, "0");
+  if (typeof c === "number") return "#" + (c >>> 0).toString(16).padStart(6, "0");
   return String(c || "#ffffff");
+}
+function attachCommonMethods(obj) {
+  obj.alpha = obj.alpha ?? 1;
+  obj.depth = obj.depth ?? 0;
+  obj.scaleX = obj.scaleX ?? 1;
+  obj.scaleY = obj.scaleY ?? 1;
+  obj.rotation = obj.rotation ?? 0;
+  obj._handlers = obj._handlers || {};
+  obj.setPosition = function (nx, ny) { this.x = nx; if (ny !== undefined) this.y = ny; return this; };
+  obj.setOrigin = function (ox = 0.5, oy = ox) { this.originX = ox; this.originY = oy; return this; };
+  obj.setScale = function (sx = 1, sy = sx) { this.scaleX = sx; this.scaleY = sy; return this; };
+  obj.setAlpha = function (a = 1) { this.alpha = a; return this; };
+  obj.setDepth = function (d = 0) { this.depth = d; return this; };
+  obj.setVisible = function (v = true) { this.visible = Boolean(v); return this; };
+  obj.setRotation = function (r = 0) { this.rotation = r; return this; };
+  obj.setAngle = function (deg = 0) { this.rotation = (deg * Math.PI) / 180; return this; };
+  obj.setScrollFactor = function () { return this; };
+  obj.setStrokeStyle = function (w, c, a = 1) { this.strokeWidth = w; this.strokeColor = c; this.strokeAlpha = a; return this; };
+  obj.setFillStyle = function (c, a) { this.fillColor = c; if (a !== undefined) this.alpha = a; return this; };
+  obj.setInteractive = function () { this._interactive = true; return this; };
+  obj.on = function (ev, cb) { (this._handlers[ev] = this._handlers[ev] || []).push(cb); return this; };
+  obj.off = function (ev, cb) { if (!this._handlers[ev]) return this; this._handlers[ev] = cb ? this._handlers[ev].filter((f) => f !== cb) : []; return this; };
+  obj.destroy = function () { this._destroyed = true; };
+  return obj;
+}
+function createGraphicsObject() {
+  const obj = attachCommonMethods({
+    kind: "graphics",
+    x: 0,
+    y: 0,
+    visible: true,
+    _cmds: [],
+    _fillColor: 0xffffff,
+    _fillAlpha: 1,
+    _lineWidth: 1,
+    _lineColor: 0xffffff,
+    _lineAlpha: 1,
+  });
+  obj.clear = function () { this._cmds = []; return this; };
+  obj.fillStyle = function (color, alpha = 1) { this._fillColor = color; this._fillAlpha = alpha; return this; };
+  obj.lineStyle = function (width, color, alpha = 1) { this._lineWidth = width; this._lineColor = color; this._lineAlpha = alpha; return this; };
+  obj.fillRect = function (x, y, w, h) { this._cmds.push({ op: "fillRect", x, y, w, h, color: this._fillColor, alpha: this._fillAlpha }); return this; };
+  obj.strokeRect = function (x, y, w, h) { this._cmds.push({ op: "strokeRect", x, y, w, h, width: this._lineWidth, color: this._lineColor, alpha: this._lineAlpha }); return this; };
+  obj.fillRoundedRect = function (x, y, w, h, r = 8) { this._cmds.push({ op: "fillRoundedRect", x, y, w, h, r, color: this._fillColor, alpha: this._fillAlpha }); return this; };
+  obj.strokeRoundedRect = function (x, y, w, h, r = 8) { this._cmds.push({ op: "strokeRoundedRect", x, y, w, h, r, width: this._lineWidth, color: this._lineColor, alpha: this._lineAlpha }); return this; };
+  obj.fillCircle = function (x, y, r) { this._cmds.push({ op: "fillCircle", x, y, r, color: this._fillColor, alpha: this._fillAlpha }); return this; };
+  obj.strokeCircle = function (x, y, r) { this._cmds.push({ op: "strokeCircle", x, y, r, width: this._lineWidth, color: this._lineColor, alpha: this._lineAlpha }); return this; };
+  obj.lineBetween = function (x1, y1, x2, y2) { this._cmds.push({ op: "line", x1, y1, x2, y2, width: this._lineWidth, color: this._lineColor, alpha: this._lineAlpha }); return this; };
+  obj.fillTriangle = function (x0, y0, x1, y1, x2, y2) { this._cmds.push({ op: "fillTriangle", x0, y0, x1, y1, x2, y2, color: this._fillColor, alpha: this._fillAlpha }); return this; };
+  obj.beginPath = function () { this._cmds.push({ op: "beginPath" }); return this; };
+  obj.moveTo = function (x, y) { this._cmds.push({ op: "moveTo", x, y }); return this; };
+  obj.lineTo = function (x, y) { this._cmds.push({ op: "lineTo", x, y }); return this; };
+  obj.closePath = function () { this._cmds.push({ op: "closePath" }); return this; };
+  obj.strokePath = function () { this._cmds.push({ op: "strokePath", width: this._lineWidth, color: this._lineColor, alpha: this._lineAlpha }); return this; };
+  obj.fillPath = function () { this._cmds.push({ op: "fillPath", color: this._fillColor, alpha: this._fillAlpha }); return this; };
+  return obj;
 }
 export const AUTO = 0;
 export const CANVAS = 1;
 export const WEBGL = 2;
-export const Scale = { FIT: 3, NONE: 0, CENTER_BOTH: 1 };
+export const Scale = { FIT: 3, NONE: 0, CENTER_BOTH: 1, RESIZE: 5, ENVELOP: 4, WIDTH_CONTROLS_HEIGHT: 1, HEIGHT_CONTROLS_WIDTH: 2 };
+export const Math = {
+  Between: (min, max) => globalThis.Math.floor(globalThis.Math.random() * (max - min + 1)) + min,
+  FloatBetween: (min, max) => globalThis.Math.random() * (max - min) + min,
+  Clamp: (v, min, max) => globalThis.Math.max(min, globalThis.Math.min(max, v)),
+  DegToRad: (d) => (d * globalThis.Math.PI) / 180,
+  RadToDeg: (r) => (r * 180) / globalThis.Math.PI,
+  Distance: { Between: (x1, y1, x2, y2) => globalThis.Math.hypot(x2 - x1, y2 - y1) },
+};
+export const Input = {
+  Keyboard: {
+    KeyCodes: { SPACE: 32, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, ESC: 27, W: 87, A: 65, S: 83, D: 68 },
+  },
+};
 export class Scene {
   constructor(config) {
     this.key = typeof config === "string" ? config : (config && config.key) || "MainScene";
@@ -413,29 +482,136 @@ export class Scene {
     this._timers = [];
     this._pointerHandlers = [];
     this._keyHandlers = [];
+    this._eventBus = {};
+    this._registryData = new Map();
     this.scale = { width: 480, height: 320 };
+    this.events = {
+      on: (ev, cb) => { (this._eventBus[ev] = this._eventBus[ev] || []).push(cb); },
+      off: (ev, cb) => { if (this._eventBus[ev]) this._eventBus[ev] = cb ? this._eventBus[ev].filter((f) => f !== cb) : []; },
+      emit: (ev, ...args) => { for (const cb of this._eventBus[ev] || []) cb(...args); },
+    };
+    this.registry = {
+      get: (k) => this._registryData.get(k),
+      set: (k, v) => { this._registryData.set(k, v); },
+    };
+    this.sound = { play: () => {}, add: () => ({ play() {}, stop() {}, setVolume() {} }) };
+    this.load = { image: () => {}, spritesheet: () => {}, audio: () => {}, on: () => {} };
+    this.tweens = {
+      add: (cfg = {}) => {
+        const targets = Array.isArray(cfg.targets) ? cfg.targets : cfg.targets ? [cfg.targets] : [];
+        for (const t of targets) {
+          if (!t || typeof t !== "object") continue;
+          for (const k of ["x", "y", "alpha", "scaleX", "scaleY", "rotation"]) {
+            if (typeof cfg[k] === "number") t[k] = cfg[k];
+          }
+          if (typeof cfg.scale === "number") { t.scaleX = cfg.scale; t.scaleY = cfg.scale; }
+        }
+        if (typeof cfg.onComplete === "function") setTimeout(() => cfg.onComplete(), Math.Clamp(Number(cfg.duration) || 16, 0, 500));
+        return { stop() {}, remove() {} };
+      },
+    };
+    this.cameras = {
+      main: {
+        width: 480,
+        height: 320,
+        setBackgroundColor: (c) => { if (this.game) this.game.bg = toHexColor(c); },
+        shake: () => {},
+        flash: () => {},
+      },
+    };
     this.add = {
+      graphics: () => {
+        const obj = createGraphicsObject();
+        this._objects.push(obj);
+        return obj;
+      },
       rectangle: (x, y, w, h, fillColor, alpha = 1) => {
-        const obj = { kind: "rect", x, y, width: w, height: h, fillColor, alpha, visible: true, setFillStyle(c, a) { this.fillColor = c; if (a !== undefined) this.alpha = a; return this; }, setPosition(nx, ny) { this.x = nx; this.y = ny; return this; }, destroy() { this._destroyed = true; } };
+        const obj = attachCommonMethods({ kind: "rect", x, y, width: w, height: h, fillColor, alpha, visible: true });
         this._objects.push(obj);
         return obj;
       },
       circle: (x, y, radius, fillColor, alpha = 1) => {
-        const obj = { kind: "circle", x, y, radius, fillColor, alpha, visible: true, setFillStyle(c, a) { this.fillColor = c; if (a !== undefined) this.alpha = a; return this; }, setPosition(nx, ny) { this.x = nx; this.y = ny; return this; }, destroy() { this._destroyed = true; } };
+        const obj = attachCommonMethods({ kind: "circle", x, y, radius, fillColor, alpha, visible: true });
         this._objects.push(obj);
         return obj;
+      },
+      ellipse: (x, y, w, h, fillColor, alpha = 1) => {
+        const obj = attachCommonMethods({ kind: "circle", x, y, radius: globalThis.Math.max(w || 10, h || 10) / 2, fillColor, alpha, visible: true });
+        this._objects.push(obj);
+        return obj;
+      },
+      line: (x, y, x1, y1, x2, y2, strokeColor = 0xffffff, alpha = 1) => {
+        const g = createGraphicsObject();
+        g.x = x || 0; g.y = y || 0;
+        g.lineStyle(2, strokeColor, alpha);
+        g.lineBetween(x1, y1, x2, y2);
+        this._objects.push(g);
+        return g;
       },
       text: (x, y, text, style = {}) => {
-        const obj = { kind: "text", x, y, text: String(text), style, originX: 0, originY: 0, visible: true, setOrigin(ox = 0.5, oy = ox) { this.originX = ox; this.originY = oy; return this; }, setText(t) { this.text = String(t); return this; }, setColor(c) { this.style = { ...this.style, color: c }; return this; }, destroy() { this._destroyed = true; } };
+        const obj = attachCommonMethods({
+          kind: "text",
+          x,
+          y,
+          text: Array.isArray(text) ? text.join("\\n") : String(text),
+          style,
+          originX: 0,
+          originY: 0,
+          visible: true,
+          setText(t) { this.text = Array.isArray(t) ? t.join("\\n") : String(t); return this; },
+          setColor(c) { this.style = { ...this.style, color: c }; return this; },
+        });
         this._objects.push(obj);
         return obj;
       },
+      container: (x = 0, y = 0, children = []) => {
+        const obj = attachCommonMethods({
+          kind: "container",
+          x,
+          y,
+          visible: true,
+          list: Array.isArray(children) ? [...children] : [],
+          add(child) {
+            const items = Array.isArray(child) ? child : [child];
+            for (const c of items) this.list.push(c);
+            return this;
+          },
+        });
+        this._objects.push(obj);
+        return obj;
+      },
+      zone: (x = 0, y = 0, w = 10, h = 10) => {
+        const obj = attachCommonMethods({ kind: "zone", x, y, width: w, height: h, visible: false });
+        this._objects.push(obj);
+        return obj;
+      },
+      image: (x = 0, y = 0) => {
+        const obj = attachCommonMethods({ kind: "rect", x, y, width: 32, height: 32, fillColor: 0x38bdf8, alpha: 0.85, visible: true });
+        this._objects.push(obj);
+        return obj;
+      },
+      sprite: (x = 0, y = 0) => {
+        const obj = attachCommonMethods({ kind: "circle", x, y, radius: 16, fillColor: 0x38bdf8, alpha: 0.9, visible: true });
+        this._objects.push(obj);
+        return obj;
+      },
+      group: () => ({
+        children: [],
+        add(child) { this.children.push(child); return this; },
+        clear() { this.children = []; return this; },
+        getChildren() { return this.children; },
+      }),
     };
     this.input = {
       on: (ev, cb) => { if (ev === "pointerdown") this._pointerHandlers.push(cb); },
-      keyboard: { on: (ev, cb) => { this._keyHandlers.push({ ev, cb }); } },
+      keyboard: {
+        on: (ev, cb) => { this._keyHandlers.push({ ev, cb }); },
+        addKey: () => ({ isDown: false, on() {} }),
+        createCursorKeys: () => ({ left: { isDown: false }, right: { isDown: false }, up: { isDown: false }, down: { isDown: false }, space: { isDown: false } }),
+      },
     };
     this.time = {
+      delayedCall: (delay, callback) => this.time.addEvent({ delay, callback, loop: false }),
       addEvent: (cfg) => {
         const entry = { delay: cfg.delay || 1000, elapsed: 0, loop: Boolean(cfg.loop), cb: cfg.callback, removed: false, remove() { this.removed = true; } };
         this._timers.push(entry);
@@ -443,6 +619,16 @@ export class Scene {
       },
     };
   }
+}
+function drawRoundedRectPath(ctx, x, y, w, h, r) {
+  const rad = globalThis.Math.min(r || 0, globalThis.Math.abs(w) / 2, globalThis.Math.abs(h) / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
 }
 export class Game {
   constructor(config = {}) {
@@ -475,6 +661,10 @@ export class Game {
       }
     }
     sceneInstance.scale = { width, height };
+    if (sceneInstance.cameras && sceneInstance.cameras.main) {
+      sceneInstance.cameras.main.width = width;
+      sceneInstance.cameras.main.height = height;
+    }
     this.sceneInstance = sceneInstance;
     const scenes = [sceneInstance];
     this.scene = {
@@ -505,9 +695,28 @@ export class Game {
     };
     this._onPointer = (e) => {
       const rect = canvas.getBoundingClientRect();
-      const x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * width;
-      const y = ((e.clientY - rect.top) / Math.max(1, rect.height)) * height;
-      for (const cb of sceneInstance._pointerHandlers) cb({ x, y });
+      const x = ((e.clientX - rect.left) / globalThis.Math.max(1, rect.width)) * width;
+      const y = ((e.clientY - rect.top) / globalThis.Math.max(1, rect.height)) * height;
+      const ptr = { x, y };
+      for (const cb of sceneInstance._pointerHandlers) cb(ptr);
+      for (let i = sceneInstance._objects.length - 1; i >= 0; i--) {
+        const o = sceneInstance._objects[i];
+        if (!o || o._destroyed || !o._interactive || !o._handlers?.pointerdown?.length) continue;
+        let hit = false;
+        if (o.kind === "circle") {
+          hit = globalThis.Math.hypot(x - o.x, y - o.y) <= (o.radius || 16);
+        } else if (o.kind === "rect" || o.kind === "zone") {
+          const hw = (o.width || 32) / 2;
+          const hh = (o.height || 32) / 2;
+          hit = x >= o.x - hw && x <= o.x + hw && y >= o.y - hh && y <= o.y + hh;
+        } else if (o.kind === "text") {
+          hit = globalThis.Math.abs(x - o.x) <= 60 && globalThis.Math.abs(y - o.y) <= 20;
+        }
+        if (hit) {
+          for (const cb of o._handlers.pointerdown) cb(ptr);
+          break;
+        }
+      }
     };
     this._onKeyDown = (e) => {
       for (const h of sceneInstance._keyHandlers) {
@@ -524,7 +733,7 @@ export class Game {
     let last = performance.now();
     const tick = (now) => {
       if (this._destroyed) return;
-      const dt = Math.min(50, Math.max(0, now - last));
+      const dt = globalThis.Math.min(50, globalThis.Math.max(0, now - last));
       last = now;
       for (const t of sceneInstance._timers) {
         if (t.removed) continue;
@@ -541,18 +750,101 @@ export class Game {
         ctx.fillStyle = this.bg;
         ctx.fillRect(0, 0, width, height);
         sceneInstance._objects = sceneInstance._objects.filter((o) => !o._destroyed);
-        for (const o of sceneInstance._objects) {
+        const ordered = [...sceneInstance._objects].sort((a, b) => (a.depth || 0) - (b.depth || 0));
+        for (const o of ordered) {
           if (!o.visible) continue;
           ctx.save();
           ctx.globalAlpha = o.alpha ?? 1;
-          if (o.kind === "rect") {
+          if (o.kind === "graphics") {
+            ctx.translate(o.x || 0, o.y || 0);
+            for (const c of o._cmds || []) {
+              if (c.op === "fillRect") {
+                ctx.globalAlpha = (o.alpha ?? 1) * (c.alpha ?? 1);
+                ctx.fillStyle = toHexColor(c.color);
+                ctx.fillRect(c.x, c.y, c.w, c.h);
+              } else if (c.op === "strokeRect") {
+                ctx.globalAlpha = (o.alpha ?? 1) * (c.alpha ?? 1);
+                ctx.lineWidth = c.width || 1;
+                ctx.strokeStyle = toHexColor(c.color);
+                ctx.strokeRect(c.x, c.y, c.w, c.h);
+              } else if (c.op === "fillRoundedRect") {
+                ctx.globalAlpha = (o.alpha ?? 1) * (c.alpha ?? 1);
+                ctx.fillStyle = toHexColor(c.color);
+                drawRoundedRectPath(ctx, c.x, c.y, c.w, c.h, c.r);
+                ctx.fill();
+              } else if (c.op === "strokeRoundedRect") {
+                ctx.globalAlpha = (o.alpha ?? 1) * (c.alpha ?? 1);
+                ctx.lineWidth = c.width || 1;
+                ctx.strokeStyle = toHexColor(c.color);
+                drawRoundedRectPath(ctx, c.x, c.y, c.w, c.h, c.r);
+                ctx.stroke();
+              } else if (c.op === "fillCircle") {
+                ctx.globalAlpha = (o.alpha ?? 1) * (c.alpha ?? 1);
+                ctx.fillStyle = toHexColor(c.color);
+                ctx.beginPath();
+                ctx.arc(c.x, c.y, c.r, 0, globalThis.Math.PI * 2);
+                ctx.fill();
+              } else if (c.op === "strokeCircle") {
+                ctx.globalAlpha = (o.alpha ?? 1) * (c.alpha ?? 1);
+                ctx.lineWidth = c.width || 1;
+                ctx.strokeStyle = toHexColor(c.color);
+                ctx.beginPath();
+                ctx.arc(c.x, c.y, c.r, 0, globalThis.Math.PI * 2);
+                ctx.stroke();
+              } else if (c.op === "line") {
+                ctx.globalAlpha = (o.alpha ?? 1) * (c.alpha ?? 1);
+                ctx.lineWidth = c.width || 1;
+                ctx.strokeStyle = toHexColor(c.color);
+                ctx.beginPath();
+                ctx.moveTo(c.x1, c.y1);
+                ctx.lineTo(c.x2, c.y2);
+                ctx.stroke();
+              } else if (c.op === "fillTriangle") {
+                ctx.globalAlpha = (o.alpha ?? 1) * (c.alpha ?? 1);
+                ctx.fillStyle = toHexColor(c.color);
+                ctx.beginPath();
+                ctx.moveTo(c.x0, c.y0);
+                ctx.lineTo(c.x1, c.y1);
+                ctx.lineTo(c.x2, c.y2);
+                ctx.closePath();
+                ctx.fill();
+              } else if (c.op === "beginPath") {
+                ctx.beginPath();
+              } else if (c.op === "moveTo") {
+                ctx.moveTo(c.x, c.y);
+              } else if (c.op === "lineTo") {
+                ctx.lineTo(c.x, c.y);
+              } else if (c.op === "closePath") {
+                ctx.closePath();
+              } else if (c.op === "strokePath") {
+                ctx.globalAlpha = (o.alpha ?? 1) * (c.alpha ?? 1);
+                ctx.lineWidth = c.width || 1;
+                ctx.strokeStyle = toHexColor(c.color);
+                ctx.stroke();
+              } else if (c.op === "fillPath") {
+                ctx.globalAlpha = (o.alpha ?? 1) * (c.alpha ?? 1);
+                ctx.fillStyle = toHexColor(c.color);
+                ctx.fill();
+              }
+            }
+          } else if (o.kind === "rect") {
             ctx.fillStyle = toHexColor(o.fillColor);
             ctx.fillRect(o.x - o.width / 2, o.y - o.height / 2, o.width, o.height);
+            if (o.strokeWidth && o.strokeColor !== undefined) {
+              ctx.lineWidth = o.strokeWidth;
+              ctx.strokeStyle = toHexColor(o.strokeColor);
+              ctx.strokeRect(o.x - o.width / 2, o.y - o.height / 2, o.width, o.height);
+            }
           } else if (o.kind === "circle") {
             ctx.fillStyle = toHexColor(o.fillColor);
             ctx.beginPath();
-            ctx.arc(o.x, o.y, o.radius, 0, Math.PI * 2);
+            ctx.arc(o.x, o.y, o.radius, 0, globalThis.Math.PI * 2);
             ctx.fill();
+            if (o.strokeWidth && o.strokeColor !== undefined) {
+              ctx.lineWidth = o.strokeWidth;
+              ctx.strokeStyle = toHexColor(o.strokeColor);
+              ctx.stroke();
+            }
           } else if (o.kind === "text") {
             ctx.fillStyle = o.style?.color || "#f8fafc";
             ctx.font = (o.style?.fontStyle || "700") + " " + (o.style?.fontSize || "16px") + " " + (o.style?.fontFamily || "Vazirmatn, sans-serif");
@@ -575,7 +867,7 @@ export class Game {
     if (this.canvas.parentNode) this.canvas.parentNode.removeChild(this.canvas);
   }
 }
-const Phaser = { AUTO, CANVAS, WEBGL, Scale, Scene, Game };
+const Phaser = { AUTO, CANVAS, WEBGL, Scale, Math, Input, Scene, Game };
 export default Phaser;
 `,
 };
