@@ -476,6 +476,33 @@ export class Game {
     }
     sceneInstance.scale = { width, height };
     this.sceneInstance = sceneInstance;
+    const scenes = [sceneInstance];
+    this.scene = {
+      scenes,
+      keys: { [sceneInstance.key || "Main"]: sceneInstance },
+      getScene: (k) => (k ? scenes.find((s) => s.key === k) || sceneInstance : sceneInstance),
+      start: () => {
+        if (typeof sceneInstance.create === "function") sceneInstance.create();
+      },
+      restart: () => {
+        sceneInstance._objects = [];
+        sceneInstance._timers = [];
+        if (typeof sceneInstance.create === "function") sceneInstance.create();
+      },
+      stop: () => {},
+      pause: () => {},
+      resume: () => {},
+    };
+    sceneInstance.game = this;
+    sceneInstance.scene = {
+      restart: () => this.scene.restart(),
+      start: () => this.scene.start(),
+      stop: () => {},
+      pause: () => {},
+      resume: () => {},
+      launch: () => {},
+      get: (k) => this.scene.getScene(k),
+    };
     this._onPointer = (e) => {
       const rect = canvas.getBoundingClientRect();
       const x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * width;

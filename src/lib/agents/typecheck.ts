@@ -203,10 +203,40 @@ declare module "phaser" {
     const AUTO: number;
     const CANVAS: number;
     const WEBGL: number;
+    const Math: any;
+    const Input: any;
+    const Display: any;
+    const Geom: any;
+    const Tweens: any;
+    const Scenes: any;
+    const Core: any;
+    const Cameras: any;
+    const Physics: any;
+    const Events: any;
+    const Sound: any;
+    namespace Types {
+      namespace Core {
+        type GameConfig = Record<string, any>;
+      }
+      namespace GameObjects {
+        namespace Text {
+          type TextStyle = Record<string, any>;
+        }
+      }
+      namespace Physics {
+        namespace Arcade {
+          type ArcadeWorldConfig = Record<string, any>;
+        }
+      }
+    }
     namespace Scale {
       const FIT: number;
       const NONE: number;
       const CENTER_BOTH: number;
+      const RESIZE: number;
+      const ENVELOP: number;
+      const WIDTH_CONTROLS_HEIGHT: number;
+      const HEIGHT_CONTROLS_WIDTH: number;
     }
     namespace GameObjects {
       interface Rectangle {
@@ -218,6 +248,7 @@ declare module "phaser" {
         setFillStyle(color?: number, alpha?: number): this;
         setPosition(x: number, y?: number): this;
         destroy(): void;
+        [key: string]: any;
       }
       interface Arc {
         x: number;
@@ -227,6 +258,7 @@ declare module "phaser" {
         setFillStyle(color?: number, alpha?: number): this;
         setPosition(x: number, y?: number): this;
         destroy(): void;
+        [key: string]: any;
       }
       interface Text {
         x: number;
@@ -237,11 +269,20 @@ declare module "phaser" {
         setText(value: string): this;
         setColor(color: string): this;
         destroy(): void;
+        [key: string]: any;
       }
+      type Graphics = any;
+      type Container = any;
+      type Sprite = any;
+      type Image = any;
+      type Group = any;
+      type Zone = any;
+      type GameObject = any;
     }
     class Scene {
-      constructor(config?: string | { key?: string });
-      scale: { width: number; height: number };
+      constructor(config?: string | { key?: string; [key: string]: any });
+      key?: string;
+      scale: { width: number; height: number; [key: string]: any };
       add: {
         rectangle(x: number, y: number, w?: number, h?: number, fillColor?: number, alpha?: number): GameObjects.Rectangle;
         circle(x: number, y: number, radius?: number, fillColor?: number, alpha?: number): GameObjects.Arc;
@@ -254,17 +295,40 @@ declare module "phaser" {
         [key: string]: any;
       };
       time: {
-        addEvent(config: { delay?: number; loop?: boolean; callback: () => void }): { remove(): void };
+        addEvent(config: { delay?: number; loop?: boolean; callback: () => void; [key: string]: any }): { remove(): void; [key: string]: any };
         [key: string]: any;
       };
       physics: any;
       tweens: any;
       cameras: any;
       scene: any;
+      events: any;
+      registry: any;
+      sound: any;
+      load: any;
+      make: any;
+      anims: any;
+      sys: any;
+      data: any;
+      children: any;
+      textures: any;
+      game: Game;
+      [key: string]: any;
     }
     class Game {
-      constructor(config?: Record<string, unknown>);
+      constructor(config?: any);
+      scene: any;
+      events: any;
+      registry: any;
+      scale: any;
+      canvas: HTMLCanvasElement;
+      sound: any;
+      input: any;
+      loop: any;
+      config: any;
+      isRunning: boolean;
       destroy(removeCanvas?: boolean, noReturn?: boolean): void;
+      [key: string]: any;
     }
   }
   export default Phaser;

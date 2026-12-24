@@ -847,4 +847,57 @@ export default function App() {
     expect(err).toMatchObject({ status: 402, reason: "credit", gatewayKind: "arvan" });
     expect(friendlyError("AI provider error 403: Account is debtor")).toContain("سرویس هوشمند پلتفرم");
   });
+
+  it("typechecks Phaser.Game.scene, scene.restart(), Phaser.Types.Core.GameConfig and Phaser.Math without TS2339", () => {
+    const gameSpec = appSpecSchema.parse({
+      appName: "منچ شاهانه",
+      summary: "بازی منچ آنلاین",
+      language: "fa",
+      screens: [{ name: "بازی", purpose: "صفحه بازی" }],
+      features: ["تاس انداختن", "شروع مجدد"],
+      needsBackend: false,
+    });
+    const out = healAndVerifyProject({
+      template: "web",
+      slug: "royal-ludo",
+      spec: gameSpec,
+      aiFiles: [
+        {
+          path: "src/App.tsx",
+          content: `import { useEffect, useRef } from "react";
+import Phaser from "phaser";
+export default function App() {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const gameRef = useRef<Phaser.Game | null>(null);
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const config: Phaser.Types.Core.GameConfig = {
+      type: Phaser.AUTO,
+      width: 480,
+      height: 480,
+      parent: containerRef.current,
+      scene: {
+        create(this: Phaser.Scene) {
+          const dice = Phaser.Math.Between(1, 6);
+          this.add.text(20, 20, String(dice)).setInteractive().setDepth(2);
+        },
+      },
+    };
+    gameRef.current = new Phaser.Game(config);
+    return () => { gameRef.current?.destroy(true); };
+  }, []);
+  const restart = () => {
+    const scene = gameRef.current?.scene.scenes[0];
+    if (scene) scene.scene.restart();
+  };
+  return <div><div ref={containerRef} /><button onClick={restart}>شروع مجدد</button></div>;
+}`,
+        },
+      ],
+      libraries: ["phaser"],
+      lockedPaths: new Set<string>(),
+      checkResponseContracts: false,
+    });
+    expect(out.issues.filter((i) => i.severity === "blocking")).toEqual([]);
+  });
 });
