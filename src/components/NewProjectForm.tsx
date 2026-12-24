@@ -380,6 +380,9 @@ export function NewProjectForm() {
 
   const [mode, setMode] = useState<FormMode>("simple");
   const [studioCategory, setStudioCategory] = useState<"business" | "game">("business");
+  const [customGameTitle, setCustomGameTitle] = useState("");
+  const [customGameIdea, setCustomGameIdea] = useState("");
+  const [customGameTarget, setCustomGameTarget] = useState<"app" | "website">("app");
   const [productType, setProductType] = useState<ProductTypeChoice>("website");
   const [kind, setKind] = useState<Kind | null>("website");
   const [needsCloud, setNeedsCloud] = useState<boolean | null>(true);
@@ -925,7 +928,7 @@ export function NewProjectForm() {
   }
 
   async function launchPhaserGameKit(
-    kitId: "phaser-runner" | "phaser-puzzle",
+    kitId: "phaser-runner" | "phaser-puzzle" | "phaser-shooter",
     defaultIdea: string,
     defaultName: string,
   ) {
@@ -947,6 +950,36 @@ export function NewProjectForm() {
         }),
       });
       router.push(remixed ? `/projects/${id}#code` : `/projects/${id}`);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  async function launchCustomPhaserGame() {
+    const trimmedIdea = customGameIdea.trim();
+    if (trimmedIdea.length < 15) {
+      setError("لطفاً ایده بازی را حداقل در ۱۵ کاراکتر توضیح دهید (مثلاً سبک بازی، کنترل و هدف بازیکن).");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const enrichedGameIdea = `[Phaser 3 Game Studio] ${trimmedIdea}\nالزام فنی: پیاده‌سازی کامل بازی دوبعدی با موتور Phaser 3 (کتابخانه phaser)، کنترل لمسی موبایل + صفحه‌کلید، نمایش امتیاز و ذخیره بهترین رکورد.`;
+      const { id } = await api<{ id: string }>("/api/projects", {
+        method: "POST",
+        body: JSON.stringify({
+          idea: enrichedGameIdea.slice(0, 5000),
+          attachments: [],
+          name: customGameTitle.trim() || undefined,
+          kind: customGameTarget,
+          template: "capacitor",
+          needsCloud: false,
+          hosting: "none",
+          aiProvider,
+        }),
+      });
+      router.push(`/projects/${id}`);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -1342,7 +1375,7 @@ export function NewProjectForm() {
             </div>
           ) : null}
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-3">
             <div className="flex flex-col justify-between gap-3 rounded-2xl border border-line bg-surface p-4">
               <div>
                 <div className="flex items-center justify-between gap-2">
@@ -1365,7 +1398,7 @@ export function NewProjectForm() {
                 }
                 className="btn-primary btn-sm w-full"
               >
-                {busy ? "در حال ساخت بازی..." : "ساخت فوری و پیش‌نمایش زنده (Phaser 3)"}
+                {busy ? "در حال ساخت بازی..." : "ساخت فوری و پیش‌نمایش زنده"}
               </button>
             </div>
 
@@ -1391,7 +1424,94 @@ export function NewProjectForm() {
                 }
                 className="btn-primary btn-sm w-full"
               >
-                {busy ? "در حال ساخت بازی..." : "ساخت فوری و پیش‌نمایش زنده (Phaser 3)"}
+                {busy ? "در حال ساخت بازی..." : "ساخت فوری و پیش‌نمایش زنده"}
+              </button>
+            </div>
+
+            <div className="flex flex-col justify-between gap-3 rounded-2xl border border-line bg-surface p-4">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-black text-fg">شکارچی ستارگان (Space Shooter)</span>
+                  <span className="badge badge-success text-[10px]">آرکید فضایی</span>
+                </div>
+                <p className="mt-1.5 text-xs leading-6 text-muted">
+                  بازی تیراندازی فضایی با شلیک لیزر خودکار و دستی، امواج دشمنان با سرعت افزایشی، سیستم ۳ جان و ذخیره رکورد.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void launchPhaserGameKit(
+                    "phaser-shooter",
+                    "یک بازی آرکید تیراندازی فضایی به نام «شکارچی ستارگان» با موتور Phaser 3 شامل حرکت لمسی و صفحه‌کلید سفینه، شلیک لیزر، موج دشمنان با افزایش تدریجی سرعت، ۳ جان و ذخیره بهترین رکورد.",
+                    "شکارچی ستارگان",
+                  )
+                }
+                className="btn-primary btn-sm w-full"
+              >
+                {busy ? "در حال ساخت بازی..." : "ساخت فوری و پیش‌نمایش زنده"}
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-line bg-surface p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-black text-fg">ساخت بازی دلخواه با هوش مصنوعی (Phaser 3)</h4>
+                <p className="text-[11px] text-muted">
+                  ایده بازی دوبعدی خود را بنویسید (مثلاً آجرشکن، مار کلاسیک، دفاع از قلعه یا بازی آموزشی کودکان) تا با موتور Phaser 3 طراحی و کدنویسی شود.
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setCustomGameTarget("app")}
+                  className={`rounded-lg border px-2.5 py-1 font-bold ${
+                    customGameTarget === "app"
+                      ? "border-primary bg-primary-soft text-primary-soft-fg"
+                      : "border-line bg-surface-2 text-muted"
+                  }`}
+                >
+                  اپ اندروید (APK)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCustomGameTarget("website")}
+                  className={`rounded-lg border px-2.5 py-1 font-bold ${
+                    customGameTarget === "website"
+                      ? "border-primary bg-primary-soft text-primary-soft-fg"
+                      : "border-line bg-surface-2 text-muted"
+                  }`}
+                >
+                  بازی وب (HTML5)
+                </button>
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <input
+                type="text"
+                value={customGameTitle}
+                onChange={(e) => setCustomGameTitle(e.target.value)}
+                placeholder="نام بازی (اختیاری، مثلاً آجرشکن فضایی)"
+                className="input text-xs sm:col-span-1"
+              />
+              <input
+                type="text"
+                value={customGameIdea}
+                onChange={(e) => setCustomGameIdea(e.target.value)}
+                placeholder="قوانین، سبک، مراحل و کنترل بازی را توضیح دهید..."
+                className="input text-xs sm:col-span-2"
+              />
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void launchCustomPhaserGame()}
+                className="btn-primary btn-sm"
+              >
+                {busy ? "در حال ایجاد پروژه بازی..." : "شروع طراحی بازی سفارشی با Phaser 3"}
               </button>
             </div>
           </div>

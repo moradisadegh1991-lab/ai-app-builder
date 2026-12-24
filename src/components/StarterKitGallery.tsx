@@ -209,6 +209,30 @@ const STARTER_KIT_I18N: Record<StarterKitId, { ar: LocalizedKitText; en: Localiz
       idea: "A 2D Match-3 puzzle game built with Phaser 3 featuring a 6x6 colorful gem grid, touch swapping, move counter, and saved high score.",
     },
   },
+  "phaser-shooter": {
+    ar: {
+      title: "صائد النجوم (Phaser 3)",
+      subtitle: "لعبة أركيد فضائية بإطلاق ليزر وموجات أعداء و3 أرواح وتحكم باللمس وتصدير APK",
+      badge: "Phaser 3 تجريبي",
+      highlights: [
+        "محرك Phaser 3 بإطلاق ليزر تلقائي ويدوي",
+        "موجات أعداء متسارعة ونظام 3 أرواح",
+        "معاينة فورية على الويب وتصدير APK",
+      ],
+      idea: "لعبة أركيد فضائية بمحرك Phaser 3 تتضمن تحريك السفينة باللمس ولوحة المفاتيح وإطلاق الليزر وموجات الأعداء وحفظ أفضل نتيجة.",
+    },
+    en: {
+      title: "Star Hunter (Phaser 3)",
+      subtitle: "2D arcade space shooter powered by Phaser 3 with auto-laser, enemy waves, 3 lives & APK export",
+      badge: "Phaser 3 Beta",
+      highlights: [
+        "Phaser 3 engine with auto & manual laser fire",
+        "Progressive enemy waves, 3 lives & high score",
+        "Runs on Web & exports to Android APK",
+      ],
+      idea: "A 2D arcade space shooter built with Phaser 3 featuring touch & keyboard ship controls, laser fire, progressive enemy waves, 3 lives, and local high-score persistence.",
+    },
+  },
 };
 
 function localizeKit(kit: StarterKitMeta, lang: AppLanguage): StarterKitMeta {

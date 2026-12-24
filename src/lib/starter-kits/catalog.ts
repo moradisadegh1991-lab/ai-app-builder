@@ -168,6 +168,26 @@ export const STARTER_KIT_CATALOG: readonly StarterKitMeta[] = [
     screenNames: ["صفحه پازل ۶×۶ Phaser 3", "نتیجه و ثبت رکورد"],
     idea: "یک بازی پازل Match-3 به نام «برج جواهرات» با موتور Phaser 3 شامل شبکه ۶×۶ جواهرات رنگی، جابه‌جایی لمسی، تشخیص ردیف‌های سه‌تایی افقی و عمودی، شمارش حرکات باقی‌مانده و ذخیره رکورد.",
   },
+  {
+    id: "phaser-shooter",
+    title: "شکارچی ستارگان (Phaser 3)",
+    subtitle: "بازی آرکید تیراندازی فضایی با شلیک لیزر، موج دشمنان، ۳ جان، کنترل لمسی و خروجی APK",
+    category: "game",
+    badge: "Phaser 3 بتا",
+    icon: "sparkles",
+    kind: "app",
+    defaultTemplate: "capacitor",
+    needsCloud: false,
+    designStyle: "modern-vibrant",
+    primaryColor: "#0ea5e9",
+    highlights: [
+      "موتور بازی‌سازی Phaser 3 با شلیک خودکار و لیزر",
+      "امواج دشمنان با افزایش تدریجی سرعت و ۳ جان",
+      "قابل اجرا در وب و خروجی مستقیم اندروید APK",
+    ],
+    screenNames: ["میدان نبرد فضایی Phaser 3", "تابلوی امتیاز و رکورد"],
+    idea: "یک بازی آرکید تیراندازی فضایی به نام «شکارچی ستارگان» با موتور Phaser 3 شامل حرکت لمسی و صفحه‌کلید سفینه، شلیک لیزر، موج دشمنان با افزایش تدریجی سرعت، ۳ جان و ذخیره بهترین رکورد.",
+  },
 ] as const;
 
 const META_MAP = new Map<StarterKitId, StarterKitMeta>(STARTER_KIT_CATALOG.map((item) => [item.id, item]));
